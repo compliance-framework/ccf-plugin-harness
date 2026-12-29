@@ -1,0 +1,25 @@
+-- an id twice
+"id": "GET /status"
+=>
+"id": "orgs/get"
+? operations[1].id: the ids must be sorted, and each there once
+-- a path that does not start with a slash
+"path": "/status"
+=>
+"path": "status"
+? operations[0].path: must start with /
+-- a parameter that is not in the path
+"multiSegment": ["path"]
+=>
+"multiSegment": ["ref"]
+? operations[2].multiSegment: ref is not in the path
+-- a method in lower case
+"method": "GET", "path": "/status"
+=>
+"method": "get", "path": "/status"
+? operations[0].method: must be GET or
+-- GraphQL with operations
+"format": "openapi"
+=>
+"format": "graphql"
+? an openapi index has operations, and a graphql index has roots

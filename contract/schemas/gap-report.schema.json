@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/gap-report.schema.json",
+  "title": "What the emulator or the plan lacks, gap-report.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gaps"],
+  "properties": {
+    "gaps": {
+      "description": "One for each verdict, operation and set of fields",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["verdict", "spec", "op", "fields", "count", "sampleSeq", "sample"],
+        "properties": {
+          "verdict": {"type": "string", "enum": ["unknown-operation", "unscoped-operation", "not-implemented"]},
+          "spec": {"type": "string"},
+          "op": {"type": "string"},
+          "fields": {"type": "array", "items": {"type": "string"}},
+          "count": {"type": "integer", "minimum": 1},
+          "sampleSeq": {
+            "description": "The seq of the sample's record; 0 for a call to a host that is not mapped, which has none",
+            "type": "integer",
+            "minimum": 0
+          },
+          "sample": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "host", "path", "query"],
+            "properties": {
+              "method": {"type": "string"},
+              "host": {"type": "string"},
+              "path": {"description": "As in a record of the transcript", "type": "string"},
+              "query": {"description": "The names of its parameters", "type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

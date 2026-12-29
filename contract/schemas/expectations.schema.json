@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/expectations.schema.json",
+  "title": "What the rounds of an end-to-end run have to give, expectations.json",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["round", "check", "repo", "policy", "labels", "expect", "scenario"],
+    "properties": {
+      "round": {"type": "integer", "minimum": 1},
+      "check": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+      "repo": {"type": "string", "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*-policies$", "maxLength": 100},
+      "policy": {
+        "description": "The package of the check's policy",
+        "type": "string",
+        "pattern": "^compliance_framework(\\.[a-z][a-z0-9_]*)+$"
+      },
+      "labels": {
+        "description": "The identity labels of the subject",
+        "type": "object",
+        "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+        "additionalProperties": {"type": "string"}
+      },
+      "expect": {"type": "string", "enum": ["pass", "fail"]},
+      "scenario": {"type": "string"}
+    }
+  }
+}

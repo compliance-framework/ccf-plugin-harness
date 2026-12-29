@@ -1,0 +1,321 @@
+package specs
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/oas"
+)
+
+// openAPI is an OpenAPI document as the vendor wrote it.
+type openAPI struct {
+	doc        map[string]any
+	operations map[string]operation // by id
+	outlines   map[string]*outline  // what was read of the schemas already
+}
+
+type operation struct {
+	contract.IndexOperation
+	key    string         // the path as the document has it
+	item   map[string]any // the path item
+	object map[string]any // the operation itself
+}
+
+func parseOpenAPI(doc map[string]any) (*openAPI, error) {
+	d := &openAPI{doc: doc, operations: map[string]operation{}, outlines: map[string]*outline{}}
+	paths, _ := doc["paths"].(map[string]any)
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		if !strings.HasPrefix(path, "/") {
+			continue // an extension
+		}
+		item, err := d.object(paths[path])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		for _, method := range oas.Methods() {
+			if item[method] == nil {
+				continue
+			}
+			op, err := d.object(item[method])
+			if err != nil {
+				return nil, fmt.Errorf("%s %s: %w", method, path, err)
+			}
+			id, _ := op["operationId"].(string)
+			if id == "" {
+				id = strings.ToUpper(method) + " " + path
+			}
+			if other, twice := d.operations[id]; twice {
+				return nil, fmt.Errorf("%s %s and %s %s have one id, %s", other.Method, other.key, strings.ToUpper(method), path, id)
+			}
+			base, err := basePath(op, item, doc)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", id, err)
+			}
+			multi, err := d.multiSegment(item, op)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", id, err)
+			}
+			d.operations[id] = operation{
+				IndexOperation: contract.IndexOperation{ID: id, Method: strings.ToUpper(method), Path: base + path, MultiSegment: multi},
+				key:            path, item: item, object: op,
+			}
+		}
+	}
+	if len(d.operations) == 0 {
+		return nil, fmt.Errorf("the specification has no operation")
+	}
+	return d, nil
+}
+
+var serverVariable = regexp.MustCompile(`\{[^}]*\}`)
+
+// basePath is the path of the first server, which a client sends before the path of the document. The
+// servers of an operation stand in the place of those of its path, and those in the place of the
+// document's: holders come in this order.
+func basePath(holders ...map[string]any) (string, error) {
+	var servers []any
+	for _, h := range holders {
+		if servers, _ = h["servers"].([]any); len(servers) > 0 {
+			break
+		}
+	}
+	if len(servers) == 0 {
+		return "", nil
+	}
+	server, _ := servers[0].(map[string]any)
+	address, _ := server["url"].(string)
+	variables, _ := server["variables"].(map[string]any)
+	address = serverVariable.ReplaceAllStringFunc(address, func(name string) string {
+		v, _ := variables[strings.Trim(name, "{}")].(map[string]any)
+		value, _ := v["default"].(string)
+		return value
+	})
+	u, err := url.Parse(address)
+	if err != nil {
+		return "", fmt.Errorf("the address of the first server cannot be read")
+	}
+	return strings.TrimSuffix(u.EscapedPath(), "/"), nil
+}
+
+// multiSegment lists the path parameters that can hold a slash.
+func (d *openAPI) multiSegment(item, op map[string]any) ([]string, error) {
+	var out []string
+	for _, holder := range []map[string]any{item, op} {
+		list, _ := holder["parameters"].([]any)
+		for _, p := range list {
+			param, err := d.object(p)
+			if err != nil {
+				return nil, err
+			}
+			name, _ := param["name"].(string)
+			if param["in"] == "path" && param["x-multi-segment"] == true && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// object follows the references of a value until it is an object without one.
+func (d *openAPI) object(v any) (map[string]any, error) {
+	for seen := map[string]bool{}; ; {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("is not an object")
+		}
+		ref, ok := m["$ref"].(string)
+		if !ok {
+			return m, nil
+		}
+		if seen[ref] {
+			return nil, fmt.Errorf("the reference %q leads back to itself", ref)
+		}
+		seen[ref] = true
+		var err error
+		if v, err = d.target(ref); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// target is what a reference names: a component, or a part of one.
+func (d *openAPI) target(ref string) (any, error) {
+	steps, err := pointer(ref)
+	if err != nil {
+		return nil, err
+	}
+	var at any = d.doc
+	for _, step := range steps {
+		switch node := at.(type) {
+		case map[string]any:
+			at = node[step]
+		case []any:
+			i, err := strconv.Atoi(step)
+			if err != nil || i < 0 || i >= len(node) {
+				return nil, fmt.Errorf("%s does not exist", ref)
+			}
+			at = node[i]
+		default:
+			at = nil
+		}
+		if at == nil {
+			return nil, fmt.Errorf("%s does not exist", ref)
+		}
+	}
+	return at, nil
+}
+
+// pointer splits a reference into its steps, the first of which is components.
+func pointer(ref string) ([]string, error) {
+	path, inside := strings.CutPrefix(ref, "#")
+	if !inside {
+		return nil, fmt.Errorf("the reference %q leaves the document", ref)
+	}
+	path, err := url.PathUnescape(path)
+	if err != nil {
+		return nil, fmt.Errorf("the reference %q cannot be read", ref)
+	}
+	steps := strings.Split(path, "/")
+	if len(steps) < 4 || steps[0] != "" || steps[1] != "components" {
+		return nil, fmt.Errorf("the reference %q is to something that is not a component, which harness cannot follow yet", ref)
+	}
+	for i := range steps {
+		steps[i] = oas.Unescape(steps[i])
+	}
+	return steps[1:], nil
+}
+
+// index writes one operation to a line, so that a newer specification is a diff that can be read.
+func (d *openAPI) index() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteString(`{ "format": "openapi", "operations": [`)
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	for i, id := range slices.Sorted(maps.Keys(d.operations)) {
+		b.WriteString([]string{"\n  ", "  ,"}[min(i, 1)])
+		if err := enc.Encode(d.operations[id].IndexOperation); err != nil {
+			return nil, err
+		}
+	}
+	b.WriteString("] }\n")
+	return b.Bytes(), nil
+}
+
+// subset keeps the operations of the scope, and copies every component that they reach as it is.
+// envelope is the reference of the schema of the vendor's errors.
+func (d *openAPI) subset(scope []contract.ScopeOperation, envelope string) (map[string]any, error) {
+	out := map[string]any{}
+	for _, key := range []string{"openapi", "info", "servers", "security", "jsonSchemaDialect"} {
+		if v, ok := d.doc[key]; ok {
+			out[key] = v
+		}
+	}
+	paths := map[string]any{}
+	out["paths"] = paths
+	for _, s := range scope {
+		op, ok := d.operations[s.ID]
+		if !ok {
+			return nil, &UnknownOperationError{ID: s.ID}
+		}
+		item, ok := paths[op.key].(map[string]any)
+		if !ok {
+			item = map[string]any{}
+			for key, v := range op.item {
+				if !slices.Contains(oas.Methods(), key) {
+					item[key] = v
+				}
+			}
+			paths[op.key] = item
+		}
+		item[strings.ToLower(op.Method)] = op.object
+	}
+	c := collector{from: d, components: map[string]any{}}
+	if envelope != "" {
+		if err := c.follow(envelope); err != nil {
+			return nil, fmt.Errorf("the schema of the error envelope: %w", err)
+		}
+	}
+	if err := c.collect(out); err != nil {
+		return nil, err
+	}
+	out["components"] = c.components
+	return out, nil
+}
+
+// UnknownOperationError is an operation that a specification does not have.
+type UnknownOperationError struct{ ID string }
+
+func (e *UnknownOperationError) Error() string { return e.ID + " is not in the specification" }
+
+type collector struct {
+	from       *openAPI
+	components map[string]any // by kind, then by name
+}
+
+func (c *collector) collect(node any) error {
+	return oas.Walk(node, "", func(_ string, object map[string]any) error {
+		if ref, ok := object["$ref"].(string); ok {
+			if err := c.follow(ref); err != nil {
+				return err
+			}
+		}
+		if discriminator, ok := object["discriminator"].(map[string]any); ok {
+			mapping, _ := discriminator["mapping"].(map[string]any)
+			for _, value := range slices.Sorted(maps.Keys(mapping)) {
+				target, _ := mapping[value].(string)
+				if !strings.Contains(target, "#") { // the name of a schema is allowed too
+					target = "#/components/schemas/" + oas.Escape(target)
+				}
+				if err := c.follow(target); err != nil {
+					return err
+				}
+			}
+		}
+		if requirements, ok := object["security"].([]any); ok {
+			for _, r := range requirements {
+				names, _ := r.(map[string]any)
+				for name := range names {
+					if err := c.follow("#/components/securitySchemes/" + oas.Escape(name)); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// follow copies the component that a reference is in, the whole one also when it names a part.
+func (c *collector) follow(ref string) error {
+	if _, err := c.from.target(ref); err != nil {
+		return err
+	}
+	steps, err := pointer(ref)
+	if err != nil {
+		return err
+	}
+	kind, name := steps[1], steps[2]
+	group, ok := c.components[kind].(map[string]any)
+	if !ok {
+		group = map[string]any{}
+		c.components[kind] = group
+	}
+	if _, done := group[name]; done {
+		return nil
+	}
+	v, err := c.from.target("#/components/" + oas.Escape(kind) + "/" + url.PathEscape(oas.Escape(name)))
+	if err != nil {
+		return err
+	}
+	group[name] = v
+	return c.collect(v)
+}

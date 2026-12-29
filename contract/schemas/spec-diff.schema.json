@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/spec-diff.schema.json",
+  "title": "How two versions of a specification differ, the output of harness spec diff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["from", "to", "changed", "scoped", "added", "removed"],
+  "properties": {
+    "from": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "sha256"],
+      "properties": {"version": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    },
+    "to": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "sha256"],
+      "properties": {"version": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    },
+    "changed": {"type": "boolean"},
+    "scoped": {
+      "description": "What changed in the operations of a scope; empty when none was given",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "change", "at", "breaking"],
+        "properties": {
+          "op": {"type": "string"},
+          "change": {
+            "type": "string",
+            "enum": [
+              "operation-removed",
+              "param-added",
+              "param-removed",
+              "param-changed",
+              "body-changed",
+              "security-changed",
+              "status-added",
+              "status-removed",
+              "response-field-added",
+              "response-field-removed",
+              "response-field-changed"
+            ]
+          },
+          "at": {
+            "description": "Such as query/per_page, body/name or 200/some_field; [] is an item of a list",
+            "type": "string"
+          },
+          "breaking": {"description": "A client or an emulator of the older version can be wrong now", "type": "boolean"}
+        }
+      }
+    },
+    "added": {
+      "description": "Operations that only the newer version has",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "method", "path", "summary"],
+        "properties": {
+          "id": {"type": "string"},
+          "method": {"type": "string"},
+          "path": {"type": "string"},
+          "summary": {"description": "The vendor's own text", "type": "string"}
+        }
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "method", "path", "summary"],
+        "properties": {
+          "id": {"type": "string"},
+          "method": {"type": "string"},
+          "path": {"type": "string"},
+          "summary": {"description": "The vendor's own text", "type": "string"}
+        }
+      }
+    }
+  }
+}

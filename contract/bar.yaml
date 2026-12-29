@@ -1,0 +1,25 @@
+# The fidelity bar: what the pinned specification or the plan settles is a failure when it is broken.
+# A change to this file needs the approval of the pipeline's owner.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: FidelityBar
+version: 1
+verdicts:                 # these verdicts fail a run
+  fail: [unknown-operation, unscoped-operation, not-implemented, request-violation, response-violation]
+findings:                 # fail: the finding makes the exchange a violation; record: it is only listed
+  req.param-missing: fail
+  req.param-invalid: fail
+  req.param-undeclared: fail
+  req.header-missing: fail
+  req.content-type: fail
+  req.body-invalid: fail
+  req.body-field-undeclared: fail
+  req.auth-shape: fail
+  req.query-invalid: fail
+  req.variable-invalid: fail
+  res.status-undeclared: fail
+  res.header-missing: fail
+  res.content-type: fail
+  res.body-invalid: fail
+  res.field-undeclared: fail
+  res.error-envelope: fail
+  res.pagination: fail

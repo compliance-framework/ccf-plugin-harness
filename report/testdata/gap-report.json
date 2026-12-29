@@ -1,0 +1,82 @@
+{
+  "gaps": [
+    {
+      "verdict": "not-implemented",
+      "spec": "rest",
+      "op": "teams/list",
+      "fields": [],
+      "count": 2,
+      "sampleSeq": 6,
+      "sample": {
+        "method": "GET",
+        "host": "api.github.com",
+        "path": "/teams/list/{id}",
+        "query": [
+          "per_page"
+        ]
+      }
+    },
+    {
+      "verdict": "unscoped-operation",
+      "spec": "rest",
+      "op": "orgs/hooks",
+      "fields": [],
+      "count": 2,
+      "sampleSeq": 8,
+      "sample": {
+        "method": "GET",
+        "host": "api.github.com",
+        "path": "/orgs/hooks/{id}",
+        "query": [
+          "per_page"
+        ]
+      }
+    },
+    {
+      "verdict": "unknown-operation",
+      "spec": "rest",
+      "op": "",
+      "fields": [],
+      "count": 2,
+      "sampleSeq": 9,
+      "sample": {
+        "method": "GET",
+        "host": "api.github.com",
+        "path": "/orgs/a/sso",
+        "query": [
+          "per_page"
+        ]
+      }
+    },
+    {
+      "verdict": "unknown-operation",
+      "spec": "rest",
+      "op": "",
+      "fields": [],
+      "count": 1,
+      "sampleSeq": 11,
+      "sample": {
+        "method": "GET",
+        "host": "api.github.com",
+        "path": "/orgs/b/sso",
+        "query": [
+          "per_page"
+        ]
+      }
+    },
+    {
+      "verdict": "unknown-operation",
+      "spec": "",
+      "op": "",
+      "fields": [],
+      "count": 1,
+      "sampleSeq": 0,
+      "sample": {
+        "method": "CONNECT",
+        "host": "example.com:443",
+        "path": "",
+        "query": []
+      }
+    }
+  ]
+}

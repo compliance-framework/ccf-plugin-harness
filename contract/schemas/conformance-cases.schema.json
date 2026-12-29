@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/conformance-cases.schema.json",
+  "title": "What the conformance driver makes its cases from, cases.yaml",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "operations"],
+  "properties": {
+    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"type": "string", "enum": ["ConformanceCases"]},
+    "operations": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$", "maxLength": 300},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["params"],
+        "properties": {
+          "params": {"description": "A valid request", "type": "object", "additionalProperties": {}},
+          "expect": {
+            "description": "The seeded objects that the answer has to hold",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["resource"],
+            "properties": {
+              "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+              "key": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+              "parent": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+              "where": {"description": "Only the objects with these values", "type": "object", "additionalProperties": {}}
+            }
+          },
+          "notFound": {"description": "Parameters that name nothing", "type": "object", "additionalProperties": {}},
+          "paginate": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pageSize", "repeat", "resource"],
+            "properties": {
+              "pageSize": {"type": "integer", "minimum": 1, "maximum": 100},
+              "repeat": {"description": "How many objects to seed", "type": "integer", "minimum": 2, "maximum": 1000},
+              "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63}
+            }
+          }
+        }
+      }
+    }
+  }
+}

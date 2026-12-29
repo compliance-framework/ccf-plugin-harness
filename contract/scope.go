@@ -1,0 +1,142 @@
+package contract
+
+import (
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Use says what an operation is for.
+type Use string
+
+// The uses.
+const (
+	UseRead Use = "read" // the plugin calls it to collect
+	UseAuth Use = "auth" // a credential exchange
+	UseSeed Use = "seed" // the vendor's own write operation, for a scenario to reach a state
+)
+
+// Uses lists the uses in the order of the reports.
+func Uses() []Use { return []Use{UseRead, UseAuth, UseSeed} }
+
+// The kinds of pagination.
+const (
+	PaginationNone       = "none"
+	PaginationLink       = "link-header"
+	PaginationCursor     = "cursor-param"
+	PaginationPage       = "page-param"
+	PaginationConnection = "graphql-connection"
+)
+
+// The kinds of auth that the harness has. A plan can name others.
+const (
+	AuthPAT       = "pat"
+	AuthBearer    = "bearer"
+	AuthGitHubApp = "github-app"
+)
+
+// AuthSupported tells whether the harness has this kind of auth.
+func AuthSupported(kind string) bool {
+	return slices.Contains([]string{AuthPAT, AuthBearer, AuthGitHubApp}, kind)
+}
+
+// The faults that a scope can list.
+const (
+	FaultRateLimit   = "rate-limit" // covers secondary-rate-limit too
+	FaultServerError = "server-error"
+)
+
+// Scope is emulator/scope.json: the part of the plugin's plan that the emulator needs, for the
+// operations that the emulator has so far.
+type Scope struct {
+	APIVersion string           `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
+	Kind       string           `json:"kind" enum:"EmulatorScope"`
+	Plugin     string           `json:"plugin" rule:"plugin"`
+	Manifest   ScopeSource      `json:"manifest" doc:"The plan this was projected from"`
+	Operations []ScopeOperation `json:"operations"`
+	Requests   ScopeRequests    `json:"requests"`
+	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer or github-app"`
+	Faults     []string         `json:"faults" list:"unique" enum:"rate-limit|server-error" doc:"The faults whose status counts as documented for every operation"`
+}
+
+// ScopeSource names a manifest.
+type ScopeSource struct {
+	Commit string `json:"commit" rule:"commit"`
+	SHA256 string `json:"sha256" rule:"sha256"`
+}
+
+// ScopeRequests names the operations whose requests are judged in a way of their own.
+type ScopeRequests struct {
+	TokenExchange map[string]string `json:"tokenExchange,omitempty" keys:"slug" rule:"operation" doc:"By kind of auth, the operation that turns its credential into a token"`
+}
+
+// ScopeOperation is one operation of the scope.
+type ScopeOperation struct {
+	ID         string   `json:"id" rule:"operation" doc:"The operationId; for GraphQL, Query.<field> or Mutation.<field>"`
+	Spec       string   `json:"spec" rule:"slug" doc:"The id of its specification in spec.lock"`
+	Use        Use      `json:"use" enum:"read|auth|seed"`
+	Docs       string   `json:"docs" rule:"url"`
+	Pagination string   `json:"pagination" enum:"none|link-header|cursor-param|page-param|graphql-connection"`
+	Fields     []string `json:"fields,omitempty" list:"nonempty unique" rule:"field" doc:"GraphQL only: each selected Type.field whose type is an object, an interface or a union"`
+	Errors     []int    `json:"errors" list:"unique" min:"400" max:"599" doc:"Every error status the vendor documents, in the specification or in prose"`
+}
+
+// ParseScope reads a scope.json.
+func ParseScope(name string, data []byte) (*Scope, error) { return parse[Scope](name, data) }
+
+// IsGraphQL tells whether an operation's id is that of a GraphQL root field.
+func IsGraphQL(id string) bool {
+	return strings.HasPrefix(id, "Query.") || strings.HasPrefix(id, "Mutation.")
+}
+
+// Operation finds an operation by its id. A nil scope has none.
+func (s *Scope) Operation(id string) (ScopeOperation, bool) {
+	if s != nil {
+		for _, op := range s.Operations {
+			if op.ID == id {
+				return op, true
+			}
+		}
+	}
+	return ScopeOperation{}, false
+}
+
+func (s *Scope) check() []Problem {
+	var p problems
+	byID := map[string]ScopeOperation{}
+	for i, op := range s.Operations {
+		at := indexed("operations", i)
+		if _, twice := byID[op.ID]; twice {
+			p.add(at+".id", "%s is there twice", op.ID)
+		}
+		byID[op.ID] = op
+		if !IsGraphQL(op.ID) && (op.Fields != nil || op.Pagination == PaginationConnection) {
+			p.add(at, "%s is not a GraphQL operation, so it has no fields and no connection", op.ID)
+		}
+	}
+	for i, kind := range s.Auth {
+		if !AuthSupported(kind) {
+			p.add(indexed("auth", i), "the harness does not have the auth kind %s yet: it has pat, bearer and github-app", kind)
+		}
+		if _, ok := s.Requests.TokenExchange[kind]; kind == AuthGitHubApp && !ok {
+			p.add("requests.tokenExchange", "github-app needs the operation that gives it a token")
+		}
+	}
+	exchanges := map[string]bool{}
+	for _, kind := range slices.Sorted(maps.Keys(s.Requests.TokenExchange)) {
+		at, id := "requests.tokenExchange."+kind, s.Requests.TokenExchange[kind]
+		if kind != AuthGitHubApp || !slices.Contains(s.Auth, kind) {
+			p.add(at, "only github-app has a token exchange, and only when auth lists it")
+		}
+		if op, ok := byID[id]; !ok || op.Use != UseAuth {
+			p.add(at, "%s is not an operation with use: auth", id)
+		}
+		exchanges[id] = true
+	}
+	for i, op := range s.Operations {
+		if op.Use == UseAuth && !exchanges[op.ID] {
+			p.add(indexed("operations", i), "%s has use: auth and is no token exchange", op.ID)
+		}
+	}
+	return p
+}

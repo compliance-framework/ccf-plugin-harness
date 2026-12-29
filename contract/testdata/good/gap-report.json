@@ -1,0 +1,2 @@
+{ "gaps": [ { "verdict": "not-implemented", "spec": "rest", "op": "teams/list", "fields": [], "count": 3, "sampleSeq": 12,
+              "sample": { "method": "GET", "host": "api.github.com", "path": "/orgs/{org}/teams", "query": ["per_page"] } } ] }

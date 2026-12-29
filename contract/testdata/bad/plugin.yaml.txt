@@ -1,0 +1,10 @@
+-- a variable of the machine
+"${EMU_TOKEN}"
+=>
+"${GITHUB_TOKEN}"
+? runs[0].config.token: only the EMU_ names are filled in
+-- a run twice
+name: app
+=>
+name: token
+? runs[1].name: token is there twice

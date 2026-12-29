@@ -1,0 +1,10 @@
+-- one page only
+pageSize: 2, repeat: 5
+=>
+pageSize: 5, repeat: 5
+? operations.orgs/list-members.paginate: repeat must be more than pageSize
+-- a filter on one object
+parent: example-org, where
+=>
+key: example-org, where
+? operations.orgs/list-members.expect: where belongs to a list

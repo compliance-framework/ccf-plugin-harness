@@ -1,0 +1,287 @@
+package specs
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
+)
+
+const orgsURL = "https://example.com/orgs.yaml"
+
+// checkable is the REST part of the test plan, on the made-up specification.
+func checkable(t *testing.T) Plan {
+	p := restPart(t)
+	p.Vendor.Specs = slices.DeleteFunc(p.Vendor.Specs, func(s contract.ManifestSpec) bool { return s.Format == contract.FormatGraphQL })
+	p.Vendor.Specs[0].URL, p.Vendor.Specs[0].SHA256 = orgsURL, contract.Sum(testdata(t, "orgs.yaml"))
+	fields := &p.Subjects[0].Fields
+	*fields = slices.DeleteFunc(*fields, func(f contract.InputField) bool { return contract.IsGraphQL(f.From[0]) })
+	return p
+}
+
+func isMismatch(t *testing.T, name string, err error, want string) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		return
+	}
+	if _, ok := errors.AsType[*MismatchError](err); !ok || !strings.Contains(err.Error(), want) {
+		t.Errorf("%s: got %v\nwant %q", name, err, want)
+	}
+}
+
+func TestCheckPlan(t *testing.T) {
+	d := &Downloader{Transport: web{orgsURL: string(testdata(t, "orgs.yaml")), "https://git.example.com/g/p/-/raw/main/orgs.yaml": string(testdata(t, "orgs.yaml"))}}
+	// field adds a field of the input that comes from one operation.
+	field := func(path, from string) func(*Plan) {
+		return func(p *Plan) {
+			p.Subjects[0].Fields = append(p.Subjects[0].Fields, contract.InputField{Path: path, From: []string{from}})
+		}
+	}
+	const configurations = "code-security/get-default-configurations"
+	for name, tc := range map[string]struct {
+		change func(*Plan)
+		want   string
+	}{
+		"as it is": {func(*Plan) {}, ""},
+		"an operation that does not exist": {func(p *Plan) {
+			p.Emulator.Operations = append(p.Emulator.Operations, contract.ManifestOperation{ScopeOperation: contract.ScopeOperation{ID: "orgs/sso", Spec: "rest"}})
+		}, "operation orgs/sso: is not in the specification rest"},
+		"an error without its documentation": {func(p *Plan) { p.Emulator.Operations[0].ErrorDocs = "" },
+			"operation orgs/get: the specification does not list the error 401, so errorDocs"},
+		"errors that the specification lists as 4XX": {func(p *Plan) { p.Emulator.Operations[2].ErrorDocs = "" }, ""},
+		"an address that moves": {func(p *Plan) {
+			p.Vendor.Specs[0].URL = "https://git.example.com/g/p/-/raw/main/orgs.yaml"
+		}, "vendor.specs rest: https://git.example.com/g/p/-/raw/main/orgs.yaml: main is no commit"},
+		"another hash":                          {func(p *Plan) { p.Vendor.Specs[0].SHA256 = contract.Sum(nil) }, "vendor.specs rest: " + orgsURL + " has the SHA-256"},
+		"a field that the answer lacks":         {field("settings.private_repos", "orgs/get"), "subject organization: settings.private_repos: the answer of orgs/get does not have it"},
+		"a field below an object of no fields":  {field("settings.plan.name", "orgs/get"), ""},
+		"a field below a text":                  {field("settings.login.first", "orgs/get"), "settings.login.first: the answer of orgs/get does not have it"},
+		"a list that is none":                   {field("settings.login[]", "orgs/get"), "settings.login[]: the answer of orgs/get does not have it"},
+		"a field of a list in an object":        {field("teams[].name", "teams/list"), ""},
+		"a field that is beside the list":       {field("teams[].total", "teams/list"), ""},
+		"a field that the list's items lack":    {field("teams[].secrecy", "teams/list"), "teams[].secrecy: the answer of teams/list does not have it"},
+		"a field in one branch":                 {field("c[].configuration.dependabot_alerts", configurations), ""},
+		"a field in no branch":                  {field("c[].configuration.other", configurations), "c[].configuration.other: the answer of " + configurations},
+		"a state that the plugin makes":         {field("collection_status.anything", "teams/list"), ""},
+		"a field of items that are not defined": {field("members[].anything", "orgs/list-members"), ""},
+		"a field from two operations": {func(p *Plan) {
+			field("settings.private_repos", "orgs/get")(p)
+			p.Subjects[0].Fields[len(p.Subjects[0].Fields)-1].From = []string{"orgs/get", "teams/list"}
+		}, ""},
+	} {
+		p := checkable(t)
+		tc.change(&p)
+		isMismatch(t, name, d.CheckPlan(context.Background(), p, ""), tc.want)
+	}
+}
+
+// A specification that cannot be downloaded is no specification that lacks something.
+func TestCheckPlanOfASpecificationThatIsGone(t *testing.T) {
+	var gone *UnreachableError
+	if err := (&Downloader{Transport: web{}}).CheckPlan(context.Background(), checkable(t), ""); !errors.As(err, &gone) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// What GitHub does not say of a name is not guessed.
+func TestCheckPlanOfANameThatNobodyCanTell(t *testing.T) {
+	const address = "https://raw.githubusercontent.com/example/api/v1/orgs.yaml"
+	d := &Downloader{Transport: web{address: string(testdata(t, "orgs.yaml")), "https://api.github.com/repos/example/api/git/ref/heads/v1": "-> http://nowhere.invalid"}}
+	p := checkable(t)
+	p.Vendor.Specs[0].URL = address
+	if err := d.CheckPlan(context.Background(), p, ""); err == nil || !strings.Contains(err.Error(), "it cannot be told whether v1 is a branch") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestCheckPlanReadsASpecificationBesideThePlan(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "plugins", "plugin-github-settings")
+	if err := os.MkdirAll(filepath.Join(folder, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, folder, "docs/orgs.yaml", string(testdata(t, "orgs.yaml")))
+	p := checkable(t)
+	p.Vendor.Specs[0].URL = "plugins/plugin-github-settings/docs/orgs.yaml"
+	d := &Downloader{Transport: web{}}
+	isMismatch(t, "a path", d.CheckPlan(context.Background(), p, RootOf(filepath.Join(folder, "scope.yaml"))), "")
+	p.Vendor.Specs[0].URL = "plugins/plugin-github-settings/docs/../../../x.yaml"
+	if err := d.CheckPlan(context.Background(), p, root); err == nil || !strings.Contains(err.Error(), "not a path inside the folder") {
+		t.Errorf("a path that leaves the checkout gives %v", err)
+	}
+}
+
+func ignore(string) {}
+
+func TestCheckProjection(t *testing.T) {
+	p := checkable(t)
+	tool, _, _ := emulator(t, web{orgsURL: string(testdata(t, "orgs.yaml")), "https://example.com/LICENSE": mit})
+	saved := func(s *contract.Scope) *contract.Folder {
+		t.Helper()
+		data, err := contract.JSON(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, tool.Dir, "scope.json", string(data))
+		if err := tool.Pin(context.Background(), s, &Source{Spec: "rest", URL: orgsURL, Version: p.Vendor.Specs[0].Version, Licence: "MIT", LicenceText: "https://example.com/LICENSE"}); err != nil {
+			t.Fatal(err)
+		}
+		f, err := contract.Open(os.DirFS(tool.Dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	config := contents(t, tool.Dir)["harness.yaml"]
+	limits := `rateLimit: {status: 403, headers: {limit: a, remaining: b, reset: c}}, requiredResponseHeaders`
+	write(t, tool.Dir, "harness.yaml", strings.Replace(config, "requiredResponseHeaders", limits, 1))
+
+	named := &[]string{"orgs/get", "teams/list"}
+	first := saved(project(t, p, nil, named))
+	isMismatch(t, "the first of two issues against the whole plan", CheckProjection(first, p, nil, ignore), "scope.json: orgs/list-members of the plan is missing")
+	isMismatch(t, "the first issue against its operations", CheckProjection(first, p, named, ignore), "")
+	isMismatch(t, "the first issue against another's", CheckProjection(first, p, &[]string{"orgs/list-members"}, ignore), "orgs/list-members of the plan is missing")
+
+	whole := saved(project(t, p, nil, nil))
+	isMismatch(t, "the whole plan", CheckProjection(whole, p, nil, ignore), "")
+	other := p
+	other.Commit, other.SHA256 = strings.Repeat("9", 40), contract.Sum(nil)
+	isMismatch(t, "the whole plan at another commit", CheckProjection(whole, other, nil, ignore), "")
+
+	whole.Scope.Operations[1].Errors = []int{401}
+	isMismatch(t, "a list of errors that was cut", CheckProjection(whole, p, nil, ignore), "orgs/list-members is not as the plan has it")
+	isMismatch(t, "the same, and no issue names it", CheckProjection(whole, p, named, ignore), "")
+	whole = saved(project(t, p, nil, nil))
+	whole.Scope.Faults = []string{}
+	isMismatch(t, "faults that were dropped", CheckProjection(whole, p, named, ignore), "faults is not as the plan gives it")
+	whole = saved(project(t, p, nil, nil))
+	slices.Reverse(whole.Scope.Operations)
+	isMismatch(t, "another order", CheckProjection(whole, p, nil, ignore), "the operations are not in the plan's order")
+
+	var notes []string
+	moved := checkable(t)
+	moved.Vendor.Specs[0].Version = "next"
+	whole = saved(project(t, p, nil, nil))
+	isMismatch(t, "a pin that the plan moved", CheckProjection(whole, moved, nil, ignore), "spec.lock: rest is not pinned as the plan has it")
+	isMismatch(t, "a pin that is another issue's work", CheckProjection(whole, moved, named, func(s string) { notes = append(notes, s) }), "")
+	if want := "rest is not pinned as the plan has it: the version is " + p.Vendor.Specs[0].Version + ", and the plan has next"; len(notes) != 1 || !strings.Contains(notes[0], want) {
+		t.Errorf("got the notes %q, want %q", notes, want)
+	}
+	isMismatch(t, "the plan's own pin", CheckProjection(whole, p, named, func(s string) { t.Errorf("a note for nothing: %s", s) }), "")
+
+	smaller := checkable(t)
+	smaller.Emulator.Operations = smaller.Emulator.Operations[1:]
+	isMismatch(t, "an operation that the plan dropped", CheckProjection(whole, smaller, &[]string{}, ignore), "orgs/get is not in the plan")
+}
+
+// Everything that a scope and a lock take from the plan is compared with it.
+func TestCheckProjectionComparesEveryPart(t *testing.T) {
+	p := checkable(t)
+	for name, tc := range map[string]struct {
+		change func(*contract.Folder)
+		want   string
+	}{
+		"nothing": {func(*contract.Folder) {}, ""},
+		"auth":    {func(f *contract.Folder) { f.Scope.Auth = []string{"app"} }, "scope.json: auth is not as the plan gives it"},
+		"requests": {func(f *contract.Folder) {
+			f.Scope.Requests = contract.ScopeRequests{TokenExchange: map[string]string{"app": "orgs/get"}}
+		}, "scope.json: requests is not as the plan gives it"},
+		"faults":       {func(f *contract.Folder) { f.Scope.Faults = []string{} }, "scope.json: faults is not as the plan gives it"},
+		"an operation": {func(f *contract.Folder) { f.Scope.Operations[0].Docs = "https://example.com" }, "scope.json: orgs/get is not as the plan has it"},
+		"url":          {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "x" }, "spec.lock: rest is not pinned as the plan has it: the address is https://example.com/orgs.yamlx, and the plan has https://example.com/orgs.yaml; run harness spec pin"},
+		"query":        {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "?ref=x" }, "the address is https://example.com/orgs.yaml?..., and the plan has"},
+		"sha256":       {func(f *contract.Folder) { f.Lock.Specs[0].Source.SHA256 = contract.Sum(nil) }, "spec.lock: rest is not pinned as the plan has it"},
+		"version":      {func(f *contract.Folder) { f.Lock.Specs[0].Version = "next" }, "the version is next, and the plan has "},
+		"licence":      {func(f *contract.Folder) { f.Lock.Specs[0].Licence.SPDX = "ISC" }, "the licence is ISC, and the plan has MIT"},
+	} {
+		spec := p.Vendor.Specs[0]
+		f := &contract.Folder{Scope: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version,
+			Source: contract.SpecSource{URL: spec.URL, SHA256: spec.SHA256}, Vendored: true, Licence: contract.Licence{SPDX: spec.Licence}}}}}
+		tc.change(f)
+		isMismatch(t, name, CheckProjection(f, p, nil, ignore), tc.want)
+	}
+}
+
+func TestAnswersOfAnOperation(t *testing.T) {
+	d, err := document([]byte(`
+openapi: 3.1.0
+info: { title: t, version: "1" }
+paths:
+  /a: { get: { operationId: two, responses: { 200: { description: ok, content: { application/vnd.x+json: { schema: { $ref: "#/components/schemas/c" } }, application/json: { schema: { $ref: "#/components/schemas/b" } } } } } } }
+  /b: { get: { operationId: charset, responses: { 200: { $ref: "#/components/responses/charset" } } } }
+  /c: { get: { operationId: html, responses: { 200: { description: ok, content: { text/html: { schema: { type: string } } } } } } }
+  /d: { get: { operationId: loop, responses: { 200: { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/loop" } } } } } } }
+  /e: { get: { operationId: gone, responses: { 200: { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/gone" } } } } } } }
+components:
+  responses: { charset: { description: ok, content: { application/json; charset=utf-8: { schema: { $ref: "#/components/schemas/b" } } } } }
+  schemas:
+    b: { type: object, properties: { b: { type: string }, part: { $ref: "#/components/schemas/c/properties/in" } } }
+    c: { type: object, properties: { c: { type: string }, in: { type: object, properties: { login: { type: string } } } } }
+    loop: { anyOf: [{ $ref: "#/components/schemas/loop" }, { $ref: "#/components/schemas/b" }] }
+    gone: { type: object, properties: { a: { $ref: "https://evil.example.com/x.json#/a" } } }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ op, path, want string }{
+		{"two", "b", ""}, {"two", "c", ""}, {"two", "d", "the answer of two does not have it"},
+		{"two", "part.login", ""}, {"two", "part.c", "does not have it"},
+		{"charset", "b", ""}, {"html", "b", "html has no JSON answer"},
+		{"loop", "b", ""}, {"loop", "c", "does not have it"},
+		{"gone", "a.b", "leaves the document"},
+	} {
+		for range 20 { // the order of a map must not decide
+			err := d.answers(d.operations[tc.op], "s", tc.path)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("%s of %s: %v, want %q", tc.path, tc.op, err, tc.want)
+				break
+			}
+		}
+	}
+}
+
+// The plan can keep a subset out of the repo, and a licence can. Neither is overruled when the pin is the
+// plan's, whichever issue is checked.
+func TestCheckProjectionOfVendored(t *testing.T) {
+	for name, tc := range map[string]struct {
+		plan    bool
+		licence string
+		locked  bool
+		want    string
+	}{
+		"as both allow":              {true, "MIT", true, ""},
+		"kept out, and it may be in": {true, "MIT", false, "rest has vendored: false, and the plan with its licence gives true"},
+		"the plan keeps it out":      {false, "MIT", false, ""},
+		"the plan is overruled":      {false, "MIT", true, "rest has vendored: true, and the plan with its licence gives false"},
+		"the licence keeps it out":   {true, "proprietary", false, ""},
+		"the licence is overruled":   {true, "proprietary", true, "rest has vendored: true, and the plan with its licence gives false"},
+	} {
+		p := checkable(t)
+		spec := &p.Vendor.Specs[0]
+		spec.Vendored, spec.Licence = tc.plan, tc.licence
+		f := &contract.Folder{Scope: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version, Vendored: tc.locked,
+			Source: contract.SpecSource{URL: spec.URL, SHA256: spec.SHA256}, Licence: contract.Licence{SPDX: spec.Licence}}}}}
+		for _, operations := range []*[]string{nil, {"orgs/get"}} {
+			isMismatch(t, name, CheckProjection(f, p, operations, ignore), tc.want)
+		}
+		if tc.want == "" {
+			continue
+		}
+		// While the pin is still another one, moving it is another issue's work, and all of it is only noted.
+		f.Lock.Specs[0].Version = "older"
+		var notes []string
+		err := CheckProjection(f, p, &[]string{"orgs/get"}, func(s string) { notes = append(notes, s) })
+		if all := strings.Join(notes, " "); err != nil || len(notes) != 1 || !strings.Contains(all, "the version is older") || !strings.Contains(all, "vendored is ") {
+			t.Errorf("%s, of another pin: %v, %q", name, err, notes)
+		}
+		isMismatch(t, name+", of another pin, without operations", CheckProjection(f, p, nil, ignore), "vendored is ")
+	}
+}

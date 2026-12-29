@@ -1,0 +1,18 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: One organization with a team }
+clock: "2026-01-15T12:00:00Z"
+auth:
+  - { token: limited, permissions: { members: none } }
+state:
+  organization:
+    - object: { login: example-org, id: { $id: example-org }, created_at: { $ago: 720h } }
+  member:
+    - { parent: example-org, repeat: 5, object: { login: "user-{{n}}" } }
+faults:
+  - { kind: rate-limit, op: "*", times: 1, resetIn: 2s }
+  - { kind: secondary-rate-limit, op: teams/list, times: 1, retryAfter: 1s }
+  - { kind: server-error, op: orgs/get, times: 2, status: 502 }
+  - { kind: status, op: orgs/get, after: 1, status: 403 }
+  - { kind: latency, op: "*", delay: 200ms }
+  - { kind: disconnect, op: orgs/get, times: 1 }

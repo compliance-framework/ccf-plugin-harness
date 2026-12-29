@@ -1,0 +1,16 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: HarnessConfig
+routes:
+  - { spec: rest, hosts: [api.github.com], prefix: / }
+  - { spec: rest, hosts: [uploads.github.com], prefix: /, endpointPrefix: /uploads }
+  - { spec: graphql, hosts: [api.github.com], path: /graphql }
+errorEnvelope:
+  schema: "#/components/schemas/basic-error"
+  template: { message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
+rateLimit:
+  headers: { limit: X-RateLimit-Limit, remaining: X-RateLimit-Remaining, reset: X-RateLimit-Reset, used: X-RateLimit-Used, resource: X-RateLimit-Resource }
+  status: 403
+  secondary: { status: 403, documentationUrlSuffix: secondary-rate-limits }
+requiredResponseHeaders: [X-GitHub-Request-Id]
+undeclaredParams:
+  - { op: orgs/get, name: preview, docs: "https://docs.github.com/rest" }

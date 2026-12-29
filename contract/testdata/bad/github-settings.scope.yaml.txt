@@ -1,0 +1,63 @@
+-- an operation twice
+{ id: teams/list, spec: rest
+=>
+{ id: orgs/get, spec: rest
+? emulator.operations[2].id: orgs/get is there twice
+-- a specification that is not pinned
+{ id: teams/list, spec: rest
+=>
+{ id: teams/list, spec: web
+? emulator.operations[2].spec: web is not in vendor.specs
+-- a specification twice
+    - id: graphql
+=>
+    - id: rest
+? vendor.specs[1].id: rest is there twice
+-- an exchange that is a read
+exchange: apps/create-installation-access-token
+=>
+exchange: orgs/get
+? vendor.auth[1].exchange: orgs/get is not an operation with use: auth
+-- a field from nowhere
+{ path: teams, work: none, type: array, from: [teams/list]
+=>
+{ path: teams, work: none, type: array, from: [teams/all]
+? subjects[0].fields[4].from: teams/all is not an operation with use: read
+-- a check on a subject that does not exist
+    package: compliance_framework.public_repos
+    repo: plugin-github-settings-policies
+    subject: organization
+=>
+    repo: plugin-github-settings-policies
+    subject: repository
+? checks[1].subject: repository is not in subjects
+-- a level that the API does not have
+risk: { likelihood: moderate, impact: high }
+=>
+risk: { likelihood: medium, impact: high }
+? checks[1].risk.likelihood: must be negligible or low
+-- a mention in a text
+note: No published field says so
+=>
+note: Ask @somebody
+? skipped[0].note: must be one line without
+-- a mention in a subject template
+purpose: An organization that is monitored
+=>
+purpose: An organization of @somebody
+? subjects[0].template.purpose: must be one line without
+-- no CWE
+    cwe: [CWE-308]
+=>
+? checks[0].cwe: is missing
+-- a key that the format does not have
+    whenAbsent: state
+=>
+    whenAbsent: state
+    comment: x
+? checks[0].comment: is not a key of this format
+-- an address that is not https
+url: https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198a1edbf70005/src/graphql/data/fpt/schema.docs.graphql
+=>
+url: http://example.com/schema.graphql
+? vendor.specs[1].url: must be an https URL, or a file below plugins/

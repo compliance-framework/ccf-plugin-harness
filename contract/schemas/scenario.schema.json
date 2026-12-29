@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/scenario.schema.json",
+  "title": "A state of the vendor's product, baseline.yaml or a check's scenario",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "state"],
+  "properties": {
+    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"type": "string", "enum": ["Scenario"]},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z0-9]+([_-][a-z0-9]+)*$", "maxLength": 120},
+        "description": {"type": "string", "pattern": "^[^\\n\\r|<>@]+$", "maxLength": 400}
+      }
+    },
+    "extends": {"description": "The scenario this one is applied on", "type": "string", "enum": ["baseline"]},
+    "clock": {
+      "description": "The time that objects are stored at, for a scenario that extends nothing",
+      "type": "string",
+      "format": "date-time"
+    },
+    "check": {
+      "description": "What a check has to say of this state",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "outcome", "subject"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+        "outcome": {"type": "string", "enum": ["pass", "fail"]},
+        "subject": {
+          "description": "The identity labels of the subject",
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+          "additionalProperties": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}
+        }
+      }
+    },
+    "auth": {
+      "description": "Credentials beside the ones that may do everything",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["token", "permissions"],
+        "properties": {
+          "token": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+          "permissions": {
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+            "additionalProperties": {"type": "string", "enum": ["none", "read", "write", "admin"]}
+          }
+        }
+      }
+    },
+    "state": {
+      "description": "By resource, what to change in this order",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "description": "The object's key, with its parent's before it",
+              "type": "string",
+              "pattern": "^[^\\n\\r]+$",
+              "maxLength": 1000
+            },
+            "parent": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+            "repeat": {
+              "description": "Adds the object this many times; {{n}} counts from 1",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "object": {
+              "description": "A whole object; it replaces one that has the key",
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "merge": {
+              "description": "A JSON merge patch on the object that has the key",
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "remove": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "faults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "op"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["rate-limit", "secondary-rate-limit", "server-error", "status", "latency", "disconnect"]
+          },
+          "op": {
+            "description": "An operation's id, or * for all",
+            "type": "string",
+            "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_./:{} -]*)$",
+            "maxLength": 300
+          },
+          "times": {"description": "How many calls it hits; 0 is all", "type": "integer", "minimum": 0},
+          "after": {"description": "How many calls it lets pass first", "type": "integer", "minimum": 0},
+          "status": {"description": "For server-error and status", "type": "integer", "minimum": 400, "maximum": 599},
+          "resetIn": {
+            "description": "For rate-limit",
+            "type": "string",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+            "maxLength": 40
+          },
+          "retryAfter": {
+            "description": "For secondary-rate-limit",
+            "type": "string",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+            "maxLength": 40
+          },
+          "delay": {
+            "description": "For latency",
+            "type": "string",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+            "maxLength": 40
+          }
+        }
+      }
+    }
+  }
+}

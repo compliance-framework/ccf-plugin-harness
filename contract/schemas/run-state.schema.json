@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/run-state.schema.json",
+  "title": "Whether the reports of a run are complete, state.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["complete", "exchanges", "escapes"],
+  "properties": {
+    "complete": {"description": "The proxy has ended and accounted for every connection", "type": "boolean"},
+    "exchanges": {"description": "The lines of transcript.ndjson, when the run is complete", "type": "integer", "minimum": 0},
+    "escapes": {
+      "description": "The connections that missed the endpoint, when the run is complete",
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

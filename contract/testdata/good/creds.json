@@ -1,0 +1,3 @@
+{ "token": "emu_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "bearer": "emu_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  "app": { "id": 1001, "installationId": 2001, "keyFile": "app-key.pem" },
+  "actors": { "limited": "emu_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC" } }

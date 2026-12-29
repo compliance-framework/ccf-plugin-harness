@@ -1,0 +1,24 @@
+# The organization's CI for Go libraries, pinned to a release of compliance-framework/workflows.
+# The status check to require is `ci / required`.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    uses: compliance-framework/workflows/.github/workflows/ci-go-lib.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      security-events: write

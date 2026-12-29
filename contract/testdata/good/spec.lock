@@ -1,0 +1,37 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: SpecLock
+specs:
+  - id: graphql
+    format: graphql
+    version: "3333333333333333333333333333333333333333"
+    source:
+      url: https://raw.githubusercontent.com/github/docs/3333333333333333333333333333333333333333/src/graphql/data/fpt/schema.docs.graphql
+      upstream: https://raw.githubusercontent.com/github/docs/HEAD/src/graphql/data/fpt/schema.docs.graphql
+      revision: "3333333333333333333333333333333333333333"
+      sha256: "4444444444444444444444444444444444444444444444444444444444444444"
+      bytes: 1600000
+    licence:
+      spdx: CC-BY-4.0
+      source: ""
+      attribution: "GitHub Docs, https://github.com/github/docs"
+      text: { url: "https://raw.githubusercontent.com/github/docs/3333333333333333333333333333333333333333/LICENSE", path: spec/graphql.licence.txt, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+    vendored: true
+    subset: { path: spec/graphql.graphql, sha256: "5555555555555555555555555555555555555555555555555555555555555555" }
+    index: { path: spec/graphql.index.json, sha256: "6666666666666666666666666666666666666666666666666666666666666666" }
+    transforms: [graphql-strip-deprecated]
+    uncheckedPatterns: []
+  - id: rest
+    format: openapi
+    version: 2022-11-28
+    source:
+      url: https://example.com/spec-2022-11-28.json
+      upstream: https://example.com/spec.json
+      revision: ""
+      sha256: "7777777777777777777777777777777777777777777777777777777777777777"
+      bytes: 14600000
+    licence: { spdx: Example-1.0, source: "https://example.com/licence", attribution: "" }
+    vendored: false
+    subset: { path: spec/rest.json, sha256: "8888888888888888888888888888888888888888888888888888888888888888" }
+    index: { path: spec/rest.index.json, sha256: "9999999999999999999999999999999999999999999999999999999999999999" }
+    transforms: []
+    uncheckedPatterns: [/components/schemas/name/pattern]

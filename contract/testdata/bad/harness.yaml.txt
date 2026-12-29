@@ -1,0 +1,78 @@
+-- a route with a prefix and a path
+path: /graphql
+=>
+path: /graphql, prefix: /graphql
+? routes[2]: must have a prefix or a path, and not both
+-- a route with neither
+path: /graphql
+=>
+endpointPrefix: /graphql
+? routes[2]: must have a prefix or a path, and not both
+-- two hosts on one address
+, endpointPrefix: /uploads
+=>
+? routes[1]: has the address of routes[0]
+-- the harness's own address
+path: /graphql
+=>
+path: /_emu/reset
+? routes[2]: /_emu is the harness's own
+-- a host with a scheme
+hosts: [uploads.github.com]
+=>
+hosts: ["https://uploads.github.com"]
+? routes[1].hosts[0]: must be a host's name
+-- a schema that is not one of the specification's
+"#/components/schemas/basic-error"
+=>
+"#/components/responses/error"
+? errorEnvelope.schema: must be #/components/schemas/<name>
+-- a value the template does not have
+status: "{{.Status}}"
+=>
+status: "{{.Code}}"
+? errorEnvelope.template.status: may hold {{.Message}}
+-- a template that does something
+message: "{{.Message}}"
+=>
+message: "{{range 300000000}}x{{end}}"
+? errorEnvelope.template.message: may hold {{.Message}}
+-- a value in another form
+message: "{{.Message}}"
+=>
+message: "{{ .Message }}"
+? errorEnvelope.template.message: may hold {{.Message}}
+-- an envelope without fields
+{ message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
+=>
+{}
+? errorEnvelope.template: must not be empty
+-- a parameter without its documentation
+, docs: "https://docs.github.com/rest"
+=>
+? undeclaredParams[0].docs: is missing
+-- a specification without a word about its errors
+errorEnvelope:
+  schema: "#/components/schemas/basic-error"
+  template: { message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
+=>
+errorEnvelopes: { rest: { none: true } }
+? errorEnvelopes: graphql has no error envelope
+-- an envelope of a specification that has no route
+errorEnvelope:
+=>
+errorEnvelopes: { other: { none: true } }
+errorEnvelope:
+? errorEnvelopes.other: is no specification of routes
+-- a specification that has an envelope and none
+errorEnvelope:
+=>
+errorEnvelopes: { rest: { none: true, schema: "#/components/schemas/a", template: { message: x } } }
+errorEnvelope:
+? errorEnvelopes.rest: must have none, or schema and template
+-- an envelope without a template
+errorEnvelope:
+=>
+errorEnvelopes: { rest: { schema: "#/components/schemas/a" } }
+errorEnvelope:
+? errorEnvelopes.rest.template: must not be empty

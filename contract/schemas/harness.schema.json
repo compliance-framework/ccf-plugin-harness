@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/harness.schema.json",
+  "title": "What the specifications leave out, emulator/harness.yaml",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "routes", "requiredResponseHeaders", "undeclaredParams"],
+  "properties": {
+    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"type": "string", "enum": ["HarnessConfig"]},
+    "routes": {
+      "description": "The host map: which specification answers for which address. Empty while the scope has no operation",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["spec", "hosts"],
+        "properties": {
+          "spec": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
+          "hosts": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$",
+              "maxLength": 253
+            }
+          },
+          "prefix": {
+            "description": "Every path below it",
+            "type": "string",
+            "pattern": "^/([A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*)?$",
+            "maxLength": 200
+          },
+          "path": {
+            "description": "This path only",
+            "type": "string",
+            "pattern": "^/([A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*)?$",
+            "maxLength": 200
+          },
+          "endpointPrefix": {
+            "description": "What the proxy's address has before the path, when two hosts share one",
+            "type": "string",
+            "pattern": "^/([A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*)?$",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "errorEnvelope": {
+      "description": "The form of the errors, for each specification that errorEnvelopes does not name",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "template"],
+      "properties": {
+        "schema": {
+          "description": "A schema of the specification, as #/components/schemas/<name>",
+          "type": "string",
+          "pattern": "^[^\\n\\r]+$",
+          "maxLength": 1000
+        },
+        "template": {
+          "description": "The fields of every error. {{.Message}}, {{.DocsURL}} and {{.Status}} are filled in; it is no Go template",
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        }
+      }
+    },
+    "errorEnvelopes": {
+      "description": "By specification, for a vendor whose products have errors of different forms",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "template": {"type": "object", "additionalProperties": {"type": "string"}},
+          "none": {
+            "description": "The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema",
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "rateLimit": {
+      "description": "Needed when the scope lists the fault rate-limit",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headers", "status"],
+      "properties": {
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["limit", "remaining", "reset"],
+          "properties": {
+            "limit": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
+            "remaining": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
+            "reset": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
+            "used": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
+            "resource": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100}
+          }
+        },
+        "status": {"type": "integer", "minimum": 400, "maximum": 599},
+        "secondary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "documentationUrlSuffix"],
+          "properties": {
+            "status": {"type": "integer", "minimum": 400, "maximum": 599},
+            "documentationUrlSuffix": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}
+          }
+        }
+      }
+    },
+    "requiredResponseHeaders": {
+      "description": "Headers that every answer of the vendor has",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100}
+    },
+    "undeclaredParams": {
+      "description": "Query parameters that the vendor documents outside its specification",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "name", "docs"],
+        "properties": {
+          "op": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$", "maxLength": 300},
+          "name": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "docs": {
+            "description": "Where the vendor documents it",
+            "type": "string",
+            "pattern": "^https://[^\\s|<>@]+$",
+            "maxLength": 500
+          }
+        }
+      }
+    }
+  }
+}

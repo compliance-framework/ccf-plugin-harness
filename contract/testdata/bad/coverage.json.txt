@@ -1,0 +1,5 @@
+-- a use without its missing operations
+"exercised": 0, "missing": ["orgs/update"]
+=>
+"exercised": 0
+? seed.missing: is missing

@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/e2e-report.schema.json",
+  "title": "The result of an end-to-end run, e2e-report.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["result", "phase", "versions", "rounds", "checks", "assertions", "failures", "items"],
+  "properties": {
+    "result": {"type": "string", "enum": ["passed", "failed"]},
+    "phase": {"type": "string", "enum": ["build", "assert"]},
+    "versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin", "policies", "emulator", "harness", "api", "agent"],
+      "properties": {
+        "plugin": {"type": "string"},
+        "policies": {"type": "object", "additionalProperties": {"type": "string"}},
+        "emulator": {"type": "string"},
+        "harness": {"type": "string"},
+        "api": {"type": "string"},
+        "agent": {"type": "string"}
+      }
+    },
+    "rounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["n", "run", "scenarios", "reports"],
+        "properties": {
+          "n": {"type": "integer", "minimum": 1},
+          "run": {"type": "string"},
+          "scenarios": {"type": "array", "items": {"type": "string"}},
+          "reports": {"type": "string"}
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "passed", "failed"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "passed": {"description": "Checks with both scenarios right", "type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0}
+      }
+    },
+    "assertions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence", "subjects", "risks", "stream-ids", "proxy", "issues"],
+      "properties": {
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "passed", "failed"],
+          "properties": {
+            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
+            "passed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        },
+        "subjects": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "passed", "failed"],
+          "properties": {
+            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
+            "passed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        },
+        "risks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "passed", "failed"],
+          "properties": {
+            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
+            "passed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        },
+        "stream-ids": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "passed", "failed"],
+          "properties": {
+            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
+            "passed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        },
+        "proxy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "passed", "failed"],
+          "properties": {
+            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
+            "passed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        },
+        "issues": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "passed", "failed"],
+          "properties": {
+            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
+            "passed": {"type": "integer", "minimum": 0},
+            "failed": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "facts"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "build-failed",
+              "evidence-missing",
+              "evidence-duplicate",
+              "evidence-state",
+              "subject-template-missing",
+              "component-missing",
+              "risk-template-missing",
+              "risk-cwe",
+              "risk-missing",
+              "stream-id-changed",
+              "proxy-verdict",
+              "proxy-escape",
+              "operation-not-exercised",
+              "item-not-seen"
+            ]
+          },
+          "check": {"type": "string"},
+          "repo": {"type": "string"},
+          "subject": {"type": "object", "additionalProperties": {"type": "string"}},
+          "round": {"type": "integer"},
+          "expected": {"type": "string"},
+          "got": {"type": "string"},
+          "facts": {"description": "What the cause can be worked out from", "type": "object", "additionalProperties": {}}
+        }
+      }
+    },
+    "items": {
+      "description": "Every item of the plan, and whether the run saw it",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "id", "seen"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["operation", "subject", "check"]},
+          "id": {"type": "string"},
+          "seen": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+-- no clock
+clock: "2026-01-15T12:00:00Z"
+=>
+? clock: is missing, and the scenario extends nothing
+-- a clock in a scenario that extends another
+clock: "2026-01-15T12:00:00Z"
+=>
+clock: "2026-01-15T12:00:00Z"
+extends: baseline
+? clock: belongs in the scenario that this one extends
+-- an unknown function
+{ $id: example-org }
+=>
+{ $env: HOME }
+? state.organization[0].object.id.$env: there are only the functions $id and $ago
+-- a function that is not alone
+{ $id: example-org }
+=>
+{ $id: example-org, x: 1 }
+? state.organization[0].object.id.$id: a function stands alone
+-- a time ago that is no duration
+{ $ago: 720h }
+=>
+{ $ago: a while }
+? state.organization[0].object.created_at.$ago: $id takes a text, and $ago a duration
+-- an entry with two forms
+{ parent: example-org, repeat: 5,
+=>
+{ parent: example-org, remove: true,
+? state.member[0]: must have exactly one of object, merge and remove
+-- a merge without a key
+{ parent: example-org, repeat: 5, object:
+=>
+{ merge:
+? state.member[0]: merge and remove need a key
+-- a repeated merge
+{ parent: example-org, repeat: 5, object:
+=>
+{ key: example-org/user-1, repeat: 5, merge:
+? state.member[0]: only an object can be repeated
+-- a status fault without its status
+after: 1, status: 403
+=>
+after: 1
+? faults[3].status: is missing
+-- a delay on another fault
+{ kind: disconnect,
+=>
+{ kind: disconnect, delay: 1s,
+? faults[5].delay: does not belong to disconnect
+-- a server error that is none
+status: 502
+=>
+status: 404
+? faults[2].status: must be from 500 to 599
+-- a time ago that is too long to be read, and would be none
+{ $ago: 720h }
+=>
+{ $ago: 9999999h }
+? state.organization[0].object.created_at.$ago: $id takes a text, and $ago a duration

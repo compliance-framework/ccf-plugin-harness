@@ -1,0 +1,76 @@
+{
+  "read": {
+    "scoped": 3,
+    "exercised": 2,
+    "missing": [
+      "teams/list"
+    ]
+  },
+  "auth": {
+    "scoped": 1,
+    "exercised": 0,
+    "missing": [
+      "tokens/create"
+    ]
+  },
+  "seed": {
+    "scoped": 1,
+    "exercised": 0,
+    "missing": [
+      "orgs/update"
+    ]
+  },
+  "operations": [
+    {
+      "op": "orgs/get",
+      "use": "read",
+      "ok": 1,
+      "other": 1,
+      "pagesFollowed": 0,
+      "statuses": [
+        200
+      ],
+      "fieldsMissing": []
+    },
+    {
+      "op": "orgs/list-members",
+      "use": "read",
+      "ok": 2,
+      "other": 2,
+      "pagesFollowed": 1,
+      "statuses": [
+        200
+      ],
+      "fieldsMissing": []
+    },
+    {
+      "op": "teams/list",
+      "use": "read",
+      "ok": 0,
+      "other": 2,
+      "pagesFollowed": 0,
+      "statuses": [
+        501
+      ],
+      "fieldsMissing": []
+    },
+    {
+      "op": "tokens/create",
+      "use": "auth",
+      "ok": 0,
+      "other": 0,
+      "pagesFollowed": 0,
+      "statuses": [],
+      "fieldsMissing": []
+    },
+    {
+      "op": "orgs/update",
+      "use": "seed",
+      "ok": 0,
+      "other": 0,
+      "pagesFollowed": 0,
+      "statuses": [],
+      "fieldsMissing": []
+    }
+  ]
+}

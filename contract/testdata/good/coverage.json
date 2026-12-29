@@ -1,0 +1,2 @@
+{ "read": { "scoped": 5, "exercised": 5, "missing": [] }, "auth": { "scoped": 1, "exercised": 1, "missing": [] }, "seed": { "scoped": 1, "exercised": 0, "missing": ["orgs/update"] },
+  "operations": [ { "op": "orgs/list-members", "use": "read", "ok": 4, "other": 0, "pagesFollowed": 3, "statuses": [200], "fieldsMissing": [] } ] }

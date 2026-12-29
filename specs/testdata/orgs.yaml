@@ -1,0 +1,38 @@
+# A made-up specification with the operations of the test plan.
+openapi: 3.0.3
+info: { title: Organizations, version: "1" }
+servers: [{ url: https://api.example.com }]
+paths:
+  /orgs/{org}:
+    parameters: &org [{ name: org, in: path, required: true, schema: { type: string } }]
+    get: { operationId: orgs/get, responses: { 200: { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/org" } } } }, 404: { description: none } } }
+  /orgs/{org}/members:
+    parameters: *org
+    get: { operationId: orgs/list-members, responses: { 200: { description: ok, content: { application/json: { schema: { type: array, items: { type: object } } } } } } }
+  /orgs/{org}/teams:
+    parameters: *org
+    get: { operationId: teams/list, responses: { 200: { description: ok, content: { application/vnd.example+json: { schema: { type: object, properties: { total: { type: integer }, teams: { type: array, items: { $ref: "#/components/schemas/team" } } } } } } }, 4XX: { description: no } } }
+  /orgs/{org}/configurations:
+    parameters: *org
+    get:
+      operationId: code-security/get-default-configurations
+      responses:
+        200:
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  properties:
+                    default_for_new_repos: { type: string }
+                    configuration: { oneOf: [{ type: object, properties: { dependabot_alerts: { type: string } } }, { type: string }] }
+        default: { description: no }
+  /tokens:
+    post: { operationId: apps/create-installation-access-token, responses: { 201: { description: ok }, 401: { description: no }, 403: { description: no }, 404: { description: no }, 422: { description: no } } }
+components:
+  schemas:
+    error: { type: object, properties: { message: { type: string } } }
+    base: { type: object, properties: { public_repos: { type: integer } } }
+    org: { allOf: [{ $ref: "#/components/schemas/base" }, { type: object, properties: { login: { type: string }, two_factor_requirement_enabled: { type: boolean, nullable: true }, plan: { type: object } } }] }
+    team: { type: object, properties: { name: { type: string }, privacy: { type: string } } }

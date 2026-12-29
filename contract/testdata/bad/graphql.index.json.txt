@@ -1,0 +1,5 @@
+-- a field that is no Type.field
+"Query.organization"
+=>
+"organization"
+? fields.organization: the key must be a GraphQL field such as Type.field
