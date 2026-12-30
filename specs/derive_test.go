@@ -129,6 +129,37 @@ components: { schemas: { error: { type: object } } }
 	}
 }
 
+// A host that is a placeholder keeps nobody from reading the specification, and a path that cannot be read does.
+func TestAServerWithoutAHost(t *testing.T) {
+	for server, want := range map[string]string{
+		`{ url: "https://{agent}", variables: { agent: { default: "{your-agent-url}" } } }`:    "/a",
+		`{ url: "https://{agent}/v1", variables: { agent: { default: "{your-agent-url}" } } }`: "/v1/a",
+		`{ url: "{scheme}://x.example.com/v1/" }`:                                              "/v1/a",
+		`{ url: "//{your host}:{port}/v1" }`:                                                   "/v1/a",
+		`{ url: "/v1" }`:                                                                       "/v1/a",
+		`{ url: "https://x.example.com/%zz" }`:                                                 "",
+	} {
+		d, err := document([]byte(`
+openapi: 3.0.3
+info: { title: t, version: "1" }
+paths:
+  /a: { get: { operationId: agent, servers: [` + server + `], responses: { 200: { description: ok } } } }
+  /b: { get: { operationId: other, responses: { 200: { description: ok } } } }
+`))
+		if want == "" {
+			if err == nil || !strings.Contains(err.Error(), "agent: the path of the first server cannot be read") {
+				t.Errorf("%s: got %v", server, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", server, err)
+		} else if got := d.operations["agent"].Path; got != want || d.operations["other"].Path != "/b" {
+			t.Errorf("%s: got %s, want %s", server, got, want)
+		}
+	}
+}
+
 func TestDeriveRefuses(t *testing.T) {
 	data := string(testdata(t, "example.json"))
 	for want, change := range map[string][2]string{

@@ -167,33 +167,86 @@ func (d *openAPI) answers(op operation, first, rest string) error {
 
 var errNoField = errors.New("does not have it")
 
+// hasAnswer looks for a field in an answer, and then in what the vendor wraps the answer in: a plan may leave the
+// wrapper out, or name it as the vendor does.
 func (d *openAPI) hasAnswer(schema conj, first, rest string) error {
 	s, err := d.expand(schema)
 	if err != nil || rest == "" {
 		return err
 	}
+	path := strings.Split(rest, ".")
+	if ok, err := d.startsWith(schema, first, path); ok || err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.fields)) {
+		if len(s.fields) > 1 && !wraps(name, first) {
+			continue
+		}
+		if says, err := d.saysWhatItHolds(s.fields[name]); err != nil {
+			return err
+		} else if !says {
+			continue
+		}
+		if ok, err := d.startsWith(s.fields[name], first, path); ok || err != nil {
+			return err
+		}
+	}
+	return errNoField
+}
+
+// startsWith looks for a path in a schema, or in the items of a list.
+func (d *openAPI) startsWith(schema conj, first string, path []string) (bool, error) {
 	starts, err := d.itemsOf(schema)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(starts) == 0 {
 		starts = []conj{schema}
 		if strings.HasSuffix(first, "[]") { // a list inside an object, beside a count for example
+			s, err := d.expand(schema)
+			if err != nil {
+				return false, err
+			}
 			for _, name := range slices.Sorted(maps.Keys(s.fields)) {
 				items, err := d.itemsOf(s.fields[name])
 				if err != nil {
-					return err
+					return false, err
 				}
 				starts = append(starts, items...)
 			}
 		}
 	}
 	for _, start := range starts {
-		if ok, err := d.has(start, strings.Split(rest, ".")); ok || err != nil {
-			return err
+		if ok, err := d.has(start, path); ok || err != nil {
+			return ok, err
 		}
 	}
-	return errNoField
+	return false, nil
+}
+
+// wrappers are the names that vendors give to what they wrap an answer in.
+var wrappers = []string{"data", "entries", "items", "records", "resource", "resources", "result", "results", "value", "values"}
+
+// wraps tells whether a field beside others holds the answer itself: it has one of the usual names, or that of the
+// thing, as one or as many. Any other field is a part of the thing, and a plan has to name it.
+func wraps(field, first string) bool {
+	plain := func(s string) string {
+		return strings.ToLower(strings.NewReplacer("_", "", "-", "", "[]", "").Replace(s))
+	}
+	field, first = plain(field), plain(first)
+	return slices.Contains(wrappers, field) || slices.Contains([]string{first, first + "s", first + "es", strings.TrimSuffix(first, "y") + "ies"}, field)
+}
+
+// saysWhatItHolds tells a wrapper from a value that can be anything, and from a map, whose keys are data.
+func (d *openAPI) saysWhatItHolds(schema conj) (bool, error) {
+	s, err := d.expand(schema)
+	if err != nil {
+		return false, err
+	}
+	if len(s.fields)+len(s.choices) > 0 || s.items != nil {
+		return true, nil
+	}
+	return s.limits["type"] != nil && s.values == nil && !s.hasPatterns(), nil
 }
 
 // success gives the schemas of an operation's successful JSON answer, one for each of its media types. A

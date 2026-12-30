@@ -255,6 +255,44 @@ components:
 	}
 }
 
+// Many vendors wrap the answer. A plan names a field with the wrapper or without it.
+func TestAnswersInAWrapper(t *testing.T) {
+	const thing = `{ type: object, properties: { status: { type: string }, attributes: { type: object, properties: { disabled: { type: boolean } } } } }`
+	const list = `{ type: array, items: ` + thing + ` }`
+	for name, tc := range map[string]struct{ properties, first, yes, no string }{
+		"an object":                       {"data: " + thing, "user", "status data.status attributes.disabled data.attributes.disabled", "disabled data.disabled attributes.status other"},
+		"beside other things":             {"errors: " + list + ", success: { type: boolean }, result: " + thing, "zone", "status result.status success errors[].status", "other result.other"},
+		"under the name of the thing":     {"user: " + thing + ", links: { type: object, properties: { self: { type: string } } }", "user", "status user.status links.self", "self other"},
+		"alone, under any name":           {"account: " + thing, "user", "status account.status", "other"},
+		"a page":                          {"total: { type: integer }, values: " + list, "project", "status values[].status total", "other values[].other values.status"},
+		"a page, as a list":               {"total: { type: integer }, values: " + list, "projects[]", "status total", "other"},
+		"a page under the name of many":   {"more: { type: boolean }, access_policies: " + list, "access-policy", "status access_policies[].status", "other"},
+		"a list in a wrapper":             {"success: { type: boolean }, result: { type: object, properties: { zones: " + list + " } }", "zones[]", "status result.zones[].status", "other"},
+		"one of two forms":                {"data: { oneOf: [" + thing + ", { type: string }] }, meta: { type: object }", "user", "status", "other"},
+		"a part of the thing":             {"id: { type: string }, owner: " + thing, "repo", "id owner.status", "status"},
+		"a wrapper of which nothing said": {"success: { type: boolean }, result: { type: object }", "zone", "anything result.anything", ""},
+		"a map of data beside the thing":  {"kind: { type: string }, data: { type: object, additionalProperties: { type: string } }", "config", "kind data.anything", "anything"},
+		"a value that can be anything":    {"key: { type: string }, value: {}", "property", "key value.anything", "anything"},
+		"a wrapper that is no object":     {"id: { type: string }, value: { type: string }", "setting", "id value", "other"},
+		"a wrapper that cannot be read":   {"id: { type: string }, data: { $ref: \"other.json#/a\" }", "user", "id", ""},
+	} {
+		d, err := document([]byte("openapi: 3.0.3\ninfo: { title: t, version: \"1\" }\n" + `paths: { /a: { get: { operationId: get, responses: { 200: { description: ok, content: { application/json: { schema: { type: object, properties: { ` + tc.properties + ` } } } } } } } } }`))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, path := range strings.Fields(tc.yes) {
+			if err := d.answers(d.operations["get"], tc.first, path); err != nil {
+				t.Errorf("%s: %s.%s: %v", name, tc.first, path, err)
+			}
+		}
+		for _, path := range strings.Fields(tc.no) {
+			if err := d.answers(d.operations["get"], tc.first, path); !errors.Is(err, errNoField) {
+				t.Errorf("%s: %s.%s: got %v", name, tc.first, path, err)
+			}
+		}
+	}
+}
+
 // The plan can keep a subset out of the repo, and a licence can. Neither is overruled when the pin is the
 // plan's, whichever issue is checked.
 func TestCheckProjectionOfVendored(t *testing.T) {

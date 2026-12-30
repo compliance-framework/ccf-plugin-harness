@@ -116,19 +116,22 @@ func (d *openAPI) find(id string) operation {
 	return d.others[id]
 }
 
-var serverVariable = regexp.MustCompile(`\{[^}]*\}`)
+var (
+	serverVariable = regexp.MustCompile(`\{[^}]*\}`)
+	serverHost     = regexp.MustCompile(`^([^/?#]*:)?//[^/?#]*`)
+)
 
 // basePath is the path of the first server, which a client sends before the path of the document. The
 // servers of an operation stand in the place of those of its path, and those in the place of the
-// document's: holders come in this order.
+// document's: holders come in this order. Nobody asks for the host, which can be a placeholder that is no host.
 func basePath(holders ...map[string]any) (string, error) {
 	all := servers(holders...)
 	if len(all) == 0 {
 		return "", nil
 	}
-	u, err := url.Parse(serverAddress(all[0]))
+	u, err := url.Parse(serverHost.ReplaceAllLiteralString(serverAddress(all[0]), "//host"))
 	if err != nil {
-		return "", fmt.Errorf("the address of the first server cannot be read")
+		return "", fmt.Errorf("the path of the first server cannot be read")
 	}
 	return strings.TrimSuffix(u.EscapedPath(), "/"), nil
 }
