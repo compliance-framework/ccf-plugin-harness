@@ -16,7 +16,7 @@ Without a name both take all policies of the repo. A name is the policy's file, 
 
    | File | The state of the vendor in it |
    |---|---|
-   | `pass.yaml` | One that the policy passes on. Mostly that is the plugin's baseline as it is |
+   | `pass.yaml` | One that the policy passes on. Mostly that is the plugin's baseline as it is. For a policy that never passes, such as one that finds every open alert and skips the others, it is a state that it skips, with `outcome: skip` |
    | `fail.yaml` | One with what the policy has to find |
    | `unreadable.yaml` | The data of the policy cannot be read: a call fails, or the credential may not see it. The policy may then not pass, because "there are no teams" is another thing than "the teams could not be read" |
 

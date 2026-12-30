@@ -129,7 +129,10 @@ func TestProblems(t *testing.T) {
 		}, []string{"pass.yaml: check.id is sso, and the file is in the folder of mfa"}},
 		"another outcome": {func(tree map[string]string, _ map[string]policy.Source) {
 			tree["scenarios/mfa/pass.yaml"] = scenario("mfa", "fail")
-		}, []string{"pass.yaml: check.outcome is fail, and in a file of this name it has to be pass"}},
+		}, []string{"pass.yaml: check.outcome is fail, and in a file of this name it has to be pass or skip"}},
+		"it never passes": {func(tree map[string]string, _ map[string]policy.Source) {
+			tree["scenarios/mfa/pass.yaml"] = scenario("mfa", "skip")
+		}, nil},
 		"it passes unread": {func(tree map[string]string, _ map[string]policy.Source) {
 			tree["scenarios/mfa/unreadable.yaml"] = scenario("mfa", "pass")
 		}, []string{"unreadable.yaml: check.outcome is pass"}},

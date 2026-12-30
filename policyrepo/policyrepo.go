@@ -302,7 +302,8 @@ func (r *Repo) scenario(p Policy, file string, apply func(name string, data []by
 	if s.Check.ID != p.ID {
 		return wrong("check.id is %s, and the file is in the folder of %s", s.Check.ID, p.ID)
 	}
-	want := map[string][]string{Pass: {"pass"}, Fail: {"fail"}, Unreadable: {contract.OutcomeSkip, contract.OutcomeNotSent, "fail"}}[path.Base(file)]
+	// A policy that finds something in all that it does not skip never passes, so what is good is skipped.
+	want := map[string][]string{Pass: {"pass", contract.OutcomeSkip}, Fail: {"fail"}, Unreadable: {contract.OutcomeSkip, contract.OutcomeNotSent, "fail"}}[path.Base(file)]
 	if want != nil && !slices.Contains(want, s.Check.Outcome) {
 		why := ""
 		if path.Base(file) == Unreadable {
