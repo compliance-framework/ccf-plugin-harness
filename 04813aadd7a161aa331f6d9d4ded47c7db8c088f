@@ -3,3 +3,6 @@ lisa-design:
 - A field with a usual name that is a map or an untyped value is no wrapper, so ConfigMap.data or a property's value does not make every path right.
 - The path with the wrapper keeps working, and the answer itself is looked at before a wrapper.
 - basePath drops the host before parsing instead of skipping operations outside the plan: the index holds the path of every operation, so each one needs its path.
+
+lisa-selfreview:
+- Pass 1: approve, no findings. Checked against 13 published specifications with the old and the new build; all tests, vet, gofmt and golangci-lint pass.
