@@ -23,7 +23,7 @@ harness run --contract emulator --upstream http://127.0.0.1:18090 --creds emulat
 - What comes after `--` has to take the vendor's address from `EMU_URL` and its token from `EMU_TOKEN`. [run](docs/run.md#what-the-command-finds-in-its-environment) has the variables for GraphQL, gRPC and the other ways to sign in.
 - When the address is fixed in the plugin's code, add `--mode forward`. On macOS the plugin has to be built with Go 1.27 for that. `harness policy check` and `harness e2e run` have the same flag.
 - To start the plugin yourself, in a debugger for example, use `harness dev --dir emulator` in the place of both terminals. It says which address and which credentials to use.
-- To see what the plugin's policies say, with the real agent, use [`harness policy check`](docs/policy-check.md).
+- To see what the plugin's policies say, with the real agent, use [`harness policy test`](docs/policy-test.md) in the repo of the policies. It writes the scenarios of a new policy too. [`harness policy check`](docs/policy-check.md) is the command behind it.
 - To test it from end to end, with the CCF API too and every policy of the plan, use [`harness e2e run`](docs/e2e.md). That needs Docker, or Apple's `container` on a Mac: see [env.md](docs/env.md#docker-or-apples-container).
 
 The last lines say what was wrong, and with exit code 0 nothing was. `0 exchanges` says that no call came through `EMU_URL`, so nothing was tested. When a run is right, add `--coverage read`: it fails when the plugin does not call everything that it should, or reads only the first page of a list.
@@ -107,6 +107,7 @@ The folder of each run, such as `out/second`, has the reports. [The reports of a
 | Does the emulator answer as the vendor's specification says? | `harness conformance run` | [conformance](docs/conformance.md) |
 | Does a scenario fit the vendor's schema? | `harness scenario check` | [scenarios](docs/scenarios.md) |
 | Do the plugin and its policies say what each scenario expects, with the real agent and API? | `harness e2e run` | [e2e](docs/e2e.md) |
+| Is my new policy right on what the plugin sends, and what is missing for it? | `harness policy test` | [policy-test](docs/policy-test.md) |
 | Do my policies say what each scenario expects, now or at another time, such as the day after a deadline? | `harness policy check` | [policy-check](docs/policy-check.md) |
 | How do I get all of it running, on a laptop or in a task? | `harness env up` | [env](docs/env.md) |
 | Can this plan be built, and does the emulator have what it says? | `harness scope check` | [scope](docs/scope.md) |
@@ -144,6 +145,7 @@ A green `harness run` without a green conformance suite shows that the client an
 | [conformance](docs/conformance.md) | The suite that shows that an emulator is right, and what it cannot show |
 | [scenarios](docs/scenarios.md) | States of the vendor's product, and failures that the emulator plays |
 | [e2e](docs/e2e.md) | The end-to-end run: rounds, assertions, its report |
+| [policy-test](docs/policy-test.md) | For authors of policies: a new policy with its scenarios, and one command that tests a repo |
 | [policy-check](docs/policy-check.md) | What the policies make of a scenario, with the real agent and at a time of your choice |
 | [env](docs/env.md) | The two Environments: an emulator with its proxy, and the whole stack |
 | [scope](docs/scope.md) | From the plugin's plan to the scope of its emulator |

@@ -17,6 +17,7 @@ type rule struct {
 var rules = map[string]rule{
 	"url":       {`^https://[^\s|<>@]+$`, "", 500, "an https URL"},
 	"commit":    {`^[0-9a-f]{40}$`, "", 0, "a commit of 40 hex digits"},
+	"pin":       {`^(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?|[0-9a-f]{40})$`, "", 100, "a release such as v1.2.0, or a commit of 40 hex digits"},
 	"sha256":    {`^[0-9a-f]{64}$`, "", 0, "a SHA-256 of 64 hex digits"},
 	"plugin":    {`^plugin-[a-z0-9]+(-[a-z0-9]+)*$`, `-policies$`, 80, "a plugin's repo name"},
 	"operation": {`^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$`, "", 300, "an operation's id"},

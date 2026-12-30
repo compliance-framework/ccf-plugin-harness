@@ -201,6 +201,21 @@ harness init conformance --dir DIR | --from-emulator DIR --out DIR
 | `--from-emulator` | the folder of an emulator that somebody else wrote: write a suite that is apart from it, without a look at its own |
 | `--out` | with --from-emulator: the folder for that suite, which does not exist yet |
 
+## harness init scenarios
+
+Write the scenarios that the policies of a repo lack, for their author to fill in, and bring its checks.json up to date. See [policy-test.md](policy-test.md).
+
+```
+harness init scenarios [--repo DIR] --plugin DIR [--policies FOLDER] [--subject TYPE] [POLICY...]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--plugin` | a checkout of the plugin's repo, with emulator/ and e2e/plugin.yaml, at the version that scenarios/plugin.yaml of the policy repo names |
+| `--policies` | the folder of --repo with the policies (default "policies") |
+| `--repo` | the checkout of the policy repo (default ".") |
+| `--subject` | what a new policy is about, one of the subject types in scenarios/checks.json. It is needed when there are several |
+
 ## harness dev
 
 Build an emulator and run it with the proxy, until it is stopped. See [emulator.md](emulator.md).
@@ -389,6 +404,23 @@ harness policy check --contract DIR --upstream URL --creds FILE --manifest scope
 | `--public-url` | how clients reach the proxy, when that is another address (default: the one that they send) |
 | `--run` | which run of --config has the configuration (default: the first) |
 | `--upstream` | the emulator's address, such as http://127.0.0.1:18090 |
+
+## harness policy test
+
+Check that the policies of a repo have their scenarios, and then build the plugin, its emulator and the agent, and run harness policy check on all of them. See [policy-test.md](policy-test.md).
+
+```
+harness policy test [--repo DIR] --plugin DIR [--policies FOLDER] [--agent FILE] [--out DIR] [--log-level debug|info|warn] [POLICY...]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--agent` | the program of the CCF agent (default: it is built, at the version that the plugin's go.mod has) |
+| `--log-level` | debug, info or warn (default info). Below debug no value of a request or an answer is written, neither to a file nor to the terminal. At warn the terminal has only failures and notes. The gate is the same at every level |
+| `--out` | the folder for the reports, which has none yet (default: they are kept in a temporary folder when something fails) |
+| `--plugin` | a checkout of the plugin's repo, with emulator/ and e2e/plugin.yaml, at the version that scenarios/plugin.yaml of the policy repo names |
+| `--policies` | the folder of --repo with the policies (default "policies") |
+| `--repo` | the checkout of the policy repo (default ".") |
 
 ## harness report gate
 

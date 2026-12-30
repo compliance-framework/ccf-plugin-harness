@@ -12,7 +12,7 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	const empty = `{"protocol": 4, "bundles": {}, "documents": {}, "evaluations": []}`
+	const empty = `{"protocol": 5, "bundles": {}, "documents": {}, "evaluations": []}`
 	for name, tc := range map[string]struct {
 		args  []string
 		in    string
@@ -22,8 +22,8 @@ func TestRun(t *testing.T) {
 		"a request":         {nil, empty, ""},
 		"another word":      {[]string{"help"}, "", "the word version"},
 		"no request":        {nil, "", "no request of this version"},
-		"a field more":      {nil, `{"protocol": 4, "more": 1}`, "no request of this version"},
-		"another protocol":  {nil, strings.Replace(empty, "4", "1", 1), "protocol"},
+		"a field more":      {nil, `{"protocol": 5, "more": 1}`, "no request of this version"},
+		"another protocol":  {nil, strings.Replace(empty, "5", "1", 1), "protocol"},
 		"a secret in a bad": {nil, `{"protocol": "secret"}`, "no request of this version"},
 	} {
 		var out bytes.Buffer
@@ -57,12 +57,12 @@ func TestDescribe(t *testing.T) {
 		info *debug.BuildInfo
 		want policycheck.About
 	}{
-		{"", nil, policycheck.About{Protocol: 4}},
-		{"v1.0.0", nil, policycheck.About{Protocol: 4, Version: "v1.0.0"}},
-		{"", info("(devel)"), policycheck.About{Protocol: 4, Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
-		{"", info("v1.2.3"), policycheck.About{Protocol: 4, Version: "v1.2.3", Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
-		{"", info("v0.0.0-20260101000000-abcdefabcdef"), policycheck.About{Protocol: 4, Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
-		{"v1.0.0-rc1", info("v1.2.3"), policycheck.About{Protocol: 4, Version: "v1.0.0-rc1", Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
+		{"", nil, policycheck.About{Protocol: 5}},
+		{"v1.0.0", nil, policycheck.About{Protocol: 5, Version: "v1.0.0"}},
+		{"", info("(devel)"), policycheck.About{Protocol: 5, Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
+		{"", info("v1.2.3"), policycheck.About{Protocol: 5, Version: "v1.2.3", Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
+		{"", info("v0.0.0-20260101000000-abcdefabcdef"), policycheck.About{Protocol: 5, Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
+		{"v1.0.0-rc1", info("v1.2.3"), policycheck.About{Protocol: 5, Version: "v1.0.0-rc1", Commit: "abc", Evaluator: "v0.23.0", OPA: "v1.23.0"}},
 	} {
 		if got := describe(tc.set, tc.info); got != tc.want {
 			t.Errorf("%q: got %+v, want %+v", tc.set, got, tc.want)

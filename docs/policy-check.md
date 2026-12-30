@@ -2,6 +2,8 @@
 
 Runs a plugin as it ships, with the real CCF agent, against the emulator, and says what the policies make of each scenario: the outcome that the scenario expects, another one, or no evidence and why. A scenario can also expect that a policy skips, or that the plugin sends nothing, for data that nobody could read. The plugin gets the address of the emulator in the place of the vendor's, and the evidence goes to `harness` and not to a CCF API. It runs on this machine as any program does, so a client that ignores both that address and the proxy still gets out: see [What the plugin can reach](#what-the-plugin-can-reach). Nothing is added to the agent or to the plugin for it.
 
+To test the policies of a repo with their plugin, begin with [`harness policy test`](policy-test.md): it builds and starts everything that this command needs, and calls it.
+
 ```
 harness policy check --contract emulator --upstream http://127.0.0.1:18090 --creds creds.json --manifest scope.yaml \
   --agent bin/agent --plugin dist/plugin --policies ../my-policies/policies --config e2e/plugin.yaml --out DIR scenarios/*.yaml

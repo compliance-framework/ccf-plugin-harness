@@ -27,8 +27,8 @@ type evaluator struct {
 
 // findEvaluator looks for harness-policy beside this program and then in PATH, and asks it what it is. It downloads nothing.
 func (e env) findEvaluator(ctx context.Context) (*evaluator, error) {
-	path := ""
-	if own, err := os.Executable(); err == nil {
+	path := e.harnessPolicy
+	if own, err := os.Executable(); path == "" && err == nil {
 		if beside, err := exec.LookPath(filepath.Join(filepath.Dir(own), policy.Program)); err == nil {
 			path = beside
 		}

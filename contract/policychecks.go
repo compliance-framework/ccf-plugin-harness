@@ -123,3 +123,20 @@ func (m *Manifest) PolicyChecks(repo string) *PolicyChecks {
 	}
 	return out
 }
+
+// PolicyPluginFile is where a policy repo has its PolicyPlugin.
+const PolicyPluginFile = "scenarios/plugin.yaml"
+
+// PolicyPlugin is scenarios/plugin.yaml: which version of the plugin a policy repo is tested with. It is pinned, so that a pull
+// request with a policy does not fail for a change of the plugin that has nothing to do with it.
+type PolicyPlugin struct {
+	APIVersion string `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
+	Kind       string `json:"kind" enum:"PolicyPlugin" doc:"What the file is"`
+	Version    string `json:"version" rule:"pin" doc:"A release of the plugin that checks.json names, such as v1.2.0, or a full commit. What gets the checkout for harness policy test reads it here"`
+	Run        string `json:"run,omitempty" rule:"slug" doc:"The run of the plugin's e2e/plugin.yaml that is for these policies. Without it each check goes to the first run that can decide it"`
+}
+
+// ParsePolicyPlugin reads a scenarios/plugin.yaml.
+func ParsePolicyPlugin(name string, data []byte) (*PolicyPlugin, error) {
+	return parse[PolicyPlugin](name, data)
+}

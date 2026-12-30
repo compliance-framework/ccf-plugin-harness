@@ -67,8 +67,9 @@ jobs:
       # A test that is skipped or has another name now is no failure for go test, so its PASS is looked for.
       - shell: bash # with pipefail
         run: |
-          HARNESS_TEST_AGENT="$RUNNER_TEMP/agent" go test -race -run '^TestPolicyCheckWithTheAgent$' -v ./cmd/harness | tee "$RUNNER_TEMP/log"
+          HARNESS_TEST_AGENT="$RUNNER_TEMP/agent" go test -race -run '^TestPolicy(Check|Test)WithTheAgent$' -v ./cmd/harness | tee "$RUNNER_TEMP/log"
           grep -q '^--- PASS: TestPolicyCheckWithTheAgent ' "$RUNNER_TEMP/log"
+          grep -q '^--- PASS: TestPolicyTestWithTheAgent ' "$RUNNER_TEMP/log"
 
   # Modules of their own, which `lib` does not see.
   modules:

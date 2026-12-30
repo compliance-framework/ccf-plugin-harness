@@ -383,3 +383,44 @@ func literals(module *ast.Module, into map[string]bool) {
 		}
 	})
 }
+
+// sourceOf finds the ids of the violations of a file: violation[{"id": "late"}] or violation contains {"id": "late"}. When the
+// object is put together in the rule, those of the objects in the rule count, and nobody knows whether these are all.
+func sourceOf(m *ast.Module) Source {
+	out := Source{Package: packageName(m), Violations: []string{}}
+	add := func(o ast.Object) bool {
+		id := o.Get(ast.StringTerm("id"))
+		if id == nil {
+			return false
+		}
+		text, fixed := id.Value.(ast.String)
+		if fixed && !slices.Contains(out.Violations, string(text)) {
+			out.Violations = append(out.Violations, string(text))
+		}
+		return fixed
+	}
+	for _, r := range m.Rules {
+		ref, key := r.Head.Ref(), r.Head.Key // of violation contains {...}
+		if len(ref) == 0 || !ref[0].Equal(ast.VarTerm("violation")) || r.Default {
+			continue
+		}
+		if key == nil && len(ref) > 1 { // of violation[{...}] if, which is no set in this version of Rego
+			key = ref[1]
+		}
+		if key != nil {
+			if o, ok := key.Value.(ast.Object); ok {
+				out.Open = !add(o) || out.Open
+				continue
+			}
+		}
+		out.Open = true
+		ast.WalkTerms(r, func(t *ast.Term) bool {
+			if o, ok := t.Value.(ast.Object); ok {
+				add(o)
+			}
+			return false
+		})
+	}
+	slices.Sort(out.Violations)
+	return out
+}

@@ -17,6 +17,7 @@ Every file that the harness reads or writes, with a table of its fields. A key t
 | [harness](harness.md) | What the specifications leave out, emulator/harness.yaml |
 | [plugin-e2e](plugin-e2e.md) | How an end-to-end run configures the plugin, e2e/plugin.yaml |
 | [policy-checks](policy-checks.md) | What harness policy check has to know of the plan, scenarios/checks.json of a policy repo |
+| [policy-plugin](policy-plugin.md) | Which version of the plugin a policy repo is tested with, its scenarios/plugin.yaml |
 | [policy-report](policy-report.md) | What harness policy check found, policy-report.json |
 | [run-state](run-state.md) | Whether the reports of a run are complete, state.json |
 | [run](run.md) | How harness run ended, run.json |

@@ -200,7 +200,11 @@ func (c *policyCheck) readScenarios(list []string) error {
 				}
 			}
 		}
-		one := checkScenario{file: filepath.ToSlash(filepath.Clean(file)), scenario: s, check: check, types: c.checks.IdentityLabels(), identity: subject.IdentityLabels, labels: subject.Labels}
+		shown := file
+		if short, err := filepath.Rel(c.namesFrom, file); err == nil && c.namesFrom != "" {
+			shown = short
+		}
+		one := checkScenario{file: filepath.ToSlash(filepath.Clean(shown)), scenario: s, check: check, types: c.checks.IdentityLabels(), identity: subject.IdentityLabels, labels: subject.Labels}
 		one.wider = contract.WiderLabels(subject.IdentityLabels, one.types)
 		for _, name := range subject.IdentityLabels {
 			if _, given := s.Check.Subject[name]; !given {
@@ -287,6 +291,7 @@ func (c *policyCheck) check(ctx context.Context, gate *report.Gate) error {
 		Coverage: c.flags.coverage, Reasons: []string{}, Scenarios: []contract.PolicyResult{}}
 	c.info("the agent is %s, the plugin has the agent's library %s, and the policies are evaluated again with %s of the module api",
 		cmp.Or(out.Agent, "of a version that it does not say"), cmp.Or(out.Library, "of a version that it does not say"), cmp.Or(out.Evaluator, "an unknown version"))
+	c.warnOfDebug(c.flags.level, c.flags.out)
 	var dirs, gates []string
 	right, stopped := 0, 0
 	for i, s := range c.scenarios {
@@ -337,7 +342,10 @@ func (c *policyCheck) check(ctx context.Context, gate *report.Gate) error {
 	if len(reasons) > 0 {
 		failed += "; the coverage did not pass"
 	}
-	c.info("%d of %d scenarios as expected%s; the report is %s", right, len(c.scenarios), failed, filepath.Join(c.flags.out, contract.PolicyReportFile))
+	if !c.reportsGo {
+		failed += "; the report is " + filepath.Join(c.flags.out, contract.PolicyReportFile)
+	}
+	c.info("%d of %d scenarios as expected%s", right, len(c.scenarios), failed)
 	switch out.Result {
 	case "not-judged":
 		return &exitError{code: exitInfra}
@@ -859,6 +867,9 @@ func unlessDebug(level report.Level) string {
 	return ". --log-level debug names them"
 }
 
+// debugWarning is how the line about the level debug begins.
+const debugWarning = "harness: the log level is debug"
+
 // onceNotes leaves out a note that it has written before: the proxy starts for each scenario, and says the same each time.
 type onceNotes struct {
 	to   io.Writer
@@ -866,7 +877,11 @@ type onceNotes struct {
 }
 
 func (o *onceNotes) Write(p []byte) (int, error) {
-	if line := string(p); strings.HasPrefix(line, "harness: note: ") {
+	line := string(p)
+	if strings.HasPrefix(line, debugWarning) { // the folder in it is another one each time, below the first
+		line = debugWarning
+	}
+	if strings.HasPrefix(line, "harness: note: ") || line == debugWarning {
 		if o.seen[line] {
 			return len(p), nil
 		}

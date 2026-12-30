@@ -548,3 +548,25 @@ func TestARequestThatMakesNoSense(t *testing.T) {
 		}
 	}
 }
+
+// The ids of the violations are read off the source, and a file that puts one together says that there can be more.
+func TestTheViolationsOfASource(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rules string
+		want  string
+		open  bool
+	}{
+		"in the head":   {"violation[{\"id\": \"b\", \"remarks\": input.x}] if input.x\n\nviolation[{\"id\": \"a\"}] if input.y\n", "a b", false},
+		"in a set":      {"violation contains {\"id\": \"a\"} if input.x\n", "a", false},
+		"twice":         {"violation contains {\"id\": \"a\"} if input.x\n\nviolation contains {\"id\": \"a\"} if input.y\n", "a", false},
+		"in the body":   {"violation contains v if {\n\tv := {\"id\": \"a\"}\n}\n", "a", true},
+		"put together":  {"violation contains {\"id\": sprintf(\"late_%s\", [input.x])} if input.x\n", "", true},
+		"without an id": {"violation contains {\"remarks\": \"x\"} if input.x\n", "", true},
+		"none":          {"other contains {\"id\": \"a\"} if input.x\n", "", false},
+	} {
+		b, _ := one(t, map[string]string{"a.rego": "package compliance_framework.a\n\ntitle := \"x\"\n\n" + tc.rules, "a_test.rego": "package compliance_framework.a\n\ntest_x if true\n"}, `{}`, "", "2026-01-16T09:00:00Z")
+		if s := b.Sources["a.rego"]; len(b.Sources) != 1 || s.Package != "compliance_framework.a" || strings.Join(s.Violations, " ") != tc.want || s.Open != tc.open {
+			t.Errorf("%s: %+v, want %q and %v", name, b.Sources, tc.want, tc.open)
+		}
+	}
+}

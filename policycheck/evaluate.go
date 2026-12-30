@@ -107,7 +107,7 @@ func decode(raw []byte) (any, error) {
 
 // open reads a bundle with OPA's own reader, as the agent and the API's playback do.
 func open(archive []byte) parsed {
-	out := parsed{Bundle: Bundle{Packages: map[string]Policy{}, Literals: []string{}}, calls: &calls{}, modules: map[string]string{}}
+	out := parsed{Bundle: Bundle{Packages: map[string]Policy{}, Literals: []string{}, Sources: map[string]Source{}}, calls: &calls{}, modules: map[string]string{}}
 	b, err := bundle.NewCustomReader(bundle.NewTarballLoader(zipped(archive))).Read()
 	if err != nil {
 		out.Problem = problemOf("bundle", err)
@@ -121,6 +121,7 @@ func open(archive []byte) parsed {
 		if !isTest(name) {
 			files = append(files, name)
 			out.Packages[packageName(m.Parsed)] = Policy{}
+			out.Sources[name] = sourceOf(m.Parsed)
 		}
 	}
 	if s, err := read(modules); err != nil {

@@ -43,6 +43,9 @@ type env struct {
 	patience       time.Duration          // how long to wait for an emulator; 0 is 30 seconds
 	ctx            context.Context        //nolint:containedctx // tests stop a command with it; nil is the background
 	tidy           func(dir string) error // completes a new module; nil runs go mod tidy, which needs the network
+	harnessPolicy  string                 // the program that evaluates policies, when it is known; empty looks for it
+	reportsGo      bool                   // the reports are in a folder that goes away, unless its caller keeps it and says so
+	namesFrom      string                 // the folder that scenarios are named from; empty names them as they were given
 }
 
 func (e env) context() context.Context {
@@ -118,6 +121,7 @@ func commands() []command {
 		{"run", "--contract DIR --upstream URL --out DIR [--coverage read|all|none] [--log-level debug|info|warn] [flags] -- COMMAND [ARGS]", "judge the calls that one command makes. It gets EMU_URL, and by the plan's auth EMU_TOKEN, EMU_USER and EMU_PASSWORD, EMU_KEY_<NAME> for an API key in a header or in the query, EMU_CLIENT_ID, EMU_CLIENT_SECRET and EMU_TOKEN_URL for client credentials, or for a signed JWT GOOGLE_APPLICATION_CREDENTIALS, or EMU_CLIENT_ID, EMU_CLIENT_KEY_FILE, EMU_CLIENT_KEY_ID and EMU_TOKEN_URL", runRun},
 		{"init emulator", "--plugin NAME --manifest FILE --commit SHA [--operations ID,...] [--harness VERSION|DIR] [--licence-text ID=URL] [--root DIR]", "write the first files of an emulator into a plugin's repo", runInitEmulator},
 		{"init conformance", "--dir DIR | --from-emulator DIR --out DIR", "write an empty conformance suite, and propose objects from the examples of the specification", runInitConformance},
+		{"init scenarios", "[--repo DIR] --plugin DIR [--policies FOLDER] [--subject TYPE] [POLICY...]", "write the scenarios that the policies of a repo lack, for their author to fill in, and bring its checks.json up to date", runInitScenarios},
 		{"dev", "--dir DIR [--out DIR] [--emulator ADDRESS] [--listen ADDRESS] [--forward ADDRESS] [--log-level debug|info|warn]", "build an emulator and run it with the proxy, until it is stopped", runDev},
 		{"env up", "emulated|ccf-e2e --plugin NAME [--root DIR] [--commit SHA|BRANCH|HEAD] [--emulator image|source|none] [--emulator-dir DIR | --emulator-image REF] [--api VERSION --agent VERSION] [--harness-image REF | --harness-binary FILE] [--engine docker|container] [--log-level debug|info|warn]", "start an emulator with the proxy, or the whole end-to-end stack, and leave it running", runEnvUp},
 		{"env reload", "[--root DIR]", "build the emulator of env up --emulator source again, and start it and the proxy anew", runEnvReload},
@@ -130,6 +134,7 @@ func commands() []command {
 		{"scenario check", "--contract DIR FILE...", "check that scenarios apply on an emulator's baseline", runScenarioCheck},
 		{"conformance run", "--dir DIR [--suite DIR] [--out DIR] [--json] [--log-level debug|info|warn]", "drive an emulator with the client library of its suite", runConformance},
 		{"policy check", "--contract DIR --upstream URL --creds FILE --manifest scope.yaml|--checks checks.json --agent FILE --plugin FILE --policies DIR [--policies DIR ...] --config e2e/plugin.yaml [--run NAME] --out DIR [--mode endpoint|forward] [--coverage read|all|none] [--log-level debug|info|warn] SCENARIO...", "run the plugin and the CCF agent once for each scenario, and compare what the policy makes of it with the scenario's check, at the time that check.at names", runPolicyCheck},
+		{"policy test", "[--repo DIR] --plugin DIR [--policies FOLDER] [--agent FILE] [--out DIR] [--log-level debug|info|warn] [POLICY...]", "check that the policies of a repo have their scenarios, and then build the plugin, its emulator and the agent, and run harness policy check on all of them", runPolicyTest},
 		{"report gate", "--out DIR [--fail-on bar|none|KIND,...] [--coverage read|all|none]", "judge the reports of a run again", runReportGate},
 		{"version", "", "print the build", runVersion},
 	}

@@ -15,7 +15,7 @@ An emulator's folder has these, and `harness` refuses a folder in which they do 
 | `spec/<id>.licence.txt` | The licence of a specification of which a part is committed | `harness` |
 | [`harness.yaml`](harness-yaml.md) | What the vendor documents and its specifications leave out: hosts, the form of an error, rate limits, what the emulator stores, and what the parameters of pages hold, where their names do not tell | a person |
 
-A policy repo has [`scenarios/checks.json`](formats/policy-checks.md), for [`harness policy check`](policy-check.md#without-the-plan) where the plan cannot be read. `harness` writes it from the plan, or a person does when there is none.
+A policy repo has [`scenarios/checks.json`](formats/policy-checks.md), for [`harness policy check`](policy-check.md#without-the-plan) where the plan cannot be read. `harness` writes it from the plan, or a person does when there is none. [`scenarios/plugin.yaml`](formats/policy-plugin.md) names the version of the plugin that [`harness policy test`](policy-test.md) takes.
 
 The plan itself, `scope.yaml`, is often in another repo. For an editor that checks YAML, `contract/schemas/` has a JSON Schema for each file.
 
