@@ -1,0 +1,2 @@
+lisa-selfreview:
+- Pass 2, the test fix: approve, no findings. A shorter timeout in the old client gives the failure of CI word for word; the new client passes 12 runs, 6 at a time, with -race.
