@@ -134,3 +134,41 @@ func TestEveryTemplateFindsItself(t *testing.T) {
 		t.Errorf("a file in a folder finds %q with %v", id, params)
 	}
 }
+
+// A slash at the end makes another path. The one that has it is found first, and where only the other one is declared
+// the call is that operation, and wrong.
+func TestASlashAtTheEnd(t *testing.T) {
+	r := routes(t, "with GET /a/", "without GET /a", "self GET /b/self", "any GET /b/{x}/", "put PUT /a/")
+	for call, want := range map[string]string{"GET /a/": "with", "GET /a": "without", "GET /b/self": "self", "GET /b/self/": "any", "GET /b/other": "any", "PUT /a": "put", "DELETE /a/": ""} {
+		method, path, _ := strings.Cut(call, " ")
+		if id, _, _ := r.find(method, path); id != want {
+			t.Errorf("%s: got %q, want %q", call, id, want)
+		}
+	}
+	for declared, calls := range map[string]map[string]string{
+		"/{id}":        {"/a": "", "/a/": "has a slash at its end, and the declared path is /things/{id}"},
+		"/{id}/":       {"/a/": "", "/a": "has no slash at its end, and the declared path is /things/{id}/"},
+		"/{id}/files/": {"/a/files/?x=1": "", "/a/files": "has no slash at its end, and the declared path is /things/{id}/files/"},
+	} {
+		c := newCodec(t, folder(t, "/things/{id}:", "/things"+declared+":"))
+		for path, want := range calls {
+			path, _, _ = strings.Cut(path, "?")
+			req := request("GET /things"+path, "")
+			got := ""
+			for _, f := range c.CheckRequest(req, c.Identify(req)) {
+				if f.At == "path" {
+					got = f.Rule
+				}
+			}
+			if got != want {
+				t.Errorf("%s for %s: got %q, want %q", path, declared, got, want)
+			}
+		}
+	}
+	f := &findings{}
+	f.checkSlash(&operation{path: "/contents/{path}", multi: []string{"path"}}, "/contents/a/")
+	f.checkSlash(&operation{path: "/"}, "")
+	if len(f.list) != 0 {
+		t.Errorf("got %v", f.list)
+	}
+}

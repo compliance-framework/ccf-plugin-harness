@@ -47,12 +47,12 @@ func (d *Downloader) Latest(ctx context.Context, address string) (*Latest, error
 
 // Pinned downloads what a lock pins, and refuses anything else.
 func (d *Downloader) Pinned(ctx context.Context, spec contract.LockedSpec) (Version, error) {
-	data, err := d.Get(ctx, spec.Source.URL)
+	data, err := d.Get(ctx, spec.Source.Address())
 	if err != nil {
 		return Version{}, err
 	}
 	if contract.Sum(data) != spec.Source.SHA256 {
-		return Version{}, &UnreachableError{URL: spec.Source.URL, Err: errors.New("the content is not what the lock pins")}
+		return Version{}, &UnreachableError{URL: spec.Source.Address(), Err: errors.New("the content is not what the lock pins")}
 	}
 	return Version{Name: spec.Version, Data: data}, nil
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
@@ -17,40 +19,106 @@ type tally struct {
 	exchanges  int
 	errors     map[string]int // exchanges without a verdict, by their error
 	errorOrder []string
-	gaps       map[string]int // by verdict and operation
-	findings   map[string]int // that count as violations, by kind and operation
-	operations map[string]int // judged exchanges
+	tokens     map[string]tokens           // by operation; they are tokens where its use is auth
+	failed     []failure                   // of the emulator itself, one for each operation and line
+	gaps       map[string]int              // by verdict and operation
+	findings   map[string]int              // that count as violations, by kind and operation
+	operations map[string]int              // judged exchanges
+	last       map[string]*contract.Record // by operation, the last exchange that no conformance case made
 }
 
 // recount reads the transcript.
 func recount(name string) (*tally, error) {
-	f, err := os.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	t := &tally{errors: map[string]int{}, gaps: map[string]int{}, findings: map[string]int{}, operations: map[string]int{}}
-	for lines := bufio.NewReader(f); ; {
-		line, err := lines.ReadBytes('\n')
-		if errors.Is(err, io.EOF) && len(bytes.TrimSpace(line)) == 0 {
-			return t, nil
-		}
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
-		}
+	t := &tally{errors: map[string]int{}, tokens: map[string]tokens{}, gaps: map[string]int{}, findings: map[string]int{}, operations: map[string]int{}, last: map[string]*contract.Record{}}
+	return t, eachRecord(name, func(r *contract.Record) error {
 		t.exchanges++
-		r, err := contract.ParseRecord(fmt.Sprintf("record %d.json", t.exchanges), line)
-		if err != nil {
-			return nil, err
-		}
 		if (r.Error == "") != (r.Verdict != "") {
-			return nil, fmt.Errorf("record %d: must have a verdict or an error", t.exchanges)
+			return fmt.Errorf("record %d: must have a verdict or an error", t.exchanges)
 		}
 		t.add(r)
+		return nil
+	})
+}
+
+// Records reads the transcript of a run.
+func Records(dir string) ([]*contract.Record, error) {
+	var out []*contract.Record
+	err := eachRecord(filepath.Join(dir, contract.TranscriptFile), func(r *contract.Record) error {
+		out = append(out, r)
+		return nil
+	})
+	return out, err
+}
+
+func eachRecord(name string, do func(*contract.Record) error) error {
+	f, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	for lines, n := bufio.NewReader(f), 1; ; n++ {
+		line, err := lines.ReadBytes('\n')
+		if errors.Is(err, io.EOF) && len(bytes.TrimSpace(line)) == 0 {
+			return nil
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		r, err := contract.ParseRecord(fmt.Sprintf("record %d.json", n), line)
+		if err != nil {
+			return err
+		}
+		if err := do(r); err != nil {
+			return err
+		}
 	}
 }
 
+// failure is what is wrong with an emulator that says so.
+type failure struct {
+	op, why      string
+	times, first int
+}
+
+// tokens are those that an operation gave, and how many seconds they were good for; 0 when nobody says.
+type tokens struct{ count, shortest, longest int }
+
+// tokenNotes tells of a client that asks for a token more than once. That is no mistake by itself: they expire.
+func (t *tally) tokenNotes(c *contract.CoverageReport) (out []string) {
+	calls := 0
+	for _, o := range c.Operations {
+		if o.Use != contract.UseAuth {
+			calls += t.operations[o.Op]
+		}
+	}
+	for _, o := range c.Operations {
+		got := t.tokens[o.Op]
+		if o.Use != contract.UseAuth || got.count < 2 {
+			continue
+		}
+		note := fmt.Sprintf("%s: %d tokens for %d calls", o.Op, got.count, calls)
+		if got.shortest > 0 && got.shortest == got.longest {
+			note += fmt.Sprintf(", and each was good for %d s", got.longest)
+		} else if got.shortest > 0 {
+			note += fmt.Sprintf(", and they were good for %d s to %d s", got.shortest, got.longest)
+		}
+		out = append(out, note+". A client can keep a token until it expires, and a vendor can limit how many it gives")
+	}
+	return out
+}
+
 func (t *tally) add(r *contract.Record) {
+	if r.Error == contract.EmulatorFailed {
+		same := func(f failure) bool { return f.op == r.Op && f.why == r.Failed }
+		if i := slices.IndexFunc(t.failed, same); i >= 0 {
+			t.failed[i].times++
+		} else {
+			t.failed = append(t.failed, failure{op: r.Op, why: r.Failed, times: 1, first: r.Seq})
+		}
+	}
+	if r.Case == "" {
+		t.last[r.Op] = r
+	}
 	if r.Error != "" {
 		if t.errors[r.Error] == 0 {
 			t.errorOrder = append(t.errorOrder, r.Error)
@@ -58,6 +126,14 @@ func (t *tally) add(r *contract.Record) {
 		t.errors[r.Error]++
 	} else {
 		t.operations[r.Op]++
+	}
+	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status/100 == 2 {
+		got := t.tokens[r.Op]
+		if got.count++; got.count == 1 || r.GoodFor < got.shortest {
+			got.shortest = r.GoodFor
+		}
+		got.longest = max(got.longest, r.GoodFor)
+		t.tokens[r.Op] = got
 	}
 	if isGap(r.Verdict) {
 		t.gaps[string(r.Verdict)+" "+r.Op]++

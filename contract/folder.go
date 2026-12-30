@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
@@ -21,11 +22,15 @@ const (
 // Folder is what the proxy and the kit work from: an emulator/ folder, or a copy of its contract files.
 type Folder struct {
 	Scope       *Scope
+	Written     *Scope // scope.json as it is. Scope has the harness's own token address beside it, when there is one
 	ScopeSHA256 string
 	Lock        *Lock
 	LockSHA256  string
 	Config      *Config
 	Specs       map[string]*Spec // by id
+	SignIn      SignIn
+
+	configSHA256 string
 }
 
 // Spec is a pinned specification with its files.
@@ -33,6 +38,16 @@ type Spec struct {
 	LockedSpec
 	Index      *Index
 	SubsetData []byte
+}
+
+// GraphQLPath is where the host map has GraphQL, or where GitHub has it when it has none.
+func (f *Folder) GraphQLPath() string {
+	for _, r := range f.Config.Routes {
+		if f.Specs[r.Spec].Format == FormatGraphQL {
+			return r.EndpointPrefix + r.BasePath + r.Path + r.Prefix
+		}
+	}
+	return "/graphql"
 }
 
 // Open reads a contract folder, and refuses one whose files do not agree with each other.
@@ -51,10 +66,11 @@ func OpenWithScope(fsys fs.FS, scope []byte) (*Folder, error) {
 	if f.Scope, err = ParseScope(ScopeFile, scope); err != nil {
 		return nil, err
 	}
+	f.Written = f.Scope
 	if f.Lock, f.LockSHA256, err = read(fsys, LockFile, ParseLock); err != nil {
 		return nil, err
 	}
-	if f.Config, _, err = read(fsys, ConfigFile, ParseConfig); err != nil {
+	if f.Config, f.configSHA256, err = read(fsys, ConfigFile, ParseConfig); err != nil {
 		return nil, err
 	}
 	for _, locked := range f.Lock.Specs {
@@ -86,7 +102,13 @@ func OpenWithScope(fsys fs.FS, scope []byte) (*Folder, error) {
 		}
 		f.Specs[locked.ID] = spec
 	}
+	if err := f.addTokenEndpoint(); err != nil {
+		return nil, err
+	}
 	if err := f.check(); err != nil {
+		return nil, err
+	}
+	if f.SignIn, err = f.signIn(); err != nil {
 		return nil, err
 	}
 	return f, nil
@@ -99,6 +121,15 @@ func read[T any](fsys fs.FS, name string, parse func(string, []byte) (*T, error)
 	}
 	v, err := parse(name, data)
 	return v, Sum(data), err
+}
+
+// LeadsTo tells whether a route takes a path of its specification.
+func (r Route) LeadsTo(path string) bool {
+	if r.Path != "" {
+		return path == r.Path
+	}
+	prefix := strings.TrimSuffix(r.Prefix, "/")
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
 // MismatchError is a folder whose files are each valid and do not agree with each other.
@@ -142,6 +173,8 @@ func (f *Folder) check() error {
 		}
 		if !routed[op.Spec] {
 			add("%s: %s has no route to the specification %s", at, ConfigFile, op.Spec)
+		} else if entry, ok := spec.Index.Operation(op.ID); ok && !slices.ContainsFunc(f.Config.Routes, func(r Route) bool { return r.Spec == op.Spec && r.LeadsTo(entry.Path) }) {
+			add("%s: no route of %s in %s leads to its path, %s, so every call of it would be unknown", at, op.Spec, ConfigFile, entry.Path)
 		}
 	}
 	for _, fault := range f.Scope.Faults {

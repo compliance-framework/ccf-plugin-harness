@@ -277,7 +277,8 @@ func TestThePathOfAnUnknownCall(t *testing.T) {
 // A vendor's real token is in no file, wherever it stands. That changes nothing of what is judged.
 func TestRealTokensAreInNoFile(t *testing.T) {
 	body := strings.Repeat("aB3", 12) // made here, so that no scanner takes this file for a leak
-	for kind, real := range map[string]string{"GitHub": "gh" + "p_" + body, "GitLab": "gl" + "pat-" + body, "AWS": "AK" + "IA" + strings.Repeat("Q7", 8), "Atlassian": "ATA" + "TT3xFf" + body} {
+	for kind, real := range map[string]string{"GitHub": "gh" + "p_" + body, "GitLab": "gl" + "pat-" + body, "AWS": "AK" + "IA" + strings.Repeat("Q7", 8), "Atlassian": "ATA" + "TT3xFf" + body,
+		"Google, API key": "AI" + "za" + body[:35], "Google, access token": "ya" + "29.a0" + body, "Google, client secret": "GOC" + "SPX-" + body, "Azure": "abc" + "8Q" + "~" + body[:34]} {
 		w, dir := newWriter(t)
 		for name, place := range places {
 			with := func(secret string) *contract.Record {

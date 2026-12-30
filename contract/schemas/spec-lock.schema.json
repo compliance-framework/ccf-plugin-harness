@@ -32,7 +32,7 @@
           "source": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["url", "upstream", "revision", "sha256", "bytes"],
+            "required": ["revision", "sha256", "bytes"],
             "properties": {
               "url": {
                 "description": "An address whose content does not change",
@@ -40,8 +40,14 @@
                 "pattern": "^https://[^\\s|<>@]+$",
                 "maxLength": 500
               },
+              "file": {
+                "description": "A path from the root of the repo that the plan is in. Whoever has not got that repo has the subset only when it is vendored",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
+                "maxLength": 500
+              },
               "upstream": {
-                "description": "The address that moves with the vendor's newest version",
+                "description": "The address that moves with the vendor's newest version; a file has none",
                 "type": "string",
                 "pattern": "^https://[^\\s|<>@]+$",
                 "maxLength": 500
@@ -63,9 +69,15 @@
                 "description": "The licence itself, which stays with every copy. There is one when the subset is vendored",
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["url", "path", "sha256"],
+                "required": ["path", "sha256"],
                 "properties": {
                   "url": {"type": "string", "pattern": "^https://[^\\s|<>@]+$", "maxLength": 500},
+                  "file": {
+                    "description": "As for a source",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
+                    "maxLength": 500
+                  },
                   "path": {"type": "string"},
                   "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
                 }

@@ -69,7 +69,7 @@ func TestSpecCommands(t *testing.T) {
 	step(2, "--licence is required", online, pin[:len(pin)-2]...)
 	step(3, "connection refused", web{}, pin...)
 	step(1, "was asked for", online, append(slices.Clone(pin), "--sha256", strings.Repeat("0", 64))...)
-	step(0, "no --licence-source was given", online, append(slices.Clone(pin), "--sha256", contract.Sum([]byte(online["https://example.com/1.json"])))...)
+	step(0, "the lock does not say where the licence MIT is stated", online, append(slices.Clone(pin), "--sha256", contract.Sum([]byte(online["https://example.com/1.json"])))...)
 	step(0, "", web{}, "spec", "verify", "--dir", dir)
 	step(0, "", online, "spec", "verify", "--dir", dir, "--upstream")
 	step(3, "connection refused", web{}, "spec", "verify", "--dir", dir, "--upstream")

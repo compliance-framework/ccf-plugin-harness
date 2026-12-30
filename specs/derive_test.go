@@ -140,7 +140,9 @@ func TestDeriveRefuses(t *testing.T) {
 		"GET /repos/{repo}/contents/{path} have one id, orgs/get":           {`"repos/get-content"`, `"orgs/get"`},
 		"the schema of the error envelope: " + envelope + " does not exist": {`"error": { "type": "object"`, `"problem": { "type": "object"`},
 		"the subset is not a valid OpenAPI document":                        {`"in": "path", "required": true, "schema"`, `"in": "path", "required": false, "schema"`},
-		"is not OpenAPI 3": {`"openapi": "3.0.3"`, `"swagger": "2.0"`},
+		"is not OpenAPI 3": {`"openapi": "3.0.3"`, `"x-openapi": "3.0.3"`},
+		"the specification is Swagger 2.0, and harness reads OpenAPI 3: convert it":                   {`"openapi": "3.0.3"`, `"swagger": "2.0"`},
+		"leaves the document, and harness reads one file: bundle the specification into one, keep it": {`"#/components/schemas/organization" }`, `"other.json#/a" }`},
 		"has no operation": {`"paths"`, `"x-paths"`},
 		"cannot be read":   {`"openapi"`, `"openapi`},
 	} {
@@ -182,5 +184,28 @@ func TestDeriveOfALoop(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("it does not end")
+	}
+}
+
+// A refusal says what to do next.
+func TestWhatIsLikeIt(t *testing.T) {
+	d := &openAPI{operations: map[string]operation{}}
+	for _, id := range []string{"users.user.ListUser", "users.user.GetUser", "orgs/list-members", "orgs/get", "teams/list", "GET /a"} {
+		d.operations[id] = operation{}
+	}
+	for id, want := range map[string]string{
+		"user.ListUser": "users.user.ListUser", "orgs/listMembers": "orgs/list-members", "org/get": "orgs/get", "teams.lists": "teams/list", "something/else": "", "a": "", "": "",
+	} {
+		if got := strings.Join(d.near(id), " "); got != want {
+			t.Errorf("%s: got %q, want %q", id, got, want)
+		}
+	}
+	if got := (&UnknownOperationError{ID: "x", Near: []string{"a", "b"}}).Error(); got != "x is not in the specification. Like it are a, b" {
+		t.Errorf("got %s", got)
+	}
+	for _, page := range []string{"<!DOCTYPE html>\n<html>", "\n  <html lang=en>", "<HTML>"} {
+		if _, err := document([]byte(page)); err == nil || !strings.Contains(err.Error(), "this is a web page and no specification") {
+			t.Errorf("%q: %v", page, err)
+		}
 	}
 }

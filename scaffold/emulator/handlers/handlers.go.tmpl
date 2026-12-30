@@ -1,0 +1,17 @@
+// Package handlers answers the operations of the scope, with one file for each resource.
+package handlers
+
+import "github.com/compliance-framework/ccf-plugin-harness/kit"
+
+// Register adds every handler. An operation without one answers 501, which fails every run that calls it.
+//
+// These are to be written:
+//
+{{- range .Operations}}
+//	{{comment .ID}}	{{comment .Docs}}
+{{- end}}
+{{- range .Exchanges}}
+//
+// The kit answers {{comment .}} itself, because it makes the tokens. A handler for it would panic.
+{{- end}}
+func Register(_ *kit.Server) {}

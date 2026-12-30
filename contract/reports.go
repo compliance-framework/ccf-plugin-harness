@@ -2,6 +2,7 @@ package contract
 
 import (
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -30,13 +31,22 @@ type Record struct {
 	Response   *RecordedResponse `json:"response" doc:"null when there was none"`
 	Findings   []Finding         `json:"findings"`
 	Gap        *Gap              `json:"gap" doc:"What the emulator said it does not have"`
+	GoodFor    int               `json:"goodFor,omitempty" min:"1" doc:"Of an answer with a token: the seconds until it expires, as expires_in says"`
 	Error      string            `json:"error" doc:"Why the exchange could not be judged, such as emulator-unreachable"`
+	Failed     string            `json:"failed,omitempty" doc:"With the error emulator-failed: what the emulator says of it, and the line of its code, such as panic at handlers/teams.go:42"`
 }
+
+// EmulatorFailed is the error of an exchange in which the emulator said that it is broken.
+const EmulatorFailed = "emulator-failed"
 
 // ClientGone is the error of an exchange whose client gave up, and to which the emulator had no answer yet
 // when the run ended. It has no verdict and covers no operation. It is no reason not to judge the run: that a
 // client does not wait for ever is right. What was wrong with its request counts as ever.
 const ClientGone = "client-gone"
+
+// DisconnectPlanned is the error of an exchange that the emulator was told to cut. It has no verdict and
+// covers no operation, but it is no reason not to judge the run, as every other error is.
+const DisconnectPlanned = "disconnect-planned"
 
 // RecordedRequest is a request by its names. What it holds is in Values.
 type RecordedRequest struct {
@@ -64,7 +74,7 @@ type RecordedValues struct {
 
 // RecordedAuth says how a request presented its credential.
 type RecordedAuth struct {
-	Kind       string `json:"kind" doc:"pat, bearer or github-app; empty when it is none of the emulator's credentials"`
+	Kind       string `json:"kind" doc:"As in the scope, such as pat or basic; empty when it is none of the emulator's credentials"`
 	Scheme     string `json:"scheme" doc:"In lower case; empty when there is no Authorization header, other when it is none that is known"`
 	WellFormed bool   `json:"wellFormed"`
 }
@@ -107,6 +117,7 @@ type GapEntry struct {
 	Count     int       `json:"count" min:"1"`
 	SampleSeq int       `json:"sampleSeq" min:"0" doc:"The seq of the sample's record; 0 for a call to a host that is not mapped, which has none"`
 	Sample    GapSample `json:"sample"`
+	Hint      string    `json:"hint,omitempty" doc:"What the call is likely to be, such as an operation without the basePath of harness.yaml"`
 }
 
 // GapSample is the first request of a gap.
@@ -143,6 +154,7 @@ type Escape struct {
 	Host      string    `json:"host"`
 	Count     int       `json:"count" min:"1"`
 	FirstTime time.Time `json:"firstTime"`
+	Hint      string    `json:"hint,omitempty" doc:"What the calls can be, such as those for a token whose address is not that of harness.yaml"`
 }
 
 // CoverageReport is coverage.json.
@@ -180,6 +192,9 @@ type OperationCoverage struct {
 	PagesFollowed int      `json:"pagesFollowed" min:"0" doc:"Requests that ended ok and asked for a page after the first"`
 	Statuses      []int    `json:"statuses"`
 	FieldsMissing []string `json:"fieldsMissing" doc:"GraphQL: scoped fields that no query selected"`
+	Unanswered    []string `json:"unanswered,omitempty" doc:"Fields that the specification declares and that no answer had; with a * at its end, a list or an object that nothing was ever in"`
+	Untold        bool     `json:"untold,omitempty" doc:"The specification declares no field of its answers, so nothing tells what was missing in them"`
+	Read          []string `json:"read,omitempty" doc:"Those of them that the plan's policies read, when the run had the plan"`
 }
 
 // RunState is state.json: whether the reports of a run are complete. A run that was killed, or whose
@@ -213,7 +228,33 @@ type Creds struct {
 	Token  string            `json:"token" rule:"minted"`
 	Bearer string            `json:"bearer" rule:"minted"`
 	App    CredsApp          `json:"app"`
-	Actors map[string]string `json:"actors,omitempty" keys:"label" rule:"minted" doc:"The tokens of a scenario's actors, by name"`
+	Basic  *CredsBasic       `json:"basic,omitempty" doc:"For the auth basic"`
+	OAuth2 *CredsOAuth2      `json:"oauth2,omitempty" doc:"For the auth oauth2-client-credentials"`
+	Keys   map[string]string `json:"keys,omitempty" keys:"header" rule:"minted" doc:"For the auth api-key: the key of each header"`
+	Params map[string]string `json:"params,omitempty" keys:"text" rule:"minted" doc:"For the auth api-key: the key of each parameter in the query"`
+	Actors map[string]string `json:"actors,omitempty" keys:"label" rule:"minted" doc:"The tokens of a scenario's actors, by name. One can stand in the place of the password or of a key"`
+	// Instance tells one start of an emulator from another. It is no credential.
+	Instance string `json:"instance,omitempty" rule:"text" doc:"The start of the emulator that made these: /_emu/info has the same"`
+}
+
+// Key gives the key for a place, as SignIn.Keys names it.
+func (c *Creds) Key(name string) string {
+	if param, ok := KeyParam(name); ok {
+		return c.Params[param]
+	}
+	return c.Keys[name]
+}
+
+// CredsBasic is a user with a password. One of the two can be the key of a vendor that has no such thing.
+type CredsBasic struct {
+	User     string `json:"user" rule:"text"`
+	Password string `json:"password"`
+}
+
+// CredsOAuth2 is what a client gets its token with.
+type CredsOAuth2 struct {
+	ClientID     string `json:"clientId" rule:"minted"`
+	ClientSecret string `json:"clientSecret" rule:"minted"`
 }
 
 // CredsApp is a GitHub App.
@@ -227,6 +268,9 @@ func (c *Creds) check() []Problem {
 	var p problems
 	if c.App.KeyFile == "" || c.App.KeyFile != filepath.Base(c.App.KeyFile) || c.App.KeyFile == ".." {
 		p.add("app.keyFile", "must be the name of a file beside creds.json")
+	}
+	if c.Basic != nil && !strings.HasPrefix(c.Basic.User, TokenPrefix) {
+		p.add("basic.user", "must start with %s", TokenPrefix)
 	}
 	return p
 }

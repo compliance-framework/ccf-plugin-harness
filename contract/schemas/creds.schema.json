@@ -18,11 +18,46 @@
         "keyFile": {"description": "The private key, beside creds.json", "type": "string"}
       }
     },
+    "basic": {
+      "description": "For the auth basic",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["user", "password"],
+      "properties": {"user": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}, "password": {"type": "string"}}
+    },
+    "oauth2": {
+      "description": "For the auth oauth2-client-credentials",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "clientSecret"],
+      "properties": {
+        "clientId": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200},
+        "clientSecret": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
+      }
+    },
+    "keys": {
+      "description": "For the auth api-key: the key of each header",
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
+      "additionalProperties": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
+    },
+    "params": {
+      "description": "For the auth api-key: the key of each parameter in the query",
+      "type": "object",
+      "propertyNames": {"pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+      "additionalProperties": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
+    },
     "actors": {
-      "description": "The tokens of a scenario's actors, by name",
+      "description": "The tokens of a scenario's actors, by name. One can stand in the place of the password or of a key",
       "type": "object",
       "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
       "additionalProperties": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
+    },
+    "instance": {
+      "description": "The start of the emulator that made these: /_emu/info has the same",
+      "type": "string",
+      "pattern": "^[^\\n\\r]+$",
+      "maxLength": 1000
     }
   }
 }

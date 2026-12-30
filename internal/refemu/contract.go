@@ -10,5 +10,5 @@ import "embed"
 
 // Contract has the contract files.
 //
-//go:embed scope.json spec.lock harness.yaml spec
+//go:embed scope.json spec.lock harness.yaml spec scenarios
 var Contract embed.FS

@@ -1,0 +1,16 @@
+module validation
+
+go 1.26.1
+
+toolchain go1.27.5
+
+require (
+	{{mod .EmulatorModule}} v0.0.0
+	github.com/compliance-framework/ccf-plugin-harness {{mod .HarnessVersion}}
+)
+
+replace {{mod .EmulatorModule}} => {{mod .EmulatorPath}}
+{{- if .HarnessPath}}
+
+replace github.com/compliance-framework/ccf-plugin-harness => {{mod .HarnessPath}}
+{{- end}}

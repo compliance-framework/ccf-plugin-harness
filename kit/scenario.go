@@ -1,0 +1,257 @@
+package kit
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
+)
+
+// Baseline is the scenario that every other one starts from.
+const Baseline = "baseline"
+
+// world is a contract folder, ready to hold a state.
+type world struct {
+	files  fs.FS
+	folder *contract.Folder
+	routes hostmap.Map
+	store  *store
+	notes  []string // what its author should know, and is no error
+}
+
+func openWorld(fsys fs.FS) (*world, error) {
+	folder, err := contract.Open(fsys)
+	if err != nil {
+		return nil, err
+	}
+	w := &world{files: fsys, folder: folder}
+	if w.routes, err = hostmap.New(folder); err != nil {
+		return nil, err
+	}
+	var specs []schemas
+	for _, r := range w.routes {
+		if s, ok := r.Codec.(schemas); ok {
+			specs = append(specs, s)
+		}
+	}
+	w.store, err = newStore(folder.Config.Resources, specs)
+	if err := w.checkPages(); err != nil {
+		return nil, err
+	}
+	return w, err
+}
+
+// loaded is what a scenario makes of an emulator.
+type loaded struct {
+	state  state
+	clock  time.Time
+	begin  time.Time     // clock when the scenario was loaded
+	life   time.Duration // of a token for client credentials; 0: as harness.yaml says
+	actors []contract.ScenarioActor
+	faults []contract.Fault
+}
+
+// load reads a scenario of the folder and applies it on nothing, or on the baseline when it extends it.
+func (w *world) load(name string, wire time.Time) (*loaded, error) {
+	file := "scenarios/" + name + ".yaml"
+	data, err := files.Read(w.files, file)
+	if err != nil {
+		return nil, err
+	}
+	s, err := contract.ParseScenario(file, data)
+	if err != nil {
+		return nil, err
+	}
+	out := &loaded{}
+	if s.Extends != "" {
+		if name == Baseline {
+			return nil, fmt.Errorf("%s: the baseline extends nothing", file)
+		}
+		if out, err = w.load(s.Extends, wire); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := w.apply(out, s, wire); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return out, nil
+}
+
+// apply changes what is there by a scenario, all of it or nothing. It counts the objects by resource.
+func (w *world) apply(to *loaded, s *contract.Scenario, wire time.Time) (map[string]int, error) {
+	for _, name := range slices.Sorted(maps.Keys(s.State)) {
+		if _, ok := w.store.resources[name]; !ok {
+			return nil, &InvalidObjectError{At: "state." + name, Rule: "there is no such resource in " + contract.ConfigFile}
+		}
+	}
+	if err := w.checkFaults(s.Faults); err != nil {
+		return nil, err
+	}
+	tx, applied := w.store.begin(to.state), map[string]int{}
+	for _, r := range w.folder.Config.Resources { // a parent comes before what belongs to it
+		for i, e := range s.State[r.Name] {
+			n, err := applyEntry(tx, r, e, wire)
+			if err != nil {
+				at := "state." + r.Name + "[" + strconv.Itoa(i) + "]"
+				if invalid, ok := errors.AsType[*InvalidObjectError](err); ok {
+					return nil, &InvalidObjectError{At: strings.TrimSuffix(at+"."+invalid.At, "."), Rule: invalid.Rule}
+				}
+				return nil, &InvalidObjectError{At: at, Rule: err.Error()}
+			}
+			applied[r.Name] += n
+		}
+	}
+	to.state = tx.state
+	if s.Clock != nil {
+		to.clock = *s.Clock
+	}
+	if s.TokenLife != "" {
+		to.life = duration(s.TokenLife)
+	}
+	to.actors = append(slices.Clone(to.actors), s.Auth...)
+	to.faults = append(slices.Clone(to.faults), s.Faults...)
+	return applied, nil
+}
+
+func applyEntry(tx *Tx, r contract.Resource, e contract.StateEntry, wire time.Time) (int, error) {
+	if e.Object != nil {
+		times, made := max(e.Repeat, 1), map[string]bool{}
+		for n := 1; n <= times; n++ {
+			f := filler{tx: tx, resource: r, n: n, wire: wire}
+			object, _ := f.fill(e.Object, nil).(Object)
+			key, err := tx.put(r.Name, f.text(e.Parent), object)
+			switch {
+			case err != nil:
+				return 0, err
+			case e.Key != "" && key != f.text(e.Key):
+				return 0, &InvalidObjectError{Rule: "the object does not have the key that the entry names"}
+			case made[key]:
+				return 0, &InvalidObjectError{Rule: "two repeats have the key " + key + "; use {{n}} in it"}
+			}
+			made[key] = true
+		}
+		return times, nil
+	}
+	old, ok := tx.Get(r.Name, e.Key)
+	if !ok {
+		return 0, &InvalidObjectError{Rule: "there is no " + r.Name + " " + e.Key}
+	}
+	if e.Remove {
+		tx.Delete(r.Name, e.Key)
+		return 1, nil
+	}
+	parent := tx.state[r.Name].entries[e.Key].parent
+	patch := filler{tx: tx, resource: r, n: 1, wire: wire}.fill(e.Merge, nil)
+	object, _ := merge(old, patch).(Object)
+	key, err := tx.put(r.Name, parent, object)
+	if err == nil && key != e.Key {
+		err = &InvalidObjectError{Rule: "a merge cannot change the key"}
+	}
+	return 1, err
+}
+
+// filler replaces what a scenario writes in the place of a value: {{n}}, $id and $ago.
+type filler struct {
+	tx       *Tx
+	resource contract.Resource
+	n        int
+	wire     time.Time
+}
+
+func (f filler) text(s string) string { return strings.ReplaceAll(s, "{{n}}", strconv.Itoa(f.n)) }
+
+// fill gives a copy of a value. path is where it stands in the object, for the schema's word on it.
+func (f filler) fill(v any, path []string) any {
+	switch v := v.(type) {
+	case string:
+		return f.text(v)
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = f.fill(e, append(path[:len(path):len(path)], "[]"))
+		}
+		return out
+	case map[string]any:
+		if key, ok := v["$id"].(string); ok {
+			resource := f.resource.Name
+			if of, rest, found := strings.Cut(key, ":"); found && f.tx.store.resources[of].Name != "" {
+				resource, key = of, rest // the id of an object of another resource
+			}
+			if f.tx.store.schemas[f.resource.Name].IsText(f.resource.Schema, path) {
+				return NodeID(resource, f.text(key))
+			}
+			return ID(resource, f.text(key))
+		}
+		if ago, ok := v["$ago"].(string); ok {
+			d, _ := time.ParseDuration(ago) // the loader has read it
+			return f.wire.Add(-d).UTC().Truncate(time.Hour).Format(time.RFC3339)
+		}
+		out := make(map[string]any, len(v))
+		for name, e := range v {
+			out[name] = f.fill(e, append(path[:len(path):len(path)], name))
+		}
+		return out
+	}
+	return v
+}
+
+// merge applies a JSON merge patch (RFC 7386): a null takes a field away.
+func merge(target, patch any) any {
+	changes, ok := patch.(map[string]any)
+	if !ok {
+		return patch
+	}
+	out, ok := target.(map[string]any)
+	if !ok {
+		out = map[string]any{}
+	}
+	for name, v := range changes {
+		if v == nil {
+			delete(out, name)
+		} else {
+			out[name] = merge(out[name], v)
+		}
+	}
+	return out
+}
+
+// CheckContract tells whether an emulator can start from a contract folder: its files agree, and its
+// baseline can be loaded.
+func CheckContract(fsys fs.FS) error {
+	w, err := openWorld(fsys)
+	if err == nil {
+		_, err = w.load(Baseline, time.Now())
+	}
+	return err
+}
+
+// CheckScenario tells whether a scenario can be applied: its form, its resources, and that every change
+// fits what is there. fsys is a contract folder with its baseline.
+func CheckScenario(fsys fs.FS, name string, data []byte) error {
+	w, err := openWorld(fsys)
+	if err != nil {
+		return err
+	}
+	s, err := contract.ParseScenario(name, data)
+	if err != nil {
+		return err
+	}
+	base, now := &loaded{}, time.Now()
+	if s.Extends != "" {
+		if base, err = w.load(s.Extends, now); err != nil {
+			return err
+		}
+	}
+	if _, err := w.apply(base, s, now); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}

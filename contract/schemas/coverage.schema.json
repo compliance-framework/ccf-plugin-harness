@@ -69,7 +69,21 @@
             "minimum": 0
           },
           "statuses": {"type": "array", "items": {"type": "integer"}},
-          "fieldsMissing": {"description": "GraphQL: scoped fields that no query selected", "type": "array", "items": {"type": "string"}}
+          "fieldsMissing": {"description": "GraphQL: scoped fields that no query selected", "type": "array", "items": {"type": "string"}},
+          "unanswered": {
+            "description": "Fields that the specification declares and that no answer had; with a * at its end, a list or an object that nothing was ever in",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "untold": {
+            "description": "The specification declares no field of its answers, so nothing tells what was missing in them",
+            "type": "boolean"
+          },
+          "read": {
+            "description": "Those of them that the plan's policies read, when the run had the plan",
+            "type": "array",
+            "items": {"type": "string"}
+          }
         }
       }
     }

@@ -33,11 +33,17 @@ const (
 	AuthPAT       = "pat"
 	AuthBearer    = "bearer"
 	AuthGitHubApp = "github-app"
+	AuthBasic     = "basic"
+	AuthAPIKey    = "api-key"
+	AuthOAuth2    = "oauth2-client-credentials"
 )
+
+// authKinds are those that the harness has.
+var authKinds = []string{AuthPAT, AuthBearer, AuthGitHubApp, AuthBasic, AuthAPIKey, AuthOAuth2}
 
 // AuthSupported tells whether the harness has this kind of auth.
 func AuthSupported(kind string) bool {
-	return slices.Contains([]string{AuthPAT, AuthBearer, AuthGitHubApp}, kind)
+	return slices.Contains(authKinds, kind)
 }
 
 // The faults that a scope can list.
@@ -45,6 +51,9 @@ const (
 	FaultRateLimit   = "rate-limit" // covers secondary-rate-limit too
 	FaultServerError = "server-error"
 )
+
+// FaultDisconnect is a connection that ends without an answer. No scope lists it, since it has no status.
+const FaultDisconnect = "disconnect"
 
 // Scope is emulator/scope.json: the part of the plugin's plan that the emulator needs, for the
 // operations that the emulator has so far.
@@ -55,7 +64,7 @@ type Scope struct {
 	Manifest   ScopeSource      `json:"manifest" doc:"The plan this was projected from"`
 	Operations []ScopeOperation `json:"operations"`
 	Requests   ScopeRequests    `json:"requests"`
-	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer or github-app"`
+	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key or oauth2-client-credentials"`
 	Faults     []string         `json:"faults" list:"unique" enum:"rate-limit|server-error" doc:"The faults whose status counts as documented for every operation"`
 }
 
@@ -116,7 +125,7 @@ func (s *Scope) check() []Problem {
 	}
 	for i, kind := range s.Auth {
 		if !AuthSupported(kind) {
-			p.add(indexed("auth", i), "the harness does not have the auth kind %s yet: it has pat, bearer and github-app", kind)
+			p.add(indexed("auth", i), "the harness does not have the auth kind %s yet: it has %s", kind, strings.Join(authKinds, ", "))
 		}
 		if _, ok := s.Requests.TokenExchange[kind]; kind == AuthGitHubApp && !ok {
 			p.add("requests.tokenExchange", "github-app needs the operation that gives it a token")
@@ -125,8 +134,8 @@ func (s *Scope) check() []Problem {
 	exchanges := map[string]bool{}
 	for _, kind := range slices.Sorted(maps.Keys(s.Requests.TokenExchange)) {
 		at, id := "requests.tokenExchange."+kind, s.Requests.TokenExchange[kind]
-		if kind != AuthGitHubApp || !slices.Contains(s.Auth, kind) {
-			p.add(at, "only github-app has a token exchange, and only when auth lists it")
+		if kind != AuthGitHubApp && kind != AuthOAuth2 || !slices.Contains(s.Auth, kind) {
+			p.add(at, "only %s and %s have a token exchange, and only when auth lists them", AuthGitHubApp, AuthOAuth2)
 		}
 		if op, ok := byID[id]; !ok || op.Use != UseAuth {
 			p.add(at, "%s is not an operation with use: auth", id)

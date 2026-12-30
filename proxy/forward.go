@@ -43,7 +43,7 @@ func (p *Proxy) listenForward(address string) error {
 func (p *Proxy) serveForward(w http.ResponseWriter, r *http.Request) {
 	host, port, err := net.SplitHostPort(r.Host)
 	host = normalHost(host)
-	if p.options.Mode != ModeForward || r.Method != http.MethodConnect || err != nil || port != "443" || !p.routes.mapped(host) {
+	if p.options.Mode != ModeForward || r.Method != http.MethodConnect || err != nil || port != "443" || !p.routes.Mapped(host) {
 		p.escape(w, r)
 		return
 	}

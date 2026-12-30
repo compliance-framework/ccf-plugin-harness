@@ -1,0 +1,10 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  teams/list:
+    params: { org: other-org }
+    expect: { resource: team, parent: other-org, empty: true }
+  repos/get-content:
+    params: { owner: example-org, repo: example-app, path: .github/CODEOWNERS }
+    expect: { resource: content, key: example-org/example-app/.github/CODEOWNERS }
+    notFound: { owner: other-org }

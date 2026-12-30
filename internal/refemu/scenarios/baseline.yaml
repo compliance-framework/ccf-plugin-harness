@@ -1,0 +1,191 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: "An organization with members of both kinds, three teams and a file, and another one" }
+clock: "2026-01-15T12:00:00Z"
+state:
+  organization:
+    - object:
+        login: example-org
+        id: { $id: example-org }
+        node_id: { $id: example-org }
+        type: Organization
+        name: Example
+        description: An organization that does not exist
+        url: https://api.github.com/orgs/example-org
+        repos_url: https://api.github.com/orgs/example-org/repos
+        events_url: https://api.github.com/orgs/example-org/events
+        hooks_url: https://api.github.com/orgs/example-org/hooks
+        issues_url: https://api.github.com/orgs/example-org/issues
+        members_url: "https://api.github.com/orgs/example-org/members{/member}"
+        public_members_url: "https://api.github.com/orgs/example-org/public_members{/member}"
+        avatar_url: https://avatars.githubusercontent.com/u/1
+        html_url: https://github.com/example-org
+        has_organization_projects: true
+        has_repository_projects: true
+        public_repos: 0
+        public_gists: 0
+        followers: 0
+        following: 0
+        two_factor_requirement_enabled: true
+        default_repository_permission: read
+        created_at: "2020-01-15T12:00:00Z"
+        updated_at: "2026-01-15T12:00:00Z"
+        archived_at: null
+    - object:
+        login: other-org
+        id: { $id: other-org }
+        node_id: { $id: other-org }
+        type: Organization
+        name: Other
+        description: An organization that does not exist
+        url: https://api.github.com/orgs/other-org
+        repos_url: https://api.github.com/orgs/other-org/repos
+        events_url: https://api.github.com/orgs/other-org/events
+        hooks_url: https://api.github.com/orgs/other-org/hooks
+        issues_url: https://api.github.com/orgs/other-org/issues
+        members_url: "https://api.github.com/orgs/other-org/members{/member}"
+        public_members_url: "https://api.github.com/orgs/other-org/public_members{/member}"
+        avatar_url: https://avatars.githubusercontent.com/u/1
+        html_url: https://github.com/other-org
+        has_organization_projects: true
+        has_repository_projects: true
+        public_repos: 0
+        public_gists: 0
+        followers: 0
+        following: 0
+        two_factor_requirement_enabled: true
+        default_repository_permission: read
+        created_at: "2020-01-15T12:00:00Z"
+        updated_at: "2026-01-15T12:00:00Z"
+        archived_at: null
+    - repeat: 2
+      object:
+        login: "more-org-{{n}}"
+        id: { $id: "more-org-{{n}}" }
+        node_id: { $id: "more-org-{{n}}" }
+        type: Organization
+        name: "More {{n}}"
+        description: An organization that does not exist
+        url: "https://api.github.com/orgs/more-org-{{n}}"
+        repos_url: "https://api.github.com/orgs/more-org-{{n}}/repos"
+        events_url: "https://api.github.com/orgs/more-org-{{n}}/events"
+        hooks_url: "https://api.github.com/orgs/more-org-{{n}}/hooks"
+        issues_url: "https://api.github.com/orgs/more-org-{{n}}/issues"
+        members_url: "https://api.github.com/orgs/more-org-{{n}}/members{/member}"
+        public_members_url: "https://api.github.com/orgs/more-org-{{n}}/public_members{/member}"
+        avatar_url: https://avatars.githubusercontent.com/u/1
+        html_url: "https://github.com/more-org-{{n}}"
+        has_organization_projects: true
+        has_repository_projects: true
+        public_repos: 0
+        public_gists: 0
+        followers: 0
+        following: 0
+        two_factor_requirement_enabled: true
+        default_repository_permission: read
+        created_at: "2020-01-15T12:00:00Z"
+        updated_at: "2026-01-15T12:00:00Z"
+        archived_at: null
+  member:
+    - parent: example-org
+      repeat: 3
+      object:
+        login: "owner-{{n}}"
+        role: admin
+        id: { $id: "owner-{{n}}" }
+        node_id: { $id: "owner-{{n}}" }
+        gravatar_id: ""
+        type: User
+        site_admin: false
+        avatar_url: https://avatars.githubusercontent.com/u/2
+        html_url: https://github.com/example-user
+        url: https://api.github.com/users/example-user
+        followers_url: https://api.github.com/users/example-user/followers
+        following_url: "https://api.github.com/users/example-user/following{/other_user}"
+        gists_url: "https://api.github.com/users/example-user/gists{/gist_id}"
+        starred_url: "https://api.github.com/users/example-user/starred{/owner}{/repo}"
+        subscriptions_url: https://api.github.com/users/example-user/subscriptions
+        organizations_url: https://api.github.com/users/example-user/orgs
+        repos_url: https://api.github.com/users/example-user/repos
+        events_url: "https://api.github.com/users/example-user/events{/privacy}"
+        received_events_url: https://api.github.com/users/example-user/received_events
+    - parent: example-org
+      object:
+        login: member-1
+        role: member
+        id: { $id: member-1 }
+        node_id: { $id: member-1 }
+        gravatar_id: ""
+        type: User
+        site_admin: false
+        avatar_url: https://avatars.githubusercontent.com/u/2
+        html_url: https://github.com/example-user
+        url: https://api.github.com/users/example-user
+        followers_url: https://api.github.com/users/example-user/followers
+        following_url: "https://api.github.com/users/example-user/following{/other_user}"
+        gists_url: "https://api.github.com/users/example-user/gists{/gist_id}"
+        starred_url: "https://api.github.com/users/example-user/starred{/owner}{/repo}"
+        subscriptions_url: https://api.github.com/users/example-user/subscriptions
+        organizations_url: https://api.github.com/users/example-user/orgs
+        repos_url: https://api.github.com/users/example-user/repos
+        events_url: "https://api.github.com/users/example-user/events{/privacy}"
+        received_events_url: https://api.github.com/users/example-user/received_events
+    - parent: other-org
+      object:
+        login: stranger-1
+        role: admin
+        id: { $id: stranger-1 }
+        node_id: { $id: stranger-1 }
+        gravatar_id: ""
+        type: User
+        site_admin: false
+        avatar_url: https://avatars.githubusercontent.com/u/2
+        html_url: https://github.com/example-user
+        url: https://api.github.com/users/example-user
+        followers_url: https://api.github.com/users/example-user/followers
+        following_url: "https://api.github.com/users/example-user/following{/other_user}"
+        gists_url: "https://api.github.com/users/example-user/gists{/gist_id}"
+        starred_url: "https://api.github.com/users/example-user/starred{/owner}{/repo}"
+        subscriptions_url: https://api.github.com/users/example-user/subscriptions
+        organizations_url: https://api.github.com/users/example-user/orgs
+        repos_url: https://api.github.com/users/example-user/repos
+        events_url: "https://api.github.com/users/example-user/events{/privacy}"
+        received_events_url: https://api.github.com/users/example-user/received_events
+  team:
+    - parent: example-org
+      repeat: 3
+      object:
+        slug: "team-{{n}}"
+        name: "Team {{n}}"
+        id: { $id: "team-{{n}}" }
+        node_id: { $id: "team-{{n}}" }
+        description: A team
+        privacy: closed
+        notification_setting: notifications_enabled
+        permission: pull
+        type: organization
+        organization_id: { $id: "organization:example-org" }
+        parent: null
+        url: "https://api.github.com/orgs/example-org/teams/team-{{n}}"
+        html_url: "https://github.com/orgs/example-org/teams/team-{{n}}"
+        members_url: "https://api.github.com/orgs/example-org/teams/team-{{n}}/members{/member}"
+        repositories_url: "https://api.github.com/orgs/example-org/teams/team-{{n}}/repos"
+  content:
+    - parent: example-org
+      object:
+        repository: example-app
+        path: .github/CODEOWNERS
+        name: CODEOWNERS
+        type: file
+        encoding: base64
+        size: 11
+        content: KiBAZXhhbXBsZQo=
+        sha: 0123456789abcdef0123456789abcdef01234567
+        url: https://api.github.com/repos/example-org/example-app/contents/.github/CODEOWNERS
+        git_url: https://api.github.com/repos/example-org/example-app/git/blobs/0123456789abcdef0123456789abcdef01234567
+        html_url: https://github.com/example-org/example-app/blob/main/.github/CODEOWNERS
+        download_url: https://raw.githubusercontent.com/example-org/example-app/main/.github/CODEOWNERS
+        _links:
+          self: https://api.github.com/repos/example-org/example-app/contents/.github/CODEOWNERS
+          git: https://api.github.com/repos/example-org/example-app/git/blobs/0123456789abcdef0123456789abcdef01234567
+          html: https://github.com/example-org/example-app/blob/main/.github/CODEOWNERS

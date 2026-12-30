@@ -28,6 +28,33 @@ func judge(t *testing.T, w *Writer, failOn, coverage string) *Result {
 	return r
 }
 
+func TestTokensOfARun(t *testing.T) {
+	coverage := &contract.CoverageReport{Operations: []contract.OperationCoverage{{Op: "get"}, {Op: "token", Use: contract.UseAuth}}}
+	for name, tc := range map[string]struct {
+		lives []int // of the tokens; -1 is one that was refused
+		want  string
+	}{
+		"one":                {[]int{60}, ""},
+		"one, and a refusal": {[]int{-1, 60}, ""},
+		"two":                {[]int{60, 60}, "token: 2 tokens for 1 calls, and each was good for 60 s."},
+		"of two kinds":       {[]int{60, 1, 60}, "token: 3 tokens for 1 calls, and they were good for 1 s to 60 s."},
+		"nobody says it":     {[]int{0, 0}, "token: 2 tokens for 1 calls."},
+	} {
+		found := &tally{tokens: map[string]tokens{}, operations: map[string]int{}, last: map[string]*contract.Record{}}
+		found.add(&contract.Record{Op: "get", Verdict: contract.OK, Response: &contract.RecordedResponse{Status: 200}})
+		for _, life := range tc.lives {
+			r := &contract.Record{Op: "token", Verdict: contract.OK, Response: &contract.RecordedResponse{Status: 200}, GoodFor: life}
+			if life < 0 {
+				r.GoodFor, r.Response.Status = 0, 401
+			}
+			found.add(r)
+		}
+		if got := strings.Join(found.tokenNotes(coverage), "|"); (got == "") != (tc.want == "") || !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
 func TestGate(t *testing.T) {
 	clean := []Exchange{exchange("orgs/get", contract.OK), exchange("orgs/list-members", contract.OK), exchange("teams/list", contract.OK)}
 	with := func(more ...Exchange) []Exchange { return append(slices.Clone(clean), more...) }
@@ -60,6 +87,7 @@ func TestGate(t *testing.T) {
 		{"what the bar records", with(recorded), false, "bar", "none", nil},
 		{"what the bar records, asked for", with(recorded), false, "res.pagination", "none", []string{"response-violation: orgs/get: res.pagination"}},
 		{"a foreign credential", with(foreign), false, "none", "none", []string{"request-violation: orgs/get: req.foreign-credential"}},
+		{"a call that no operation has", with(exchange("", contract.UnknownOperation, finding(contract.ReqForeignCredential, "fail", "query/z", "x"))), false, "none", "none", []string{"request-violation: a call that no operation has: req.foreign-credential at query/z"}},
 		{"a foreign credential under a list", with(foreign), false, "unknown-operation", "none", []string{"request-violation: orgs/get: req.foreign-credential"}},
 		{"an escape", clean, true, "none", "none", []string{"run.escape: api.github.com:443, once"}},
 	} {
@@ -99,7 +127,7 @@ func TestAnExchangeWithoutAVerdict(t *testing.T) {
 // no violation of the client.
 func TestAnExchangeThatEndedRightly(t *testing.T) {
 	violation := finding(contract.ReqParamInvalid, "fail", "query/a", "enum")
-	for _, word := range []string{contract.ClientGone} {
+	for _, word := range []string{contract.ClientGone, contract.DisconnectPlanned} {
 		ended := func(e *Exchange) { e.Response, e.Error = nil, word }
 		for _, tc := range []struct {
 			failOn, coverage string
@@ -119,6 +147,30 @@ func TestAnExchangeThatEndedRightly(t *testing.T) {
 			if said := strings.Contains(got.Summary, "1 of the exchanges ended as client-gone"); said != (word == contract.ClientGone) {
 				t.Errorf("%s: %s", word, got.Summary)
 			}
+		}
+	}
+}
+
+// A test case that breaks the specification on purpose does not fail the run, and nothing else gets by.
+func TestPlannedFindings(t *testing.T) {
+	o := options()
+	o.Cases = true
+	o.Planned = func(r *contract.Record, f contract.Finding) bool {
+		return r.Case == "a" && f.Kind == contract.ReqParamInvalid
+	}
+	inCase := func(id string) func(*Exchange) { return func(e *Exchange) { e.Case = id } }
+	planned, other := finding(contract.ReqParamInvalid, "fail", "query/a", "enum"), finding(contract.ReqBodyInvalid, "fail", "body", "type")
+	for want, changes := range map[string][]func(*Exchange){
+		"": {inCase("a"), planned}, "req.body-invalid": {inCase("a"), planned, other}, "req.param-invalid": {inCase("b"), planned},
+	} {
+		w, err := New(filepath.Join(t.TempDir(), "out"), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		add(t, w, exchange("orgs/get", contract.RequestViolation, changes...))
+		got := judge(t, w, "bar", "none").Reasons
+		if (len(got) == 1) != (want != "") || want != "" && !strings.Contains(got[0], want) {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }
@@ -270,6 +322,139 @@ func TestJudgeWantsAVerdictOrAnError(t *testing.T) {
 		}
 		if r, err := g.Judge(dir); err == nil || !strings.Contains(err.Error(), "record 1: must have a verdict or an error") {
 			t.Errorf("%s: got %+v, %v", name, r, err)
+		}
+	}
+}
+
+// A policy decides by the fields that the plan reads, so they stand before all others.
+func TestTheFieldsOfThePlanStandFirst(t *testing.T) {
+	got := unanswered(&contract.CoverageReport{Operations: []contract.OperationCoverage{
+		{Op: "a", OK: 1, Unanswered: []string{"/x"}}, {Op: "b", OK: 1, Unanswered: []string{"/y", "/z"}, Read: []string{"/y"}},
+	}})
+	if want := []string{"b: the plan reads /y, and no answer had it", "a: declared, and in no answer: /x", "b: declared, and in no answer: /z"}; len(got) != 4 || !slices.Equal(got[:3], want) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestRecords(t *testing.T) {
+	w, dir := newWriter(t)
+	add(t, w, exchange("orgs/get", contract.OK), exchange("teams/list", contract.OK))
+	records, err := Records(dir)
+	if err != nil || len(records) != 2 || records[1].Op != "teams/list" || records[1].Seq != 2 {
+		t.Errorf("got %+v, %v", records, err)
+	}
+	if _, err := Records(t.TempDir()); err == nil {
+		t.Error("a folder without a run has records")
+	}
+}
+
+// A field that no answer had is named. One answer that has it is enough, and an error has nothing to say.
+func TestFieldsInNoAnswer(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	o := options()
+	o.Reads = map[string][]string{"orgs/get": {"/b", "/c/d", "/e/f", "/a"}}
+	w, err := New(dir, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	many := make([]string, 30)
+	for i := range many {
+		many[i] = fmt.Sprintf("/z%02d", i)
+	}
+	add(t, w, exchange("orgs/get", contract.OK, func(e *Exchange) { e.Has, e.Lacks = []string{"/a"}, append([]string{"/b", "/c", "/e/*"}, many...) }))
+	add(t, w, exchange("orgs/get", contract.OK, func(e *Exchange) { e.Has, e.Lacks = []string{"/z00"}, []string{"/a"} }))
+	add(t, w, exchange("orgs/get", contract.OK, func(e *Exchange) { e.Response.Status, e.Has = 404, []string{"/b"} }))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := NewGate("bar", "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := gate.Judge(dir)
+	if err != nil || len(result.Reasons) > 0 || len(result.NotJudged) > 0 || len(result.Notes) != 3 {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	if want := "orgs/get: declared, and in no answer: /c, /e/*, /z01"; result.Notes[0] != "orgs/get: the plan reads /b, /c/d, /e/f, and no answer had it" || !strings.HasPrefix(result.Notes[1], want) || !strings.HasSuffix(result.Notes[1], "/z18 and 11 more in coverage.json") {
+		t.Errorf("got %q", result.Notes)
+	}
+	coverage, err := read(dir, contract.CoverageFile, contract.ParseCoverageReport)
+	if err != nil || len(coverage.Operations[0].Unanswered) != 32 {
+		t.Errorf("the file has %+v, %v", coverage, err)
+	}
+	if got := unanswered(&contract.CoverageReport{Operations: []contract.OperationCoverage{{Op: "a", OK: 1}, {Op: "b", Unanswered: []string{"/a"}}}}); got != nil {
+		t.Errorf("got %q", got)
+	}
+}
+
+// A client that has no good token at the end shows nothing, whatever it did before.
+func TestAClientWithoutAToken(t *testing.T) {
+	status := func(code int) func(*Exchange) { return func(e *Exchange) { e.Response.Status = code } }
+	fault := func(e *Exchange) { e.Response.Header.Set(contract.FaultHeader, "status") }
+	gone := func(e *Exchange) { e.Response, e.Error, e.Verdict = nil, contract.ClientGone, "" }
+	inCase := func(e *Exchange) { e.Case = "tokens/create/error/401" }
+	token := func(changes ...func(*Exchange)) Exchange {
+		return exchange("tokens/create", contract.OK, changes...)
+	}
+	call := func(changes ...func(*Exchange)) Exchange { return exchange("orgs/get", contract.OK, changes...) }
+	for name, tc := range map[string]struct {
+		exchanges []Exchange
+		want      string // empty: the run passes
+	}{
+		"a token and a call":                {[]Exchange{token(), call()}, ""},
+		"no call at all":                    {nil, ""},
+		"refused":                           {[]Exchange{token(status(401))}, "token: the last call of tokens/create was refused (status 401, record 1)"},
+		"refused after a good one":          {[]Exchange{token(), call(), token(status(400))}, "token: the last call of tokens/create was refused (status 400, record 3)"},
+		"refused, and then a good one":      {[]Exchange{token(status(401)), token(), call()}, ""},
+		"the emulator was slow":             {[]Exchange{token(gone)}, "token: the last call of tokens/create had no answer (client-gone, record 1)"},
+		"not sent on":                       {[]Exchange{token(func(e *Exchange) { e.Verdict, e.Response = contract.RequestViolation, nil })}, "token: the last call of tokens/create was refused (request-violation, record 1)"},
+		"a fault":                           {[]Exchange{token(status(503), fault)}, "token: the last call of tokens/create was refused (status 503, record 1)"},
+		"a token that has run out":          {[]Exchange{token(), call(), call(status(401))}, "token: the last call of orgs/get was refused (status 401, record 3)"},
+		"one that has run out, and another": {[]Exchange{token(), call(status(401)), token(), call()}, ""},
+		"a 401 that somebody asked for":     {[]Exchange{token(), call(status(401), fault)}, ""},
+		"another error":                     {[]Exchange{token(), call(status(404))}, ""},
+		"a case of the suite":               {[]Exchange{token(status(401), inCase)}, ""},
+	} {
+		for level := range levelNames {
+			w, _ := newWriter(t, at(level))
+			add(t, w, tc.exchanges...)
+			got := judge(t, w, "bar", "none")
+			if tc.want == "" && len(got.Reasons) != 0 || tc.want != "" && (len(got.Reasons) != 1 || !strings.HasPrefix(got.Reasons[0], tc.want)) || len(got.NotJudged) != 0 {
+				t.Errorf("%s: got %+v, want %q", name, got, tc.want)
+			}
+			w, _ = newWriter(t, at(level))
+			add(t, w, tc.exchanges...)
+			if got := judge(t, w, "none", "none"); len(got.Reasons) != 0 {
+				t.Errorf("%s, with --fail-on none: %q", name, got.Reasons)
+			}
+		}
+	}
+	// Any client can set the header of a case.
+	w, _ := newWriter(t)
+	add(t, w, token(status(401), inCase))
+	if got := judge(t, w, "bar", "none"); len(got.Reasons) != 1 {
+		t.Errorf("a client that says it is a case: %q", got.Reasons)
+	}
+	// The same holds where nobody gives a token: two keys can be the wrong way round, and each is one of the emulator's.
+	o := options()
+	o.Scope.Operations = o.Scope.Operations[:1]
+	var err error
+	w, err = New(filepath.Join(t.TempDir(), "out"), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(t, w, call(), call(status(401)))
+	if got := judge(t, w, "bar", "none"); len(got.Reasons) != 1 || !strings.HasPrefix(got.Reasons[0], "credential: the last call of orgs/get was refused (status 401, record 2): the client had no good credential") {
+		t.Errorf("a plan with a fixed token: %q", got.Reasons)
+	}
+	for name, exchanges := range map[string][]Exchange{"a call that is right after it": {call(status(401)), call()}, "a 401 that somebody asked for": {call(status(401), fault)}, "a case": {call(status(401), inCase)}} {
+		o.Cases = name == "a case"
+		if w, err = New(filepath.Join(t.TempDir(), "out"), o); err != nil {
+			t.Fatal(err)
+		}
+		add(t, w, exchanges...)
+		if got := judge(t, w, "bar", "none"); len(got.Reasons) != 0 {
+			t.Errorf("a fixed token, %s: %q", name, got.Reasons)
 		}
 	}
 }

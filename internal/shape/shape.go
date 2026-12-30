@@ -34,6 +34,7 @@ type node struct {
 	items  *node   // array, and map: what it holds
 
 	nonempty, unique bool // array
+	single           bool // array: one item alone stands for a list with it
 
 	rule     string   // string
 	enum     []string // string
@@ -53,7 +54,7 @@ type field struct {
 //	rule:"slug"             a rule of rules.go, for a string or for each string of a list or a map
 //	enum:"read|auth"        the values, in the same places
 //	min:"1" max:"9"         the limits of an integer, in the same places
-//	list:"nonempty unique"  for a list
+//	list:"nonempty unique"  for a list; single: one item alone will do as well
 //	keys:"slug"             the rule of a map's keys
 //	doc:"..."               what the field means
 func describe(t reflect.Type, tag reflect.StructTag) *node {
@@ -88,6 +89,7 @@ func describe(t reflect.Type, tag reflect.StructTag) *node {
 		n.kind, n.items = arrayKind, describe(t.Elem(), tag)
 		n.nonempty = strings.Contains(tag.Get("list"), "nonempty")
 		n.unique = strings.Contains(tag.Get("list"), "unique")
+		n.single = strings.Contains(tag.Get("list"), "single")
 	case t.Kind() == reflect.Map:
 		n.kind, n.items, n.keys = objectKind, describe(t.Elem(), tag), tag.Get("keys")
 	case t.Kind() == reflect.String:
@@ -162,6 +164,9 @@ func (n *node) check(v any, at string) []Problem {
 		return n.checkFields(m, at)
 	case arrayKind:
 		list, ok := v.([]any)
+		if !ok && n.single {
+			return n.items.check(v, at)
+		}
 		if !ok {
 			return problem("must be a list")
 		}

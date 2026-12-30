@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,13 +13,12 @@ import (
 	"strings"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
-	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 )
 
 // CheckPlan checks a plan against the specifications it names. It downloads them, and reads one that is
-// a path from root, the checkout that the plan is in. It needs no emulator. The error is a
-// MismatchError when the plan and a specification do not agree.
-func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, root string) error {
+// a path from d.Root, the checkout that the plan is in. It needs no emulator. The error is a
+// MismatchError when the plan and a specification do not agree. note gets what a person should look at.
+func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)) error {
 	if plan.Emulator == nil {
 		return fmt.Errorf("the plan of %s has no emulator, so there is nothing to check", plan.Metadata.Name)
 	}
@@ -27,19 +26,13 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, root string) erro
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	docs := map[string]*openAPI{}
 	for _, spec := range plan.Vendor.Specs {
-		var data []byte
-		var err error
-		if strings.HasPrefix(spec.URL, "https://") {
-			err = d.notABranch(ctx, spec.URL) // spec pin would refuse it, also when nobody can tell
-			if moves, ok := errors.AsType[*BranchError](err); ok {
-				add("vendor.specs %s: %v", spec.ID, moves)
-			} else if err != nil {
-				return err
-			}
-			data, err = d.Get(ctx, spec.URL)
-		} else {
-			data, err = files.Read(os.DirFS(root), spec.URL)
+		err := d.notABranch(ctx, spec.URL) // spec pin would refuse it, also when nobody can tell
+		if moves, ok := errors.AsType[*BranchError](err); ok {
+			add("vendor.specs %s: %v", spec.ID, moves)
+		} else if err != nil {
+			return err
 		}
+		data, err := d.Spec(ctx, spec.URL)
 		if err != nil {
 			return err
 		}
@@ -51,19 +44,26 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, root string) erro
 		}
 	}
 	operations := map[string]contract.ManifestOperation{}
+	var refuses []string // operations of which nobody says that they answer 401
 	for _, op := range plan.Emulator.Operations {
 		operations[op.ID] = op
 		doc := docs[op.Spec]
 		found, ok := doc.operations[op.ID]
 		if !ok {
-			add("operation %s: is not in the specification %s", op.ID, op.Spec)
+			add("operation %s: is not in the specification %s%s", op.ID, op.Spec, likely(doc.near(op.ID)))
 			continue
+		}
+		if op.Use != contract.UseAuth && !slices.Contains(op.Errors, http.StatusUnauthorized) && !found.declares(http.StatusUnauthorized) {
+			refuses = append(refuses, op.ID)
 		}
 		for _, status := range op.Errors {
 			if op.ErrorDocs == "" && !found.declares(status) {
 				add("operation %s: the specification does not list the error %d, so errorDocs has to say where it is documented", op.ID, status)
 			}
 		}
+	}
+	if len(refuses) > 0 {
+		note(fmt.Sprintf("neither the plan nor the specification has the error 401 for %s. The conformance suite tries a wrong credential, the emulator answers 401, and the run fails for a status that nobody declares: when the vendor answers so, add 401 to their errors, with errorDocs", strings.Join(refuses, ", ")))
 	}
 	for _, subject := range plan.Subjects {
 		for _, field := range subject.Fields {
@@ -106,7 +106,7 @@ func (d *openAPI) answers(op operation, first, rest string) error {
 			return err
 		}
 	}
-	return fmt.Errorf("the answer of %s %w", op.ID, errNoField)
+	return fmt.Errorf("the answer of %s %w. When the vendor has it all the same, correct a copy of the specification in the repo of the plan, and name that file in the plan", op.ID, errNoField)
 }
 
 var errNoField = errors.New("does not have it")
@@ -145,10 +145,11 @@ func (d *openAPI) hasAnswer(schema conj, first, rest string) error {
 func (d *openAPI) success(op operation) ([]conj, error) {
 	at := place{pointer: op.ID}
 	responses := object(op.object["responses"])
-	for _, status := range slices.Sorted(maps.Keys(responses)) {
-		if !strings.HasPrefix(status, "2") {
-			continue
-		}
+	good := slices.DeleteFunc(slices.Sorted(maps.Keys(responses)), func(status string) bool { return !strings.HasPrefix(status, "2") })
+	if _, there := responses["default"]; there {
+		good = append(good, "default") // beside a good answer that is JSON it is the form of the errors
+	}
+	for _, status := range good {
 		response, p, err := d.objectAt(at.child(responses[status], "responses", status))
 		if err != nil {
 			return nil, err
@@ -173,13 +174,13 @@ func (d *openAPI) success(op operation) ([]conj, error) {
 // only noted then, because moving it is another issue's work. Neither looks at the commit, which an
 // amendment of the checks alone would change.
 func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, note func(string)) error {
-	want, err := Project(plan, folder.Scope, operations)
+	want, err := Project(plan, folder.Written, operations)
 	if err != nil {
 		return err
 	}
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	have := folder.Scope
+	have := folder.Written
 	for _, op := range want.Operations {
 		if got, there := have.Operation(op.ID); !there {
 			add("%s: %s of the plan is missing", contract.ScopeFile, op.ID)
@@ -235,14 +236,14 @@ func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, n
 func pinDiffers(locked contract.LockedSpec, spec contract.ManifestSpec) []string {
 	var out []string
 	for _, v := range []struct{ what, have, want string }{
-		{"version", locked.Version, spec.Version}, {"address", contract.ShowAddress(locked.Source.URL), contract.ShowAddress(spec.URL)},
+		{"version", locked.Version, spec.Version}, {"address", contract.ShowAddress(locked.Source.Address()), contract.ShowAddress(spec.URL)},
 		{"SHA-256", locked.Source.SHA256, spec.SHA256}, {"licence", locked.Licence.SPDX, spec.Licence},
 	} {
 		if v.have != v.want {
 			out = append(out, fmt.Sprintf("the %s is %s, and the plan has %s", v.what, v.have, v.want))
 		}
 	}
-	if len(out) == 0 && locked.Source.URL != spec.URL {
+	if len(out) == 0 && locked.Source.Address() != spec.URL {
 		out = append(out, "the query of the address is not the plan's")
 	}
 	return out
@@ -250,5 +251,9 @@ func pinDiffers(locked contract.LockedSpec, spec contract.ManifestSpec) []string
 
 // RootOf is the checkout that a plan at plugins/<plugin>/scope.yaml is in.
 func RootOf(manifest string) string {
-	return filepath.Join(filepath.Dir(manifest), "..", "..")
+	full, err := filepath.Abs(manifest) // or else the folders above are not known
+	if err != nil {
+		full = manifest
+	}
+	return filepath.Join(filepath.Dir(full), "..", "..")
 }

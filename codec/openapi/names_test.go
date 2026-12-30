@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
 
 func TestNames(t *testing.T) {
@@ -28,5 +30,14 @@ func TestNames(t *testing.T) {
 	}
 	if got := of("things/get", 0) + of("other", 200) + of("other", 0); got != "" {
 		t.Errorf("no body, and no operation: %q", got)
+	}
+}
+
+// RFC 6749 names the parameters of a request for a token, whatever the specification says of its body.
+func TestNamesOfATokenRequest(t *testing.T) {
+	f := folder(t, "{ token: {", "{ access_token: {")
+	f.Scope.Requests.TokenExchange = map[string]string{contract.AuthOAuth2: "tokens/create"}
+	if got := newCodec(t, f).Names("tokens/create", 0); !got["client_secret"] || !got["grant_type"] {
+		t.Errorf("got %v", got)
 	}
 }

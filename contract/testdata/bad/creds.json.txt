@@ -13,3 +13,18 @@
 =>
 ""
 ? app.keyFile: must be the name of a file beside creds.json
+-- a user that is somebody
+"emu_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD@example.com"
+=>
+"somebody@example.com"
+? basic.user: must start with emu_
+-- a key of somebody
+"emu_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"
+=>
+"0123456789abcdef"
+? keys.X-Api-Key: must be a token that starts with emu_
+-- a client's secret of somebody
+"clientSecret": "emu_HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"
+=>
+"clientSecret": "0123456789abcdef"
+? oauth2.clientSecret: must be a token that starts with emu_

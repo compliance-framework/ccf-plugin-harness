@@ -4,16 +4,28 @@
   "title": "The result of a conformance run, conformance.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["summary", "coverage", "cases", "unmapped"],
+  "required": ["emulator", "summary", "coverage", "cases", "unchecked", "unused", "unmapped"],
   "properties": {
+    "emulator": {
+      "description": "What was driven",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scopeSha256", "lockSha256", "configSha256"],
+      "properties": {
+        "scopeSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "lockSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "configSha256": {"description": "Of harness.yaml", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
     "summary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["cases", "passed", "failed"],
+      "required": ["cases", "passed", "failed", "noted"],
       "properties": {
         "cases": {"type": "integer", "minimum": 0},
         "passed": {"type": "integer", "minimum": 0},
-        "failed": {"type": "integer", "minimum": 0}
+        "failed": {"type": "integer", "minimum": 0},
+        "noted": {"description": "Those that passed and say what they did not look at", "type": "integer", "minimum": 0}
       }
     },
     "coverage": {
@@ -39,12 +51,38 @@
           "result": {"type": "string", "enum": ["pass", "fail"]},
           "verdicts": {"type": "array", "items": {"type": "string"}},
           "seqs": {"description": "The records of the transcript", "type": "array", "items": {"type": "integer"}},
-          "reason": {"type": "string"}
+          "reason": {"description": "Why it failed; for one that passed, wary and notes in one text", "type": "string"},
+          "wary": {
+            "description": "Of a case that passed: what can be a mistake, and somebody has to look at",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "notes": {"description": "Of a case that passed: what was not looked at", "type": "array", "items": {"type": "string"}}
         }
       }
     },
+    "unchecked": {
+      "description": "What cases.yaml says is not checked",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "param", "reason"],
+        "properties": {"op": {"type": "string"}, "param": {"type": "string"}, "reason": {"type": "string"}}
+      }
+    },
+    "unused": {
+      "description": "By operation, the optional parameters that its binding never reads, and whose effect no case shows",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
     "unmapped": {
       "description": "By operation, the fields of the answer that the SDK's type lacks",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
+    "undeclared": {
+      "description": "By operation, the fields of the SDK's type that neither the answer has nor the specification declares",
       "type": "object",
       "additionalProperties": {"type": "array", "items": {"type": "string"}}
     }

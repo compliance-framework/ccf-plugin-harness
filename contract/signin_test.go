@@ -1,0 +1,159 @@
+package contract
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+const securedDocument = `{"openapi": "3.0.3", "security": %s,
+ "components": {"securitySchemes": {
+  "api": {"type": "apiKey", "in": "header", "name": "DD-API-KEY"}, "app": {"type": "apiKey", "in": "header", "name": "DD-APPLICATION-KEY"},
+  "query": {"type": "apiKey", "in": "query", "name": "api_key"}, "cookie": {"type": "apiKey", "in": "cookie", "name": "sid"},
+  "oauth": {"type": "oauth2"}, "user": {"type": "http", "scheme": "Basic"}, "bearer": {"type": "http", "scheme": "bearer"}}},
+ "paths": {"/a": {"parameters": [], "summary": "x", "get": {"operationId": "a"%s}}, "/b": {"get": {}}}}`
+
+func TestWays(t *testing.T) {
+	for name, tc := range map[string]struct{ all, own, want string }{
+		"for every operation":        {`[{"api": []}]`, ``, "map[GET /b:[{[Dd-Api-Key] false false}] a:[{[Dd-Api-Key] false false}]]"},
+		"several at once":            {`[]`, `, "security": [{"app": [], "api": []}, {"oauth": []}]`, "map[a:[{[Dd-Api-Key Dd-Application-Key] false false} {[] true false}]]"},
+		"a key and a token at once":  {`[]`, `, "security": [{"api": [], "bearer": []}, {"app": []}]`, "map[a:[{[Dd-Api-Key] true false} {[Dd-Application-Key] false false}]]"},
+		"a key and a user at once":   {`[]`, `, "security": [{"api": [], "user": []}]`, "map[a:[{[Dd-Api-Key] false true}]]"},
+		"an operation's own":         {`[{"api": []}]`, `, "security": [{"api": [], "app": []}]`, "map[GET /b:[{[Dd-Api-Key] false false}] a:[{[Dd-Api-Key Dd-Application-Key] false false}]]"},
+		"one that needs none":        {`[{"api": []}]`, `, "security": []`, "map[GET /b:[{[Dd-Api-Key] false false}]]"},
+		"in the query":               {`[]`, `, "security": [{"query": []}]`, "map[a:[{[?api_key] false false}]]"},
+		"in a cookie":                {`[]`, `, "security": [{"cookie": []}]`, "map[a:[{[=sid] false false}]]"},
+		"in the query or a header":   {`[]`, `, "security": [{"query": []}, {"api": []}]`, "map[a:[{[?api_key] false false} {[Dd-Api-Key] false false}]]"},
+		"a scheme that is not there": {`[{"gone": []}]`, ``, "map[]"},
+	} {
+		got, err := Ways([]byte(fmt.Sprintf(securedDocument, tc.all, tc.own)))
+		if err != nil || fmt.Sprint(got) != tc.want {
+			t.Errorf("%s: got %v, %v", name, got, err)
+		}
+	}
+	if _, err := Ways([]byte("openapi: 3")); err == nil {
+		t.Error("YAML is taken")
+	}
+}
+
+// What an operation needs together is wanted together, as far as the scope has the kinds.
+func TestWaysOfAnOperation(t *testing.T) {
+	const alone, both = "{[A] false false}", "{[A] true false}"
+	key, token, mix, user := Way{Keys: []string{"A"}}, Way{Token: true}, Way{Keys: []string{"A"}, Token: true}, Way{Keys: []string{"A"}, Basic: true}
+	for name, tc := range map[string]struct {
+		kinds []string
+		ways  []Way
+		want  string
+		note  string
+	}{
+		"nobody says it":              {[]string{AuthAPIKey, AuthBearer}, nil, "[{[] true false} {[A B] false false}]", ""},
+		"together":                    {[]string{AuthAPIKey, AuthBearer}, []Way{mix}, "[" + both + "]", ""},
+		"together or the key":         {[]string{AuthAPIKey, AuthBearer}, []Way{mix, key}, "[" + both + " " + alone + "]", ""},
+		"together or the token":       {[]string{AuthAPIKey, AuthPAT}, []Way{mix, token}, "[{[] true false} " + both + "]", ""},
+		"the key, and the plan says":  {[]string{AuthAPIKey, AuthBearer}, []Way{key}, "[{[] true false} " + alone + "]", ""},
+		"together, and no token":      {[]string{AuthAPIKey}, []Way{mix}, "[" + alone + "]", "wants a token in Authorization beside the key"},
+		"together, and no user":       {[]string{AuthAPIKey}, []Way{user}, "[" + alone + "]", "wants a user in Authorization beside the key"},
+		"together, and no key":        {[]string{AuthBearer}, []Way{mix}, "[{[] true false}]", "wants a key in A beside the credential in Authorization"},
+		"one that the scope has":      {[]string{AuthAPIKey}, []Way{mix, key}, "[" + alone + "]", ""},
+		"nothing that the scope has":  {[]string{AuthAPIKey}, []Way{token}, "[{[A B] false false}]", ""},
+		"a user, or a key and a user": {[]string{AuthAPIKey, AuthBasic}, []Way{user, {Basic: true}}, "[{[] false true} {[A] false true}]", ""},
+		"a key, and one in a cookie":  {[]string{AuthAPIKey}, []Way{{Keys: []string{"=sid", "A"}}}, "[" + alone + "]", "wants a key in the cookie sid beside the key, and the harness does not look there: a client that leaves it out is not found"},
+		"a token, and a cookie":       {[]string{AuthBearer}, []Way{{Keys: []string{"=sid"}, Token: true}}, "[{[] true false}]", "wants a key in the cookie sid beside the credential"},
+		"a key, or one in a cookie":   {[]string{AuthAPIKey}, []Way{{Keys: []string{"=sid"}}, key}, "[" + alone + "]", ""},
+	} {
+		s := SignIn{Kinds: tc.kinds, Keys: map[string]string{"A": "", "B": ""}, byOp: map[string][]Way{}}
+		ways, _ := s.known("op", tc.ways)
+		s.byOp["op"] = s.with(ways)
+		if got := fmt.Sprint(s.Ways("op")); got != tc.want {
+			t.Errorf("%s: got %s, want %s", name, got, tc.want)
+		}
+		if notes := strings.Join(s.Notes, ""); (notes == "") != (tc.note == "") || !strings.Contains(notes, tc.note) {
+			t.Errorf("%s: the notes are %q", name, notes)
+		}
+	}
+}
+
+func TestSignInOfAFolder(t *testing.T) {
+	const keys = `[{"api": [], "app": []}]`
+	for name, tc := range map[string]struct {
+		auth, document, config string
+		want                   string // the headers with what stands before the key; or the error
+	}{
+		"from the specification":         {`["api-key"]`, fmt.Sprintf(securedDocument, keys, ""), "", "map[Dd-Api-Key: Dd-Application-Key:]"},
+		"from harness.yaml":              {`["api-key"]`, `{}`, `apiKeyHeaders: { x-api-key: "", Authorization: "SSWS " }, `, "map[Authorization:SSWS  X-Api-Key:]"},
+		"alone in Authorization":         {`["api-key"]`, `{}`, `apiKeyHeaders: { authorization: "" }, `, "map[Authorization:]"},
+		"harness.yaml has the last word": {`["api-key"]`, fmt.Sprintf(securedDocument, keys, ""), `apiKeyHeaders: { X-Other: "" }, `, "map[X-Other:]"},
+		"another kind":                   {`["pat"]`, fmt.Sprintf(securedDocument, keys, ""), "", "map[]"},
+		"nobody says it":                 {`["api-key"]`, `{}`, "", "name its header under apiKeyHeaders in harness.yaml"},
+		"in the query":                   {`["api-key"]`, fmt.Sprintf(securedDocument, `[{"query": []}]`, ""), "", "map[?api_key:]"},
+		"in the query, by harness.yaml":  {`["api-key"]`, `{}`, `apiKeyParams: [key, token], `, "map[?key: ?token:]"},
+		"in a cookie":                    {`["api-key"]`, fmt.Sprintf(securedDocument, `[{"cookie": []}]`, ""), "", "GET /b: the specification wants the API key in the cookie sid, which the harness does not support"},
+	} {
+		m := folder()
+		m["spec/rest.json"].Data = []byte(tc.document)
+		m["scope.json"].Data = []byte(strings.Replace(string(m["scope.json"].Data), `["pat"]`, tc.auth, 1))
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "requiredResponseHeaders", tc.config+"requiredResponseHeaders", 1))
+		m["spec.lock"].Data = []byte(strings.Replace(string(m["spec.lock"].Data), Sum([]byte("{}")), Sum([]byte(tc.document)), 1))
+		f, err := Open(m)
+		if err != nil {
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if got := fmt.Sprint(f.SignIn.Keys); got != tc.want || f.SignIn.KeyAlone != strings.Contains(tc.config, `uthorization: ""`) {
+			t.Errorf("%s: got %s, want %s; alone: %v", name, got, tc.want, f.SignIn.KeyAlone)
+		}
+	}
+	if EmuKeyName("key[a.b]") != "EMU_KEY_KEY_A_B_" || EmuKeyName("DD-API-KEY") != "EMU_KEY_DD_API_KEY" || !IsEmuName("EMU_KEY_X") || !IsEmuName("EMU_USER") || IsEmuName("EMU_OTHER") {
+		t.Error("the names of the variables")
+	}
+}
+
+// harness.yaml says where a key goes and what stands before it. What a request needs beside the key stays.
+func TestKeysOfHarnessYAMLKeepTheRequirements(t *testing.T) {
+	for name, tc := range map[string]struct{ auth, security, headers, want, note string }{
+		"the header that both have":  {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `DD-API-KEY: "Key "`, "[{[Dd-Api-Key] true false}] map[Dd-Api-Key:Key ]", ""},
+		"one header of two":          {`["api-key"]`, `[{"api": [], "app": []}]`, `DD-API-KEY: ""`, "[{[Dd-Api-Key Dd-Application-Key] false false}] map[Dd-Api-Key: Dd-Application-Key:]", ""},
+		"another header":             {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `X-Other: ""`, "[{[X-Other] true false}] map[X-Other:]", ""},
+		"another header for two":     {`["api-key"]`, `[{"api": [], "app": []}]`, `X-Other: ""`, "[{[X-Other] false false}] map[X-Other:]", "wants keys in Dd-Api-Key and in Dd-Application-Key, and harness.yaml has them in X-Other"},
+		"one of two, and another":    {`["api-key"]`, `[{"api": [], "app": []}]`, `DD-API-KEY: "", X-Other: ""`, "[{[Dd-Api-Key X-Other] false false}] map[Dd-Api-Key: X-Other:]", ""},
+		"a header for a cookie":      {`["api-key", "basic"]`, `[{"cookie": [], "user": []}]`, `X-Other: ""`, "[{[X-Other] false true}] map[X-Other:]", ""},
+		"in the header of the token": {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `Authorization: "SSWS "`, "[{[] true false} {[Authorization] false false}] map[Authorization:SSWS ]", ""},
+		"no key in it":               {`["api-key", "bearer"]`, `[{"bearer": []}]`, `X-Other: ""`, "[{[] true false} {[X-Other] false false}] map[X-Other:]", ""},
+		"a token or a cookie":        {`["api-key", "bearer"]`, `[{"bearer": []}, {"cookie": []}]`, "", "the specification wants the API key in the cookie sid, which the harness does not support", ""},
+	} {
+		m := folder()
+		document := fmt.Sprintf(securedDocument, tc.security, "")
+		m["spec/rest.json"].Data = []byte(document)
+		m["scope.json"].Data = []byte(strings.Replace(string(m["scope.json"].Data), `["pat"]`, tc.auth, 1))
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "requiredResponseHeaders", "apiKeyHeaders: { "+tc.headers+" }, requiredResponseHeaders", 1))
+		m["spec.lock"].Data = []byte(strings.Replace(string(m["spec.lock"].Data), Sum([]byte("{}")), Sum([]byte(document)), 1))
+		f, err := Open(m)
+		if err != nil {
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if got := fmt.Sprint(f.SignIn.Ways("a"), f.SignIn.Keys); got != tc.want {
+			t.Errorf("%s: got %s\nwant %s", name, got, tc.want)
+		}
+		if notes := strings.Join(f.SignIn.Notes, ""); (notes == "") != (tc.note == "") || !strings.Contains(notes, tc.note) {
+			t.Errorf("%s: the notes are %q", name, notes)
+		}
+	}
+}
+
+func TestBasicAuth(t *testing.T) {
+	for config, want := range map[string]string{
+		`{ keyAs: user, password: X }`: "", `{ keyAs: user }`: "", `{ user: key, password: signed }`: "",
+		`{ user: key, password: X }`: "basicAuth.password: must be signed", `{ user: key }`: "basicAuth.password: must be signed",
+		`{ password: X }`: "must have keyAs or user", `{ keyAs: user, user: key, password: signed }`: "must have keyAs or user", `{ user: name }`: "basicAuth.user",
+	} {
+		_, err := ParseConfig("harness.yaml", []byte(strings.Replace(string(folder()["harness.yaml"].Data), "requiredResponseHeaders", "basicAuth: "+config+", requiredResponseHeaders", 1)))
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", config, err)
+		}
+	}
+}

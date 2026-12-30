@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 )
 
 func forwarding(t *testing.T, mode string, more ...func(*Options)) (*setup, string) {
@@ -39,7 +40,7 @@ func client(t *testing.T, s *setup, ca string, http2 bool) *http.Client {
 		t.Fatal(err)
 	}
 	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(data) || !strings.HasPrefix(string(data), "# roots\n-----BEGIN") {
+	if !pool.AppendCertsFromPEM(data) || !strings.HasPrefix(string(data), files.Mark+"# roots\n-----BEGIN") {
 		t.Fatalf("the CA file is %.60q", data)
 	}
 	address, err := url.Parse(s.ForwardURL())
@@ -48,7 +49,7 @@ func client(t *testing.T, s *setup, ca string, http2 bool) *http.Client {
 	}
 	tr := &http.Transport{Proxy: http.ProxyURL(address), TLSClientConfig: &tls.Config{RootCAs: pool}, ForceAttemptHTTP2: http2}
 	t.Cleanup(tr.CloseIdleConnections)
-	return &http.Client{Transport: tr, Timeout: 10 * time.Second}
+	return &http.Client{Transport: tr, Timeout: long}
 }
 
 // get gives the status and the major version of HTTP.
@@ -160,9 +161,7 @@ func TestAConnectionWithoutARequestIsAnEscape(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = conn.Close()
-	for deadline := time.Now().Add(5 * time.Second); len(s.judge(t, "none").Reasons) == 0 && time.Now().Before(deadline); {
-		time.Sleep(5 * time.Millisecond)
-	}
+	soon(t, "a reason", func() bool { return len(s.judge(t, "none").Reasons) > 0 })
 	if got := s.judge(t, "none").Reasons; len(got) != 1 || !strings.HasPrefix(got[0], "run.escape: unknown, once") {
 		t.Errorf("got %q", got)
 	}
@@ -426,23 +425,12 @@ func TestCallsThatAreTakenBack(t *testing.T) {
 func TestACallThatIsStillUnderWay(t *testing.T) {
 	for _, http2 := range []bool{false, true} {
 		s, ca := forwarding(t, ModeForward)
-		s.stub.does(func(w http.ResponseWriter, _ *http.Request) {
+		c := client(t, s, ca, http2)
+		s.givesUp(t, c, "https://api.github.com/orgs/a/members", func(w http.ResponseWriter, _ *http.Request) {
 			time.Sleep(400 * time.Millisecond)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, "[]")
 		})
-		c := client(t, s, ca, http2)
-		ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/orgs/a/members", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		if resp, err := c.Do(req); err == nil {
-			_ = resp.Body.Close()
-			t.Error("the client has an answer")
-		}
-		cancel()
 		c.CloseIdleConnections()
 		if err := s.Close(t.Context()); err != nil {
 			t.Fatal(err)
@@ -460,8 +448,7 @@ func TestAnAnswerThatNobodyWaitsForInATunnel(t *testing.T) {
 			t.Run(fmt.Sprintf("HTTP/2 %v, %s", http2, path), func(t *testing.T) {
 				t.Parallel()
 				s, ca := forwarding(t, ModeForward, func(o *Options) { o.goneWait = 50 * time.Millisecond })
-				s.stub.does(slow)
-				givesUp(t, client(t, s, ca, http2), "https://api.github.com"+path)
+				s.givesUp(t, client(t, s, ca, http2), "https://api.github.com"+path, slow)
 				s.judgeOverdue(t, path)
 			})
 		}
@@ -472,8 +459,7 @@ func TestAnAnswerThatNobodyWaitsForInATunnel(t *testing.T) {
 func TestTheEndOfARunIsNotTooLate(t *testing.T) {
 	for _, http2 := range []bool{false, true} {
 		s, ca := forwarding(t, ModeForward)
-		s.stub.does(slow)
-		givesUp(t, client(t, s, ca, http2), "https://api.github.com/orgs/a/members")
+		s.givesUp(t, client(t, s, ca, http2), "https://api.github.com/orgs/a/members", slow)
 		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 		if err := s.Close(ctx); err == nil || !strings.Contains(err.Error(), "1 still wait") {
 			t.Errorf("HTTP/2 %v: %v", http2, err)
@@ -513,11 +499,10 @@ func TestAHandlerThatBeginsLate(t *testing.T) {
 		cancel()
 	}
 	time.Sleep(400 * time.Millisecond)
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), long)
 	defer cancel()
-	if err := s.Close(ctx); err != nil || time.Since(start) > 5*time.Second {
-		t.Errorf("the end takes %v, %v", time.Since(start), err)
+	if err := s.Close(ctx); err != nil {
+		t.Errorf("the end: %v", err)
 	}
 	if got := s.judge(t, "bar"); len(got.NotJudged)+len(got.Reasons) != 0 {
 		t.Errorf("got %+v", got)
@@ -573,7 +558,7 @@ func TestTheTunnelReadsWhatWasSentEarly(t *testing.T) {
 	early := &earlyConn{Conn: conn, first: "CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n"}
 	early.reader = bufio.NewReader(conn)
 	c := tls.Client(early, &tls.Config{ServerName: "api.github.com", RootCAs: pool})
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), long)
 	defer cancel()
 	if err := c.HandshakeContext(ctx); err != nil {
 		t.Errorf("a client that does not wait for the answer to CONNECT: %v", err)

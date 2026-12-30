@@ -39,6 +39,8 @@ var rules = map[string]rule{
 	"faultop":   {`^(\*|[A-Za-z0-9][A-Za-z0-9_./:{} -]*)$`, "", 300, "an operation's id, or *"},
 	"duration":  {`^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$`, "", 40, "a duration such as 2s"},
 	"source":    {`^(https://[^\s|<>@]+|plugins/plugin-[a-z0-9-]+/(contract|docs)/[A-Za-z0-9._/-]+)$`, "", 500, "an https URL, or a file below plugins/<plugin>/contract or docs"},
+	"pointer":   {`^(/[^/]+)+$`, "", 300, "a JSON pointer such as /meta/next"},
+	"file":      {`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`, "", 500, "a path from the root of the repo, such as plugins/plugin-x/contract/api.yaml, without .. in it"},
 	"text":      {`^[^\n\r]+$`, "", 1000, "one line of text"},
 	"slug":      {`^[a-z0-9]+(-[a-z0-9]+)*$`, "", 63, "lower-case words joined by -"},
 }

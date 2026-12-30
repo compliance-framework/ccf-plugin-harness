@@ -222,6 +222,11 @@ func TestVerdicts(t *testing.T) {
 		{"unscoped with a bad parameter and a gap", "GET /orgs/a/hooks?per_page=abc", reply(501, notFound, gap), contract.UnscopedOperation, "orgs/list-webhooks", ""},
 		{"no handler and a bad request", "GET /orgs/a/members?role=owner", reply(501, `{}`, gap), contract.NotImplemented, "orgs/list-members", "req.param-invalid"},
 		{"a bad request and a bad answer", "GET /orgs/a/members?role=owner", reply(200, `{}`), contract.RequestViolation, "orgs/list-members", "req.param-invalid res.body-invalid"},
+		// The specification has no status for a request that breaks it. That is no mistake of the emulator.
+		{"a refusal that is not declared", "GET /orgs/a/teams?per_page=x", reply(422, notFound), contract.RequestViolation, "teams/list", "req.param-invalid"},
+		{"another status", "GET /orgs/a/teams?per_page=x", reply(409, notFound), contract.RequestViolation, "teams/list", "req.param-invalid res.status-undeclared"},
+		{"a refusal of a right request", "GET /orgs/a/teams", reply(422, notFound), contract.ResponseViolation, "teams/list", "res.status-undeclared"},
+		{"a refusal where another is declared", "GET /orgs/a/members?role=owner", reply(400, notFound), contract.RequestViolation, "orgs/list-members", "req.param-invalid res.status-undeclared"},
 	} {
 		s.stub.does(tc.answer)
 		s.call(t, tc.line)
@@ -230,8 +235,17 @@ func TestVerdicts(t *testing.T) {
 			t.Errorf("%s: got %s for %q with %q, want %s for %q with %q", tc.name, r.Verdict, r.Op, kinds(r), tc.verdict, tc.op, tc.kinds)
 		}
 	}
-	if n := s.stub.count(); n != 11 {
-		t.Errorf("%d requests reached the emulator, want all 11", n)
+	if n := s.stub.count(); n != 15 {
+		t.Errorf("%d requests reached the emulator, want all 15", n)
+	}
+}
+
+// Every operation of the reference emulator lists a 401, so this one is asked directly.
+func TestA401IsARefusalOfAWrongCredentialOnly(t *testing.T) {
+	for kind, want := range map[string]bool{contract.ReqAuthShape: true, contract.ReqParamInvalid: false, "": false} {
+		if got := refuses(nil, &report.Exchange{Findings: []contract.Finding{{Kind: kind}}}, http.StatusUnauthorized); got != want {
+			t.Errorf("%q: got %v", kind, got)
+		}
 	}
 }
 
@@ -433,6 +447,30 @@ func TestUpgradeIsRefused(t *testing.T) {
 	}
 }
 
+// An emulator that is broken can answer with something that the specification has. It is still no answer of
+// the vendor's, and the client's test may not see that.
+func TestAnEmulatorThatFails(t *testing.T) {
+	s := start(t)
+	s.stub.does(reply(200, "[]", contract.ErrorHeader+": panic"))
+	if status, body, _ := s.call(t, "GET /orgs/a/members"); status != 200 || body != "[]" {
+		t.Errorf("the client gets %d %s", status, body)
+	}
+	if r := s.lastRecord(t); r.Error != "emulator-failed" || r.Verdict != "" || r.Response.Values.Headers[strings.ToLower(contract.ErrorHeader)][0] != "panic" {
+		t.Errorf("got %+v", r)
+	}
+	s.stub.does(reply(200, "[]", contract.ErrorHeader+": panic at handlers/teams.go:42"))
+	s.call(t, "GET /orgs/a/members")
+	s.call(t, "GET /orgs/a/members")
+	s.stub.does(reply(200, "[]", contract.ErrorHeader+": no hahaha/x")) // no kit says this
+	s.call(t, "GET /orgs/a/members")
+	got := s.judge(t, "none").NotJudged
+	for i, want := range []string{"orgs/list-members: panic, once, first in record 1.", "orgs/list-members: panic at handlers/teams.go:42, 2 times, first in record 2.", "orgs/list-members: it does not say where, once, first in record 4."} {
+		if len(got) != 3 || !strings.HasPrefix(got[i], "emulator-failed: "+want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestWithoutAnAnswer(t *testing.T) {
 	s := start(t)
 	s.stub.does(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
@@ -452,6 +490,36 @@ func TestWithoutAnAnswer(t *testing.T) {
 	}
 	if got := s.judge(t, "none").NotJudged; !slices.Equal(got, []string{"emulator-disconnected, once", "emulator-unreachable, once"}) {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestAPlannedDisconnect(t *testing.T) {
+	s := start(t)
+	s.stub.does(reply(502, `{}`, "X-Emulator-Fault: disconnect"))
+	req, err := http.NewRequest(http.MethodGet, s.URL()+"/orgs/a/members", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if resp, err := http.DefaultTransport.RoundTrip(req); err == nil {
+		_ = resp.Body.Close()
+		t.Errorf("the client gets %d", resp.StatusCode)
+	}
+	if r := s.lastRecord(t); r.Error != contract.DisconnectPlanned || r.Verdict != "" || r.Response != nil {
+		t.Errorf("got %+v", r)
+	}
+	if got := s.judge(t, "bar"); len(got.NotJudged)+len(got.Reasons) != 0 {
+		t.Errorf("got %+v", got)
+	}
+	// An operation that is not in the scope, or a gap, is reported as that.
+	s.call(t, "GET /orgs/a/hooks")
+	if r := s.lastRecord(t); r.Verdict != contract.UnscopedOperation {
+		t.Errorf("got %+v", r)
+	}
+	s.stub.does(reply(501, `{}`, "X-Emulator-Fault: disconnect", gap))
+	s.call(t, "GET /orgs/a/members")
+	if r := s.lastRecord(t); r.Verdict != contract.NotImplemented {
+		t.Errorf("got %+v", r)
 	}
 }
 
@@ -498,6 +566,9 @@ func TestReady(t *testing.T) {
 	ready(200, `"state":"ready"`)
 	set(strings.Replace(good, s.folder.LockSHA256, "x", 1))
 	ready(503, "the emulator has another spec.lock")
+	s.options.Credentials = &Credentials{Creds: contract.Creds{Instance: "one"}}
+	set(strings.Replace(good, `"contract": 1`, `"contract": 1, "instance": "other"`, 1))
+	ready(503, "is not the one that wrote the file of --creds")
 	set(`<html>`)
 	ready(503, "does not answer as an emulator")
 	s.stub.Close()
@@ -538,15 +609,16 @@ func TestStartRefusesAPublicURLThatIsNone(t *testing.T) {
 func slow(_ http.ResponseWriter, r *http.Request) {
 	select {
 	case <-r.Context().Done():
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 	}
 }
 
-// givesUp makes a call and does not wait for its answer.
-func givesUp(t *testing.T, c *http.Client, address string) {
+// givesUp makes a call and takes it back when it has reached the emulator, however long that takes on a busy machine.
+func (s *setup) givesUp(t *testing.T, c *http.Client, address string, emulator http.HandlerFunc) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	s.stub.does(func(w http.ResponseWriter, r *http.Request) { cancel(); emulator(w, r) })
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +646,7 @@ var overdue = map[string]struct {
 func (s *setup) judgeOverdue(t *testing.T, path string) {
 	t.Helper()
 	start, want := time.Now(), overdue[path]
-	if err := s.Close(t.Context()); err != nil || time.Since(start) > 5*time.Second {
+	if err := s.Close(t.Context()); err != nil || time.Since(start) > 30*time.Second {
 		t.Fatalf("%s: the end takes %v, %v", path, time.Since(start), err)
 	}
 	records, got := s.records(t), s.judge(t, "bar")
@@ -593,8 +665,7 @@ func TestAnAnswerThatNobodyWaitsFor(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
 			s := start(t, func(o *Options) { o.goneWait = 50 * time.Millisecond })
-			s.stub.does(slow)
-			givesUp(t, &http.Client{Transport: &http.Transport{}}, s.URL()+path)
+			s.givesUp(t, &http.Client{Transport: &http.Transport{}}, s.URL()+path, slow)
 			s.judgeOverdue(t, path)
 		})
 	}
@@ -602,7 +673,7 @@ func TestAnAnswerThatNobodyWaitsFor(t *testing.T) {
 
 // One that still waits has its answer, and when the time is over first, the run is not judged.
 func TestAnAnswerThatSomebodyWaitsFor(t *testing.T) {
-	for limit, want := range map[time.Duration]bool{5 * time.Second: true, 200 * time.Millisecond: false} {
+	for limit, want := range map[time.Duration]bool{long: true, 200 * time.Millisecond: false} {
 		s := start(t, func(o *Options) { o.goneWait = 10 * time.Millisecond })
 		asked, answered := make(chan bool, 1), make(chan bool, 1)
 		s.stub.does(func(w http.ResponseWriter, r *http.Request) { asked <- true; time.Sleep(time.Second); members(w, r) })

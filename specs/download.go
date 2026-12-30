@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -22,6 +24,8 @@ type Downloader struct {
 	Transport http.RoundTripper // nil is http.DefaultTransport
 	Timeout   time.Duration     // for one file, redirects included; 0 is 2 minutes
 	MaxBytes  int64             // of one file; 0 is 100 MiB
+	Pause     time.Duration     // before the second try of Spec; 0 is a second
+	Root      string            // where the path of a source that is a file begins; empty: nobody said
 }
 
 // UnreachableError is a source that could not be read.
@@ -38,8 +42,23 @@ func (e *UnreachableError) Error() string {
 
 func (e *UnreachableError) Unwrap() error { return e.Err }
 
-// Get downloads one file. The address and every redirect must be https.
+// file reads a source that is no address. It stays below the root, and goes through no link.
+func (d *Downloader) file(name string) ([]byte, error) {
+	if d.Root == "" {
+		return nil, fmt.Errorf("%s is a file of the repo that the plan is in, and not an address: give the root of a checkout of that repo with --source-root of harness spec pin, fetch or verify", name)
+	}
+	data, err := files.Read(os.DirFS(d.Root), name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%s: there is no such file below %s. A path in a plan begins at the root of its repo, and the plan itself is at plugins/<plugin>/scope.yaml", name, d.Root)
+	}
+	return data, err
+}
+
+// Get downloads one file. The address and every redirect must be https. A path is read from the root.
 func (d *Downloader) Get(ctx context.Context, address string) ([]byte, error) {
+	if contract.IsFile(address) {
+		return d.file(address)
+	}
 	if err := contract.CheckAddress(address); err != nil { // it is wrong, and not out of reach
 		return nil, fmt.Errorf("%s: %w", contract.ShowAddress(address), err)
 	}
@@ -54,6 +73,20 @@ func (d *Downloader) Get(ctx context.Context, address string) ([]byte, error) {
 		return nil, &UnreachableError{URL: address, Status: int(status), Err: err}
 	}
 	return data, nil
+}
+
+// Spec gets a specification, which has to be there. A server that has it can fail once, so it is asked twice.
+func (d *Downloader) Spec(ctx context.Context, address string) ([]byte, error) {
+	data, err := d.Get(ctx, address)
+	if _, away := errors.AsType[*UnreachableError](err); !away || ctx.Err() != nil {
+		return data, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, err
+	case <-time.After(cmp.Or(d.Pause, time.Second)):
+	}
+	return d.Get(ctx, address)
 }
 
 func (d *Downloader) get(ctx context.Context, address string) ([]byte, error) {

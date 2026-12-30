@@ -1,0 +1,29 @@
+// Package conformance drives the emulator with the client library of the plugin.
+package conformance
+
+import (
+	"testing"
+
+	"github.com/compliance-framework/ccf-plugin-harness/conformance"
+
+	emulator {{go .Module}}
+)
+
+// client is the type of the plugin's client library{{if .SDK}}: {{comment .SDK}}{{end}}.
+type client = struct{}
+
+// newClient makes a client the way the plugin does. Its address is e.URL, every request goes through
+// e.Transport, and e.Auth has the credential: Token, App, User and Password, Keys by their headers, Params by their names in the query,{{if .OAuth2}} or
+// ClientID and ClientSecret for a token from TokenURL,{{end}} as e.Auth.Kind says.
+func newClient(conformance.Endpoint) (client, error) { return client{}, nil }
+
+// bindings call each operation as the plugin does. conformance.HTTP[client] is one without a library.
+var bindings = map[string]conformance.Call[client]{
+{{- range .Bindings}}
+	// {{comment (go .)}}: func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {},
+{{- end}}
+}
+
+func TestConformance(t *testing.T) {
+	conformance.Run(t, conformance.Suite[client]{Contract: emulator.Contract, Register: emulator.Register, NewClient: newClient, Bindings: bindings})
+}

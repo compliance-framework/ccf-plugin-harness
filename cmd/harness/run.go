@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/secret"
 	"github.com/compliance-framework/ccf-plugin-harness/proxy"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
@@ -46,6 +49,12 @@ func runRun(e env, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(e.context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if _, _, err := f.open(); err != nil { // before the wait for an emulator that cannot start with this folder either
+		return err
+	}
+	if err := e.awaitCredentials(ctx, f.creds); err != nil {
+		return err
+	}
 	s, err := e.startProxy(ctx, f)
 	if err != nil {
 		return err
@@ -89,14 +98,32 @@ func (f *proxyFlags) onThisMachine() error {
 // localHosts are the hosts that the command reaches without the trap.
 var localHosts = []string{"localhost", "127.0.0.1", "::1"}
 
+// awaitCredentials returns when the file is there. An emulator writes it as the last thing before it serves.
+func (e env) awaitCredentials(ctx context.Context, name string) error {
+	if name == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, e.waits())
+	defer cancel()
+	for {
+		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+			return nil // what else is wrong with it, its reader says
+		}
+		select {
+		case <-ctx.Done():
+			return &exitError{code: exitInfra, err: fmt.Errorf("%s is not there after %v: the emulator writes it when it starts, and --creds-out says where", name, e.waits())}
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// waits is how long an emulator has to come up.
+func (e env) waits() time.Duration { return cmp.Or(e.patience, 30*time.Second) }
+
 // awaitEmulator returns when the emulator answers and speaks this contract. Another scope or lock is
 // only worth a warning, because a trial may cut the scope on purpose.
 func (e env) awaitEmulator(ctx context.Context, s *session, upstream string) error {
-	patience := e.patience
-	if patience == 0 {
-		patience = 30 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, patience)
+	ctx, cancel := context.WithTimeout(ctx, e.waits())
 	defer cancel()
 	var why error // the last answer that was not cut off by the end of the patience
 	for {
@@ -105,6 +132,9 @@ func (e env) awaitEmulator(ctx context.Context, s *session, upstream string) err
 			return &exitError{code: exitUsage, err: other}
 		}
 		if err == nil {
+			if err := s.SameEmulator(info); err != nil {
+				return &exitError{code: exitInfra, err: err}
+			}
 			if err := s.SameContract(info); err != nil {
 				fmt.Fprintf(e.stderr, "harness: warning: %v than --contract\n", err)
 			}
@@ -124,8 +154,7 @@ func (e env) awaitEmulator(ctx context.Context, s *session, upstream string) err
 // holdsCredential tells whether a variable can hold a credential, by its name.
 func holdsCredential(name string) bool {
 	name = strings.ToUpper(name)
-	return name == "GOOGLE_APPLICATION_CREDENTIALS" || strings.HasPrefix(name, "AWS_") ||
-		slices.ContainsFunc([]string{"_TOKEN", "_SECRET", "_API_KEY"}, func(end string) bool { return strings.HasSuffix(name, end) })
+	return secret.Speaks(name) || strings.HasPrefix(name, "AWS_")
 }
 
 // environ is what the command gets: the environment without its credentials, with everything pointed at
@@ -143,7 +172,7 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 		// A module that is missing fails with a clear message, and is not an escape.
 		"GOPROXY":         "off",
 		"EMU_URL":         s.URL() + "/", // go-github wants the slash
-		"EMU_GRAPHQL_URL": s.URL() + s.graphQLPath(),
+		"EMU_GRAPHQL_URL": s.URL() + s.folder.GraphQLPath(),
 	}
 	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"} {
 		set[name], set[strings.ToLower(name)] = s.ForwardURL(), s.ForwardURL()
@@ -151,12 +180,32 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 	set["NO_PROXY"] = strings.Join(localHosts, ",")
 	set["no_proxy"] = set["NO_PROXY"]
 	if s.creds != nil {
-		key, err := filepath.Abs(s.creds.KeyFile)
-		if err != nil {
-			return nil, err
+		// A credential that the plan's auth does not have would tempt a client into the use of it.
+		if signIn := s.folder.SignIn; len(signIn.Kinds) == 0 || signIn.Has(contract.AuthGitHubApp) {
+			key, err := filepath.Abs(s.creds.KeyFile)
+			if err != nil {
+				return nil, err
+			}
+			set["EMU_APP_KEY_FILE"] = key
+			set["EMU_APP_ID"], set["EMU_INSTALLATION_ID"] = strconv.FormatInt(s.creds.App.ID, 10), strconv.FormatInt(s.creds.App.InstallationID, 10)
 		}
-		set["EMU_TOKEN"], set["EMU_APP_KEY_FILE"] = s.creds.Token, key
-		set["EMU_APP_ID"], set["EMU_INSTALLATION_ID"] = strconv.FormatInt(s.creds.App.ID, 10), strconv.FormatInt(s.creds.App.InstallationID, 10)
+		token := s.folder.SignIn.Token
+		if s.folder.SignIn.TakesFixedTokens() {
+			set["EMU_TOKEN"] = s.creds.Token
+		}
+		if client := s.creds.OAuth2; client != nil && token != nil {
+			set["EMU_CLIENT_ID"], set["EMU_CLIENT_SECRET"], set["EMU_TOKEN_URL"] = client.ClientID, client.ClientSecret, s.URL()+token.Path
+		}
+		if basic := s.creds.Basic; basic != nil {
+			set["EMU_USER"], set["EMU_PASSWORD"] = basic.User, basic.Password
+		}
+		for _, keys := range []map[string]string{s.creds.Keys, s.creds.Params} {
+			for name, key := range keys {
+				if set[contract.EmuKeyName(name)] = key; len(s.creds.Keys)+len(s.creds.Params) == 1 {
+					set["EMU_API_KEY"] = key
+				}
+			}
+		}
 	}
 	godebug := "x509sslcertoverrideplatform=1" // without it Go on macOS leaves SSL_CERT_FILE alone
 	var out []string
@@ -164,7 +213,7 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 		name, value, _ := strings.Cut(entry, "=")
 		_, replaced := set[name]
 		switch {
-		case replaced || slices.Contains(contract.EmuNames(), name): // an old EMU_ value would lead somewhere else
+		case replaced || contract.IsEmuName(name): // an old EMU_ value would lead somewhere else
 		case holdsCredential(name) && !slices.Contains(keep, name):
 		case name == "GODEBUG" && value != "":
 			godebug = value + "," + godebug
@@ -179,16 +228,6 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
-}
-
-// graphQLPath is where the host map has GraphQL, or where GitHub has it when it has none.
-func (s *session) graphQLPath() string {
-	for _, r := range s.folder.Config.Routes {
-		if s.folder.Specs[r.Spec].Format == contract.FormatGraphQL {
-			return r.EndpointPrefix + r.Path + r.Prefix
-		}
-	}
-	return "/graphql"
 }
 
 // downloadModules gets what a go command needs before the network is closed to it. When it fails, the

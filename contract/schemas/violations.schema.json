@@ -54,7 +54,11 @@
         "properties": {
           "host": {"type": "string"},
           "count": {"type": "integer", "minimum": 1},
-          "firstTime": {"type": "string", "format": "date-time"}
+          "firstTime": {"type": "string", "format": "date-time"},
+          "hint": {
+            "description": "What the calls can be, such as those for a token whose address is not that of harness.yaml",
+            "type": "string"
+          }
         }
       }
     },

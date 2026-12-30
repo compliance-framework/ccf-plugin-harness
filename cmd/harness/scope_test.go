@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,4 +122,149 @@ func TestScopeCheckOfAFolderAndItsPlan(t *testing.T) {
 			t.Errorf("%v: exit code %d and %q, want %d and %q", tc.args, code, stderr, tc.code, tc.want)
 		}
 	}
+}
+
+const smallSpec = `
+openapi: 3.0.3
+info: { title: t, version: "1" }
+servers: [{ url: "https://api.vendor.invalid/v2" }]
+paths: { "/things": { get: { operationId: listThings, responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Thing" } } } } } } } } }
+components:
+  schemas: { Thing: { type: object, properties: { name: { type: string } } } }
+`
+
+// smallPlan is a plan with one operation, on a specification that it finds at vendorRepo.
+func smallPlan(t *testing.T, spec string, changes ...string) (name string, online web) {
+	t.Helper()
+	const plan = `
+apiVersion: plugins.ccf.dev/v1alpha1
+kind: PluginScope
+metadata: { name: plugin-things, category: observability, mode: new }
+vendor:
+  product: Things
+  docs: [{ title: The API, url: "https://vendor.invalid/docs" }]
+  specs: [{ id: rest, format: openapi, url: "SPEC", version: "1", sha256: SUM, licence: MIT, vendored: true }]
+  auth: [{ kind: bearer, configKeys: [token] }]
+  sdk: { language: go, modules: [] }
+  guidance: []
+repos: { plugin: { name: plugin-things, create: true }, policies: [{ name: plugin-things-policies, subject: account, create: true }] }
+config:
+  - { key: base_url, type: string, role: endpoint, required: true, default: "https://api.vendor.invalid/v2", description: The address }
+  - { key: token, type: string, role: auth, required: true, secret: true, description: A token }
+emulator:
+  path: emulator
+  operations: [{ id: listThings, spec: rest, use: read, docs: "https://vendor.invalid/docs", pagination: none, errors: [] }]
+  faults: []
+subjects:
+  - type: account
+    template: { name: things-account, title: "{{ .account }}", description: "{{ .account }}", purpose: An account, labels: [{ key: account, description: The name of the account }] }
+    identityLabels: [account]
+    input: { schema: schemas/input/account.schema.json, goldens: testdata/golden/account }
+    fields: [{ path: "things[].name", type: string, from: [listThings] }]
+checks:
+  - id: things_named
+    repo: plugin-things-policies
+    subject: account
+    title: Every thing has a name
+    practice: access
+    why: Nobody finds it otherwise
+    inputs: ["things[].name"]
+    violations: [{ id: unnamed, when: One has none }]
+    cwe: [CWE-269]
+    risk: { likelihood: moderate, impact: high }
+    parameters: []
+    scenarios: { pass: All have one, fail: One has none }
+skipped: []
+fidelityRisks: []
+`
+	text := strings.NewReplacer("SPEC", vendorRepo+"things.yaml", "SUM", contract.Sum([]byte(spec))).Replace(plan)
+	for i := 0; i+1 < len(changes); i += 2 {
+		if !strings.Contains(text, changes[i]) {
+			t.Fatalf("the plan has no %q", changes[i])
+		}
+		text = strings.Replace(text, changes[i], changes[i+1], 1)
+	}
+	name = filepath.Join(t.TempDir(), "scope.yaml")
+	if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return name, web{vendorRepo + "things.yaml": spec, vendorRepo + "LICENSE": exampleLicence}
+}
+
+// The check of a plan alone says everything that harness init emulator would refuse. Silence would read as a word that
+// the plan can be built.
+func TestScopeCheckTellsWhatInitWouldRefuse(t *testing.T) {
+	inQuery := strings.Replace(strings.Replace(smallSpec, "components:", "components:\n  securitySchemes: { key: { type: apiKey, in: query, name: api_key } }", 1), "paths:", "security: [{ key: [] }]\npaths:", 1)
+	gone := func(w web) {
+		for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "LICENCE.txt", "COPYING"} {
+			w[vendorRepo+name] = "something else"
+		}
+	}
+	for name, tc := range map[string]struct {
+		spec   string
+		plan   []string // what is replaced in it
+		online func(web)
+		code   int
+		want   []string
+	}{
+		"a plan that can be built":          {smallSpec, nil, nil, 0, nil},
+		"a kind of auth that is not there":  {smallSpec, []string{"kind: bearer", "kind: sigv4"}, nil, 1, []string{"harness init emulator would refuse this plan", "does not have the auth kind sigv4"}},
+		"a key in the query":                {inQuery, []string{"kind: bearer", "kind: api-key"}, nil, 0, []string{"the error 401 for listThings"}},
+		"a key in a cookie":                 {strings.Replace(inQuery, "in: query, name: api_key", "in: cookie, name: sid", 1), []string{"kind: bearer", "kind: api-key"}, nil, 1, []string{"harness init emulator would refuse this plan", "wants the API key in the cookie sid, which the harness does not support"}},
+		"a specification that is not valid": {strings.Replace(smallSpec, "info: {", "info: { extra: 1,", 1), nil, nil, 1, []string{"harness init emulator would refuse this plan", "the subset is not a valid OpenAPI document"}},
+		"an address that cannot be one":     {smallSpec, []string{"https://api.vendor.invalid/v2", "https://api_x.vendor.invalid"}, nil, 1, []string{"has a host or a path that harness.yaml cannot have"}},
+		"two things at once":                {smallSpec, []string{"kind: bearer", "kind: sigv4", "id: listThings", "id: listOthers", "from: [listThings]", "from: [listOthers]"}, nil, 1, []string{"operation listOthers: is not in the specification rest", "sigv4"}},
+		"a licence without its text":        {smallSpec, nil, gone, 1, []string{"no text of the licence MIT was found", "--licence-text rest=https://"}},
+		"a specification out of reach":      {smallSpec, nil, func(w web) { delete(w, vendorRepo+"things.yaml") }, 3, nil},
+	} {
+		plan, online := smallPlan(t, tc.spec, tc.plan...)
+		if tc.online != nil {
+			tc.online(online)
+		}
+		stderr := new(output)
+		err := run([]string{"scope", "check", "--manifest", plan}, env{ctx: t.Context(), stdout: stderr, stderr: stderr, transport: online})
+		said := stderr.String()
+		if err != nil {
+			said += err.Error()
+		}
+		if exitCode(err) != tc.code {
+			t.Errorf("%s: exit code %d with %s", name, exitCode(err), said)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: %q is not in %s", name, want, said)
+			}
+		}
+		// What the check says is what init does.
+		root := t.TempDir()
+		built := run([]string{"init", "emulator", "--root", root, "--plugin", "plugin-things", "--manifest", plan, "--commit", strings.Repeat("1", 40), "--harness", "../.."},
+			env{ctx: t.Context(), tidy: tidyOffline, environ: offline(), stdout: stderr, stderr: stderr, transport: online})
+		if (built == nil) != (tc.code == 0) {
+			t.Errorf("%s: the check gives %d, and init %v", name, tc.code, built)
+		}
+	}
+}
+
+// A specification can have 50 MB, and several steps read it.
+func TestASpecificationIsDownloadedOnce(t *testing.T) {
+	plan, online := smallPlan(t, smallSpec)
+	for _, args := range [][]string{{"scope", "check", "--manifest", plan}, {"init", "emulator", "--root", t.TempDir(), "--plugin", "plugin-things", "--manifest", plan, "--commit", strings.Repeat("1", 40), "--harness", "../.."}} {
+		c := &counting{next: online, asked: map[string]int{}}
+		if err := run(args, env{ctx: t.Context(), tidy: tidyOffline, environ: offline(), stdout: new(output), stderr: new(output), transport: c}); err != nil {
+			t.Fatal(err)
+		}
+		if n := c.asked[vendorRepo+"things.yaml"]; n != 1 {
+			t.Errorf("%v: it is asked for %d times", args[:2], n)
+		}
+	}
+}
+
+type counting struct {
+	next  http.RoundTripper
+	asked map[string]int
+}
+
+func (c *counting) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.asked[r.URL.String()]++
+	return c.next.RoundTrip(r)
 }

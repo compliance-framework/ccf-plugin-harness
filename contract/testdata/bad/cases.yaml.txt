@@ -8,3 +8,28 @@ parent: example-org, where
 =>
 key: example-org, where
 ? operations.orgs/list-members.expect: where belongs to a list
+-- an empty answer with a key
+key: example-org }
+=>
+key: example-org, empty: true }
+? operations.orgs/get.expect: an empty answer has no key
+-- a gap without a reason
+filter: Nobody here lacks a second factor
+=>
+filter: ""
+? operations.orgs/list-members.unchecked.filter: must be one line of text
+-- no set that names nothing
+notFound: { org: no-such-org }
+=>
+notFound: []
+? operations.orgs/get.notFound: must not be empty
+-- a notFound that is no parameters
+notFound: { org: no-such-org }
+=>
+notFound: none
+? operations.orgs/get.notFound: must be an object
+-- a list with something that is no parameters
+notFound: { org: no-such-org }
+=>
+notFound: [5]
+? operations.orgs/get.notFound[0]: must be an object

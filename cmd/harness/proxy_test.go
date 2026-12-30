@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 )
 
 const referenceContract = "../../internal/refemu"
@@ -130,6 +131,28 @@ func TestReportsOfAProxyThatDidNotStart(t *testing.T) {
 	}
 }
 
+// The file for the certificates can be somebody's own, by its default name in --out and by --ca-out.
+func TestTheCertificatesOfOthersStay(t *testing.T) {
+	theirs := "-----BEGIN CERTIFICATE-----\ntheirs\n"
+	refused := func(name string, args ...string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(theirs), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, _, stderr := harness(append([]string{"proxy", "--contract", referenceContract, "--upstream", "http://127.0.0.1:1", "--mode", "forward", "--forward", "127.0.0.1:0"}, args...)...)
+		got, _ := os.ReadFile(name)
+		if code != 2 || !strings.Contains(stderr, "does not replace it. Give another place with --ca-out") || string(got) != theirs {
+			t.Errorf("%s: exit code %d with %s, and the file has %q", name, code, stderr, got)
+		}
+	}
+	out, other := t.TempDir(), t.TempDir()
+	refused(filepath.Join(out, "ca.pem"), "--out", out)
+	refused(filepath.Join(other, "mine.pem"), "--out", filepath.Join(t.TempDir(), "out"), "--ca-out", filepath.Join(other, "mine.pem"))
+	if entries, _ := os.ReadDir(out); len(entries) != 1 {
+		t.Errorf("reports of a run that did not start are left: %v", entries)
+	}
+}
+
 func TestProxyCommandInForwardMode(t *testing.T) {
 	roots := filepath.Join(t.TempDir(), "roots.pem")
 	if err := os.WriteFile(roots, []byte("# the roots of this machine\n"), 0o644); err != nil {
@@ -154,7 +177,7 @@ func TestProxyCommandInForwardMode(t *testing.T) {
 	}
 	_ = conn.Close()
 	ca, err := os.ReadFile(filepath.Join(out, "ca.pem"))
-	if err != nil || !strings.HasPrefix(string(ca), "# the roots of this machine\n-----BEGIN CERTIFICATE") {
+	if err != nil || !strings.HasPrefix(string(ca), files.Mark+"# the roots of this machine\n-----BEGIN CERTIFICATE") {
 		t.Errorf("ca.pem is %.80q, %v", ca, err)
 	}
 	cancel()

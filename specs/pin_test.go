@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -187,7 +188,7 @@ func TestLicenceText(t *testing.T) {
 		"given, and a web page": {web{"https://example.com/mit": "<html>" + mit}, elsewhere, "https://example.com/mit", "", "does not hold the text of MIT"},
 		"given, and not there":  {web{}, elsewhere, "https://example.com/none", "", "the licence's text: https://example.com/none: the server answered 404"},
 		"given, of a branch":    {web{"https://git.example.com/g/p/-/raw/main/LICENSE": mit}, elsewhere, "https://git.example.com/g/p/-/raw/main/LICENSE", "", "main is no commit"},
-		"nowhere to look":       {web{}, elsewhere, "", "", "give its address with --licence-text"},
+		"nowhere to look":       {web{}, elsewhere, "", "", "give its address, or its path, with --licence-text"},
 	} {
 		tc.web[tc.url] = string(testdata(t, "example.json"))
 		tool, scope, _ := emulator(t, tc.web, "orgs/get")
@@ -320,5 +321,140 @@ func TestPinWithoutAWordFromGitHub(t *testing.T) {
 	}
 	if got := contents(t, tool.Dir); len(got) != 2 {
 		t.Errorf("there are %d files", len(got))
+	}
+}
+
+// A specification can be a file of the repo that the plan is in: the vendor has none, or a wrong one.
+func TestPinAFile(t *testing.T) {
+	const spec, text = "plugins/plugin-example/contract/api.json", "plugins/plugin-example/docs/LICENSE.txt"
+	root := t.TempDir()
+	for name, data := range map[string]string{spec: string(testdata(t, "example.json")), text: mit, "outside.json": "{}"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, name, data)
+	}
+	if err := os.Symlink("api.json", filepath.Join(root, "plugins/plugin-example/contract/link.json")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tool, scope, notes := emulator(t, web{}, "orgs/get")
+	tool.Download.Root = root
+	source := &Source{Spec: "rest", URL: spec, Version: "1", Licence: "MIT", LicenceText: text}
+	if err := tool.Pin(ctx, scope, source); err != nil {
+		t.Fatal(err)
+	}
+	files := contents(t, tool.Dir)
+	lock, err := contract.ParseLock("spec.lock", []byte(files["spec.lock"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lock.Specs[0]; got.Source.File != spec || got.Source.URL+got.Source.Upstream+got.Source.Revision != "" || got.Source.SHA256 != contract.Sum(testdata(t, "example.json")) || !got.Vendored || got.Licence.Text.File != text || got.Licence.Text.URL != "" {
+		t.Errorf("got %+v", got)
+	}
+	if strings.Contains(files["spec.lock"], root) || files["spec/rest.licence.txt"] != mit {
+		t.Errorf("got %s", files["spec.lock"])
+	}
+	for name, err := range map[string]error{"pin again": tool.Pin(ctx, scope, nil), "verify": tool.Verify(ctx, true), "fetch": tool.Fetch(ctx)} {
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	// Without the other repo nothing can be built again, and the subset says that it is not the one of the lock.
+	tool.Download.Root = ""
+	if err := tool.Verify(ctx, true); err == nil || !strings.Contains(err.Error(), "--source-root") {
+		t.Errorf("without a root: %v", err)
+	}
+	tool.Download.Root = root
+	write(t, root, spec, strings.Replace(string(testdata(t, "example.json")), "{", "{ ", 1))
+	isMismatch(t, "a file that changed", tool.Verify(ctx, true), spec+": has the SHA-256")
+	write(t, root, spec, string(testdata(t, "example.json")))
+
+	*notes = nil
+	source.NotVendored = true
+	if err := tool.Pin(ctx, scope, source); err != nil || !strings.Contains(strings.Join(*notes, "\n"), spec+" is a file of the plan's repo. Whoever has only this one, such as its CI, cannot build the subset") {
+		t.Errorf("not vendored: %v, %q", err, *notes)
+	}
+	for url, want := range map[string]string{
+		"../outside.json": "is not a path inside the folder", "plugins/../outside.json": "is not a path inside the folder", filepath.Join(root, "outside.json"): "is not a path inside the folder",
+		"plugins/plugin-example/contract/link.json": "is a symbolic link", "plugins/plugin-example/contract/none.json": "there is no such file below", "plugins/plugin-example/contract": "is not a regular file",
+	} {
+		source.URL = url
+		if err := tool.Pin(ctx, scope, source); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", url, err, want)
+		}
+	}
+}
+
+// An address of no version can have another specification behind it tomorrow.
+func TestPinWarnsOfAnAddressThatCanMove(t *testing.T) {
+	const address, text = "https://vendor.example.com/api.json", "https://vendor.example.com/LICENSE"
+	for name, tc := range map[string]struct {
+		source Source
+		want   string // empty: nothing is said
+	}{
+		"vendored":                      {Source{URL: address, Licence: "MIT", LicenceText: text}, "the subset is in the repo, so everything else goes on"},
+		"not vendored":                  {Source{URL: address, Licence: "MIT", NotVendored: true}, "The licence MIT allows it to be in the repo: vendored: true in the plan prevents that"},
+		"a licence that does not allow": {Source{URL: address, Licence: "proprietary"}, "spec fetch fails for whoever has not built the subset yet, such as a CI"},
+		"a commit":                      {Source{URL: raw(oldCommit), Licence: "MIT"}, ""},
+	} {
+		example := string(testdata(t, "example.json"))
+		tool, scope, notes := emulator(t, web{address: example, text: mit, raw(oldCommit): example}, "orgs/get")
+		tc.source.Spec, tc.source.Version = "rest", "1"
+		if err := tool.Pin(context.Background(), scope, &tc.source); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		said := strings.Join(*notes, "\n")
+		if tc.want == "" && strings.Contains(said, "its content stays") || !strings.Contains(said, tc.want) {
+			t.Errorf("%s: got %s", name, said)
+		}
+		if name == "a licence that does not allow" && strings.Contains(said, "prevents that") {
+			t.Errorf("%s: it advises what the licence forbids: %s", name, said)
+		}
+	}
+}
+
+// The folder of an emulator can have files that somebody put there by hand.
+func TestPinKeepsFilesOfOthers(t *testing.T) {
+	texts := web{raw(oldCommit): string(testdata(t, "example.json")), licence(oldCommit, "LICENSE"): textOf(contract.LicenceCCBY)}
+	for _, name := range []string{"spec/rest.json", "spec/rest.index.json", "spec/rest.licence.txt", "spec/NOTICE"} {
+		tool, scope, _ := emulator(t, texts, "orgs/get")
+		if err := os.MkdirAll(filepath.Join(tool.Dir, "spec"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, tool.Dir, name, "theirs")
+		before := contents(t, tool.Dir)
+		err := tool.Pin(context.Background(), scope, rest(oldCommit, "CC-BY-4.0"))
+		if err == nil || !strings.Contains(err.Error(), filepath.FromSlash(name)+" is there already") || !strings.Contains(err.Error(), "move the file away") || !maps.Equal(before, contents(t, tool.Dir)) {
+			t.Errorf("%s: got %v, or something was written", name, err)
+		}
+	}
+
+	tool, scope, _ := emulator(t, web{raw(oldCommit): texts[raw(oldCommit)]}, "orgs/get")
+	source := rest(oldCommit, "MIT")
+	pin := func(source *Source) error { return tool.Pin(context.Background(), scope, source) }
+	if err := pin(source); err != nil {
+		t.Fatal(err)
+	}
+	write(t, tool.Dir, "spec/.gitignore", "theirs\n") // the lock wants none, so it stays
+	write(t, tool.Dir, "spec/rest.json", "{}")        // the lock has this one, and a pin is there to build it again
+	if err := pin(source); err != nil || contents(t, tool.Dir)["spec/.gitignore"] != "theirs\n" || contents(t, tool.Dir)["spec/rest.json"] == "{}" {
+		t.Errorf("got %v, or .gitignore is gone", err)
+	}
+	source.NotVendored = true
+	if err := pin(source); err == nil || !strings.Contains(err.Error(), ".gitignore is there already") {
+		t.Errorf("a .gitignore of somebody else: %v", err)
+	}
+	if err := os.Remove(filepath.Join(tool.Dir, "spec", ".gitignore")); err != nil {
+		t.Fatal(err)
+	}
+	if err := pin(source); err != nil {
+		t.Fatal(err)
+	}
+	write(t, tool.Dir, "spec/.gitignore", "/rest.json\ntheirs\n")
+	source.NotVendored = false
+	if err := pin(source); err == nil || contents(t, tool.Dir)["spec/.gitignore"] != "/rest.json\ntheirs\n" {
+		t.Errorf("a line that somebody added is gone, or git goes on to ignore the copy: %v", err)
 	}
 }

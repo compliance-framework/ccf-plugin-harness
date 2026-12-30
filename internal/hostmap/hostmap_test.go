@@ -1,4 +1,4 @@
-package proxy
+package hostmap
 
 import (
 	"testing"
@@ -17,8 +17,9 @@ func TestRoutes(t *testing.T) {
 		{Spec: "rest", Hosts: []string{"uploads.example.com"}, Prefix: "/", EndpointPrefix: "/uploads"},
 		{Spec: "rest", Hosts: []string{"api.example.com"}, Prefix: "/rest/v3"},
 		{Spec: "rest", Hosts: []string{"api.example.com"}, Path: "/graphql"},
+		{Spec: "rest", Hosts: []string{"old.example.com"}, Prefix: "/", EndpointPrefix: "/old", BasePath: "/v2"},
 	}
-	rs, err := newRoutes(folder)
+	m, err := New(folder)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +37,13 @@ func TestRoutes(t *testing.T) {
 		{"uploads.example.com", "/uploads/a", "uploads.example.com /", "/uploads/a"},
 		{"api.example.com", "/uploads/a", "api.example.com /", "/uploads/a"},
 		{"other.example.com", "/a", "", "/a"},
+		{"old.example.com", "/v2/a", "old.example.com /", "/a"},
+		{"old.example.com", "/v2", "old.example.com /", "/"},
+		{"old.example.com", "/v22/a", "", "/v22/a"},
+		{"old.example.com", "/a", "", "/a"},
+		{"", "/old/v2/a", "old.example.com /", "/a"},
 	} {
-		r, path := rs.find(tc.host, tc.path)
+		r, path := m.Find(tc.host, tc.path)
 		got := ""
 		if r != nil {
 			got = r.Hosts[0] + " " + r.Prefix + r.Path
@@ -46,7 +52,7 @@ func TestRoutes(t *testing.T) {
 			t.Errorf("%q %s: got %q with %s, want %q with %s", tc.host, tc.path, got, path, tc.route, tc.vendorPath)
 		}
 	}
-	if !rs.mapped("api.example.com") || rs.mapped("example.com") {
+	if !m.Mapped("api.example.com") || m.Mapped("example.com") {
 		t.Error("the mapped hosts are wrong")
 	}
 }

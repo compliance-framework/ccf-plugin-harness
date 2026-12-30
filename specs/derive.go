@@ -2,6 +2,7 @@ package specs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -21,6 +22,9 @@ type Derived struct {
 
 // document reads a specification, and tells its format from what is in it.
 func document(data []byte) (*openAPI, error) {
+	if text := bytes.ToLower(bytes.TrimSpace(data[:min(len(data), 200)])); bytes.HasPrefix(text, []byte("<!doctype html")) || bytes.HasPrefix(text, []byte("<html")) {
+		return nil, errors.New("this is a web page and no specification: use the address of the file itself, such as the one behind Raw or Download. For a vendor without one, write a specification of the operations that the plan needs, and name it there as a path")
+	}
 	name := "specification.yaml"
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
 		name = "specification.json"
@@ -30,6 +34,9 @@ func document(data []byte) (*openAPI, error) {
 		return nil, fmt.Errorf("the specification cannot be read: %s", problems[0])
 	}
 	doc, _ := v.(map[string]any)
+	if version, ok := doc["swagger"]; ok {
+		return nil, fmt.Errorf("the specification is Swagger %v, and harness reads OpenAPI 3: convert it with one of the converters there are, keep the result in the repo of the plan, and name that file in the plan", version)
+	}
 	if _, ok := doc["openapi"].(string); !ok {
 		return nil, fmt.Errorf("the specification is not OpenAPI 3, the only format that harness reads yet")
 	}

@@ -1,0 +1,13 @@
+module {{mod .Module}}
+
+go 1.26.1
+
+toolchain go1.27.5
+
+require github.com/compliance-framework/ccf-plugin-harness {{mod .HarnessVersion}}
+
+tool github.com/compliance-framework/ccf-plugin-harness/cmd/harness
+{{- if .HarnessPath}}
+
+replace github.com/compliance-framework/ccf-plugin-harness => {{mod .HarnessPath}}
+{{- end}}

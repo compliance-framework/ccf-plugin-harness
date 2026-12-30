@@ -2,7 +2,10 @@
 // specification. There is one codec for each format.
 package codec
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // Codec reads the exchanges of one specification. Its methods can be called at the same time.
 type Codec interface {
@@ -12,6 +15,12 @@ type Codec interface {
 	CheckRequest(*Request, Match) []Finding
 	// CheckResponse does the same for the answer to the request.
 	CheckResponse(*Request, Match, *Response) []Finding
+}
+
+// Teller is a codec that can tell which of the fields that the specification declares a good answer has, and which it
+// lacks. That is no finding: a vendor can leave out a field that is not required, and an emulator can forget it.
+type Teller interface {
+	Fields(op string, resp *Response) (has, lacks []string)
 }
 
 // Request is what the client sent.
@@ -54,3 +63,10 @@ type Match struct {
 // Finding is one thing that breaks the specification. It says where and which rule, and never holds
 // the value.
 type Finding struct{ Kind, At, Rule string }
+
+// IsJSON tells whether a media type is JSON, whatever parameters it has.
+func IsJSON(mediaType string) bool {
+	plain, _, _ := strings.Cut(strings.ToLower(mediaType), ";")
+	plain = strings.TrimSpace(plain)
+	return plain == "application/json" || strings.HasSuffix(plain, "+json")
+}

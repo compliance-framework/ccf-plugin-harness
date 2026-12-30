@@ -35,14 +35,32 @@ type LockedSpec struct {
 	UncheckedPatterns []string   `json:"uncheckedPatterns" list:"unique" doc:"JSON pointers in the subset of the patterns that Go cannot compile, which nothing checks"`
 }
 
-// SpecSource says where a specification was downloaded.
+// SpecSource says where a specification is from: an address, or a file of the repo that the plan is in.
 type SpecSource struct {
-	URL      string `json:"url" rule:"url" doc:"An address whose content does not change"`
-	Upstream string `json:"upstream" rule:"url" doc:"The address that moves with the vendor's newest version"`
+	URL      string `json:"url,omitempty" rule:"url" doc:"An address whose content does not change"`
+	File     string `json:"file,omitempty" rule:"file" doc:"A path from the root of the repo that the plan is in. Whoever has not got that repo has the subset only when it is vendored"`
+	Upstream string `json:"upstream,omitempty" rule:"url" doc:"The address that moves with the vendor's newest version; a file has none"`
 	Revision string `json:"revision" doc:"The commit in the URL; empty when the vendor has no immutable address"`
 	SHA256   string `json:"sha256" rule:"sha256" doc:"Of the full file"`
 	Bytes    int64  `json:"bytes" min:"1"`
 }
+
+// SourceOf tells an address from a file.
+func SourceOf(source string) (url, file string) {
+	if IsFile(source) {
+		return "", source
+	}
+	return source, ""
+}
+
+// IsFile tells whether a source is a path and no address.
+func IsFile(source string) bool { return source != "" && !strings.Contains(source, ":") }
+
+// Address is the one of the two that there is.
+func (s SpecSource) Address() string { return s.URL + s.File }
+
+// Address is where the text of the licence is from.
+func (t LicenceText) Address() string { return t.URL + t.File }
 
 // Licence is a specification's licence, as whoever pinned it stated it.
 type Licence struct {
@@ -54,7 +72,8 @@ type Licence struct {
 
 // LicenceText is the text of a licence, beside the lock.
 type LicenceText struct {
-	URL string `json:"url" rule:"url"`
+	URL  string `json:"url,omitempty" rule:"url"`
+	File string `json:"file,omitempty" rule:"file" doc:"As for a source"`
 	LockedFile
 }
 
@@ -104,6 +123,15 @@ func (l *Lock) check() []Problem {
 		}
 		if u := s.Licence.Source; u != "" && !shape.Accepts("url", u) {
 			p.add(at+".licence.source", "must be empty or an https URL")
+		}
+		if (s.Source.URL == "") == (s.Source.File == "") {
+			p.add(at+".source", "must have a url or a file, and not both")
+		}
+		if (s.Source.Upstream == "") != (s.Source.File != "") {
+			p.add(at+".source.upstream", "must be there for a url, and not for a file")
+		}
+		if text := s.Licence.Text; text != nil && (text.URL == "") == (text.File == "") {
+			p.add(at+".licence.text", "must have a url or a file, and not both")
 		}
 		addresses := map[string]string{"source.url": s.Source.URL, "source.upstream": s.Source.Upstream, "licence.source": s.Licence.Source}
 		if s.Licence.Text != nil {

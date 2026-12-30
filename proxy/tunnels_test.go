@@ -63,7 +63,7 @@ func TestRequestsInsideATunnel(t *testing.T) {
 		l.close()
 		select {
 		case c = <-over:
-		case <-time.After(10 * time.Second):
+		case <-time.After(long):
 			t.Fatal("the connection is never settled")
 		}
 		if c.opened.Load() != tc.opened || c.handled.Load() != tc.handled {

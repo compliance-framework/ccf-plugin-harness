@@ -50,6 +50,17 @@ func TestOpen(t *testing.T) {
 	}
 }
 
+// A call reaches an operation only when a route leads to its path, with what servers has before it.
+func TestARouteThatLeadsNowhere(t *testing.T) {
+	for route, reaches := range map[string]bool{"prefix: /": true, "prefix: /orgs": true, "prefix: /v2": false, "prefix: /org": false, `path: "/orgs"`: false} {
+		m := folder()
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "prefix: /", route, 1))
+		if _, err := Open(m); (err == nil) != reaches || err != nil && !strings.Contains(err.Error(), "no route of rest in harness.yaml leads to its path, /orgs/{org}") {
+			t.Errorf("%s: %v", route, err)
+		}
+	}
+}
+
 // The first issue of an emulator can be one that only sets up its folder.
 func TestOpenAnEmptyScope(t *testing.T) {
 	m := folder()

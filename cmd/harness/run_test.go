@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,6 +73,10 @@ func testClient(what string, args []string) int {
 			_ = resp.Body.Close()
 			return 7
 		}
+	case "client-credentials": // the addresses of the token and of the API, with variables in them, and the secret
+		return getWithClientCredentials(os.ExpandEnv(args[0]), os.ExpandEnv(args[1]), os.ExpandEnv(args[2]))
+	case "send-all": // a file with calls, and how to sign in
+		return sendAll(args[0], args[1])
 	case "env":
 		fmt.Println(strings.Join(os.Environ(), "\n"))
 	}
@@ -188,6 +193,9 @@ func TestRun(t *testing.T) {
 		{"another host in forward mode", []string{"--mode", "forward"}, client(t, "get", "https://example.com/", "x"), 1, "Forbidden", []string{"run.escape: example.com:443", "unknown-operation: CONNECT example.com:443"}, "failed", 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "forward mode" {
+				needsRoots(t)
+			}
 			got := harnessRun(t, tc.flags, tc.command...)
 			if got.code != tc.code || !strings.Contains(got.stdout, tc.stdout) {
 				t.Errorf("exit code %d with %q and %q, want %d with %q", got.code, got.stdout, got.stderr, tc.code, tc.stdout)
@@ -220,6 +228,9 @@ func TestRunWithACommandThatDoesNotWait(t *testing.T) {
 	for query, code := range map[string]int{"": 0, "?role=wrong": 1} {
 		for mode, address := range map[string]string{"endpoint": "${EMU_URL}", "forward": "https://api.github.com/"} {
 			t.Run(mode+query, func(t *testing.T) {
+				if mode == "forward" {
+					needsRoots(t)
+				}
 				t.Parallel()
 				start := time.Now()
 				got := harnessRun(t, []string{"--mode", mode}, client(t, "give-up", address+"orgs/slow/members"+query)...)
@@ -230,6 +241,32 @@ func TestRunWithACommandThatDoesNotWait(t *testing.T) {
 					t.Errorf("the gate again: %d with %s", again, stderr)
 				}
 			})
+		}
+	}
+}
+
+// needsRoots skips a test whose client has to take its roots from SSL_CERT_FILE, when this Go does not do that.
+func needsRoots(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "darwin" && strings.HasPrefix(runtime.Version(), "go1.26") {
+		t.Skip("on macOS a client that is built with Go 1.26 does not read SSL_CERT_FILE")
+	}
+}
+
+// A client that does not read SSL_CERT_FILE, such as one that is built with Go 1.26 on macOS, never gets to
+// its request. That is no pass, also when the client gets over it.
+func TestRunWithAClientThatDoesNotTrustTheRun(t *testing.T) {
+	for end, exit := range map[string]int{"": 7, " || true": 0} {
+		command := append([]string{"sh", "-c", `unset SSL_CERT_FILE GODEBUG; "$0" "$@"` + end}, client(t, "get", vendor, "$EMU_TOKEN")...)
+		got := harnessRun(t, []string{"--mode", "forward"}, command...)
+		if run := readRun(t, got); got.code != 3 || run.Gate != "not-judged" || run.ExitCode != exit {
+			t.Errorf("%q: exit code %d with %+v and %s", end, got.code, run, got.stderr)
+		}
+		_, _, again := harness("report", "gate", "--out", got.out)
+		for _, stderr := range []string{got.stderr, again} {
+			if !strings.Contains(stderr, "not judged: tls-failed, once") || !strings.Contains(stderr, "only when it is built with Go 1.27 or later") {
+				t.Errorf("%q: %s", end, stderr)
+			}
 		}
 	}
 }
@@ -290,7 +327,7 @@ func TestRunEnvironment(t *testing.T) {
 func TestHoldsCredential(t *testing.T) {
 	for name, want := range map[string]bool{
 		"GH_TOKEN": true, "GITHUB_TOKEN": true, "github_token": true, "AWS_SECRET_ACCESS_KEY": true, "AWS_PROFILE": true, "GOOGLE_APPLICATION_CREDENTIALS": true,
-		"CLIENT_SECRET": true, "SOME_API_KEY": true, "HOME": false, "TOKENS": false, "MY_AWS_REGION": false,
+		"CLIENT_SECRET": true, "SOME_API_KEY": true, "DD_APP_KEY": true, "JIRA_PASSWORD": true, "TOKENS": true, "GITHUB_PAT": true, "MY_PATS": true, "JIRA_PASS": true, "COMPASS_URL": false, "PASSED": false, "OKTA_BEARER": true, "JIRA_COOKIE": true, "DB_CREDS": true, "MFA_OTP": true, "HOME": false, "USER": false, "PATH": false, "MY_AWS_REGION": false,
 	} {
 		if got := holdsCredential(name); got != want {
 			t.Errorf("%s: got %v", name, got)
@@ -406,8 +443,9 @@ func TestEnvironWantsATrap(t *testing.T) {
 func TestRunWithoutCredentials(t *testing.T) {
 	t.Setenv("EMU_TOKEN", "emu_OldOldOldOldOldOldOldOldOld")
 	t.Setenv("EMU_APP_KEY_FILE", "/old")
+	t.Setenv("EMU_APP_ID", "7") // whose name speaks of no credential
 	got := harnessRun(t, []string{"--creds", ""}, client(t, "env")...)
-	if got.code != 0 || strings.Contains(got.stdout, "EMU_TOKEN") || strings.Contains(got.stdout, "EMU_APP_KEY_FILE") || strings.Count(got.stdout, "EMU_URL=") != 1 {
+	if got.code != 0 || strings.Contains(got.stdout, "EMU_TOKEN") || strings.Contains(got.stdout, "EMU_APP") || strings.Count(got.stdout, "EMU_URL=") != 1 {
 		t.Errorf("got %+v", got)
 	}
 }

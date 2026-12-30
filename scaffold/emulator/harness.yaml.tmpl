@@ -1,0 +1,81 @@
+# What the vendor documents and its specifications leave out. harness init emulator proposed this from the
+# plan and the specification: check every line against the vendor's documentation.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: HarnessConfig
+
+# Which specification answers for which address.
+routes:{{if not .Routes}} []{{end}}
+{{- range .Routes}}
+  - { spec: {{yaml .Spec}}, hosts: [{{yaml .Host}}], prefix: {{yaml .Prefix}}{{if .BasePath}}, basePath: {{yaml .BasePath}}{{end}} }
+{{- end}}
+
+# The form of an error: a schema of the specification, and a body for it. Its texts can hold {{"{{.Message}}"}}, {{"{{.DocsURL}}"}}
+# and {{"{{.Status}}"}}, in lists and objects too.
+{{- with .Envelope}}
+errorEnvelope:
+  schema: {{yaml .Schema}}
+  template: {{yaml .Template}}
+{{- else}}
+# Each specification has its own. none: true says that the vendor gives its errors no form, and then nothing
+# judges their bodies.
+errorEnvelopes:
+{{- range .Envelopes}}
+{{- if .Schema}}
+  {{yaml .Spec}}:
+    schema: {{yaml .Schema}}
+    template: {{yaml .Template}}
+{{- else}}
+  {{yaml .Spec}}: { none: true }
+{{- end}}
+{{- end}}
+{{- end}}
+{{- if .RateLimit}}
+
+# The scope lists the fault rate-limit. These are the usual names; the vendor may have others.
+rateLimit:
+  headers: { limit: X-RateLimit-Limit, remaining: X-RateLimit-Remaining, reset: X-RateLimit-Reset }
+  status: 429
+{{- end}}
+
+{{- if or .KeyHeaders .KeyParams}}
+
+# Which header carries the API key, with what stands before the key, such as "SSWS ". The operations do not say it.
+# For a key in the query it is apiKeyParams: [api_key].
+{{- if .KeyHeaders}}
+apiKeyHeaders: { {{range $i, $name := .KeyHeaders}}{{if $i}}, {{end}}{{yaml $name}}: ""{{end}} }
+{{- end}}
+{{- if .KeyParams}}
+apiKeyParams: {{yaml .KeyParams}}
+{{- end}}
+{{- end}}
+{{- if .OAuth2}}
+
+# How a client gets a token for its id and its secret. {{if .TokenFlow}}tokenUrl is a proposal: the specification has
+# it for the flow {{comment .TokenFlow}}. Check it against the vendor's documentation.{{else if .TokenURL}}Nothing says where the vendor
+# gives out its tokens: write the address of its documentation here. Until then nothing runs.{{else}}The specification has the address.{{end}}
+# clientAuth: [body] or [header] when the vendor takes them in one of the two only, bodies: [json] for a vendor that
+# does not take a form, and scopes: [...] or audience when it wants one.
+oauth2: { {{if .TokenURL}}tokenUrl: {{yaml .TokenURL}}, {{end}}expiresIn: 3600 }
+{{- end}}
+{{- if .Basic}}
+
+# For a vendor that takes a key as the user of Basic, with nothing or a fixed word as the password:
+# basicAuth: { keyAs: user, password: X }
+# For one that has its requests signed, with the key as the user and the signature as the password:
+# basicAuth: { user: key, password: signed }
+{{- end}}
+
+# Headers that every answer has, and query parameters that only the prose documents: { op: ..., name: ... }.
+requiredResponseHeaders: []
+undeclaredParams: []
+
+# What the emulator stores: a name, the schema of its objects, and the fields that tell two apart, such as
+# { name: organization, schema: "#/components/schemas/organization-full", key: [login] }
+# parent: organization says that an object belongs to one, and its key is then ORGANIZATION-KEY/ITS-OWN, in cases.yaml too.
+# own: [plan] lists fields that the schema does not have and a handler needs: no answer may hold them.
+resources: []
+
+# What leads to the next page of a list, by operation, where the name of its parameter does not tell what it holds:
+# page (the number of the page), offset (how many items come before it), cursor (a text that the page before gave) or
+# lastId (the id of the last item before it), and size, such as { orgs/list: { lastId: since, size: per_page } }
+pages: {}

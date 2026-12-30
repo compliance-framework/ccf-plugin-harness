@@ -4,6 +4,7 @@
 package files
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -66,6 +67,60 @@ func Write(dir, name string, data []byte, perm fs.FileMode) error {
 		_ = root.Remove(tmp)
 	}
 	return err
+}
+
+// Own is a file that the harness makes anew each time.
+type Own struct {
+	Name string // with slashes, relative to the folder
+	Data []byte
+	Perm fs.FileMode
+	// Known tells whether what stands there now is one that the harness wrote before. It needs a sign that nobody else's
+	// file has: a mark in it, or a value that only the harness makes. nil knows none.
+	Known func(have []byte) bool
+}
+
+// ForeignError is a file that the harness did not write, or cannot tell to be its own. Nothing was written.
+type ForeignError struct{ File string }
+
+func (e *ForeignError) Error() string {
+	return e.File + " is there already, and the harness cannot tell that it wrote it, so it does not replace it"
+}
+
+// Replace writes files of the harness in the place of those that it wrote before. It looks at all of them first: when one
+// is somebody else's it gives a ForeignError and has written none. One that is empty has nothing to lose. The last one is
+// written last.
+func Replace(dir string, list ...Own) error {
+	seen := map[string]bool{}
+	for _, own := range list {
+		if seen[own.Name] {
+			return fmt.Errorf("%s: two files would have this name", filepath.Join(dir, own.Name))
+		}
+		seen[own.Name] = true
+		have, err := Read(os.DirFS(dir), own.Name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", dir, err)
+		}
+		if len(have) > 0 && (own.Known == nil || !own.Known(have)) {
+			return &ForeignError{File: filepath.Join(dir, own.Name)}
+		}
+	}
+	for _, own := range list {
+		if err := Write(dir, own.Name, own.Data, own.Perm); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Mark is the line that the harness puts before the first block of a PEM file. Readers of PEM skip what stands there.
+const Mark = "# Written by ccf-plugin-harness, which replaces this file when it starts again.\n"
+
+// PEM is a file of PEM blocks with the mark, by which it is known again.
+func PEM(name string, blocks []byte, perm fs.FileMode) Own {
+	return Own{Name: name, Data: append([]byte(Mark), blocks...), Perm: perm, Known: func(have []byte) bool { return bytes.HasPrefix(have, []byte(Mark)) }}
 }
 
 // Remove takes a regular file away. One that is not there is no error.

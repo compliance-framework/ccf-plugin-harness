@@ -4,6 +4,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // PluginE2E is e2e/plugin.yaml in the plugin repo: how an end-to-end run configures the plugin.
@@ -27,7 +28,21 @@ func ParsePluginE2E(name string, data []byte) (*PluginE2E, error) {
 
 // EmuNames are the variables that tell a command where the emulator is and how to sign in.
 func EmuNames() []string {
-	return []string{"EMU_URL", "EMU_TOKEN", "EMU_APP_ID", "EMU_INSTALLATION_ID", "EMU_APP_KEY_FILE", "EMU_GRAPHQL_URL"}
+	return []string{"EMU_URL", "EMU_TOKEN", "EMU_APP_ID", "EMU_INSTALLATION_ID", "EMU_APP_KEY_FILE", "EMU_GRAPHQL_URL", "EMU_USER", "EMU_PASSWORD", "EMU_API_KEY", "EMU_CLIENT_ID", "EMU_CLIENT_SECRET", "EMU_TOKEN_URL"}
+}
+
+const emuKey = "EMU_KEY_"
+
+// EmuKeyName is the variable with the key of a header or of a parameter, such as EMU_KEY_X_API_KEY.
+func EmuKeyName(name string) string {
+	return emuKey + strings.ToUpper(noVariable.ReplaceAllString(name, "_"))
+}
+
+var noVariable = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// IsEmuName tells whether a variable is one of those above.
+func IsEmuName(name string) bool {
+	return slices.Contains(EmuNames(), name) || strings.HasPrefix(name, emuKey)
 }
 
 var variable = regexp.MustCompile(`\$\{([^}]*)\}`)
@@ -43,7 +58,7 @@ func (e *PluginE2E) check() []Problem {
 		seen[r.Name] = true
 		for _, key := range slices.Sorted(maps.Keys(r.Config)) {
 			for _, m := range variable.FindAllStringSubmatch(r.Config[key], -1) {
-				if !slices.Contains(EmuNames(), m[1]) {
+				if !IsEmuName(m[1]) {
 					p.add(at+".config."+key, "only the EMU_ names are filled in")
 				}
 			}

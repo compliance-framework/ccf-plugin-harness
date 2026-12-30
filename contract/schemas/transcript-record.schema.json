@@ -71,7 +71,7 @@
           "required": ["kind", "scheme", "wellFormed"],
           "properties": {
             "kind": {
-              "description": "pat, bearer or github-app; empty when it is none of the emulator's credentials",
+              "description": "As in the scope, such as pat or basic; empty when it is none of the emulator's credentials",
               "type": "string"
             },
             "scheme": {
@@ -146,6 +146,15 @@
       "required": ["op", "fields"],
       "properties": {"op": {"type": "string"}, "fields": {"type": "array", "items": {"type": "string"}}}
     },
-    "error": {"description": "Why the exchange could not be judged, such as emulator-unreachable", "type": "string"}
+    "goodFor": {
+      "description": "Of an answer with a token: the seconds until it expires, as expires_in says",
+      "type": "integer",
+      "minimum": 1
+    },
+    "error": {"description": "Why the exchange could not be judged, such as emulator-unreachable", "type": "string"},
+    "failed": {
+      "description": "With the error emulator-failed: what the emulator says of it, and the line of its code, such as panic at handlers/teams.go:42",
+      "type": "string"
+    }
   }
 }
