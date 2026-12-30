@@ -72,33 +72,34 @@ func publicKey(data []byte) (*rsa.PublicKey, error) {
 // foreign gives the places in a request where a credential stands that the emulator did not make. The rule
 // is whose it is, and not which header carries it:
 //
-//   - in a header of the scope's auth, headers, every value has to be the emulator's;
+//   - in a header of the scope's auth, headers, and in a parameter that carries a key every value has to be the
+//     emulator's;
 //   - in any other header, in a cookie, in the query, in the path and in the body, a value fails only when it
 //     has the shape of a well-known vendor's token. What an unknown value there is cannot be told.
 //
 // A value that the emulator made is never foreign, whatever it looks like: a signature can have such a shape.
 //
 // A nil receiver knows no key, so no JWT is the emulator's then.
-func (c *Credentials) foreign(r *codec.Request, headers []string) []string {
+func (c *Credentials) foreign(r *codec.Request, signIn contract.SignIn, headers []string) []string {
 	var out []string
-	h, rawQuery := r.Header, r.RawQuery
+	h, rawQuery := codec.WithParams(r.Header, r.RawQuery, signIn), r.RawQuery
 	for _, name := range slices.Sorted(maps.Keys(h)) {
 		isForeign := c.realToken
 		if slices.Contains(headers, name) {
 			isForeign = func(line string) bool {
 				// A real token is one also where nobody looks for it, such as the user beside a good password.
 				all := codec.Credentials(http.Header{name: {line}}, []string{name})
-				return slices.ContainsFunc(codec.Presented(name, line), func(one string) bool { return !c.own(one) }) || slices.ContainsFunc(all, c.realToken)
+				return slices.ContainsFunc(codec.Presented(signIn, name, line), func(one string) bool { return !c.own(one) }) || slices.ContainsFunc(all, c.realToken)
 			}
 		}
 		if slices.ContainsFunc(h[name], isForeign) {
-			out = append(out, "header/"+strings.ToLower(name))
+			out = append(out, codec.At(name))
 		}
 	}
 	query, err := url.ParseQuery(rawQuery)
 	for _, name := range slices.Sorted(maps.Keys(query)) {
-		if c.realToken(name) || slices.ContainsFunc(query[name], c.realToken) {
-			out = append(out, "query/"+name) // the report masks a name that is a token
+		if at := "query/" + name; !slices.Contains(out, at) && (c.realToken(name) || slices.ContainsFunc(query[name], c.realToken)) {
+			out = append(out, at) // the report masks a name that is a token
 		}
 	}
 	if err != nil && secret.Anywhere(c.withoutOwn(rawQuery)) && !slices.ContainsFunc(out, func(at string) bool { return strings.HasPrefix(at, "query/") }) {
@@ -126,8 +127,12 @@ func (c *Credentials) bodyHolds(r *codec.Request) bool {
 	return err == nil && c.realToken(form)
 }
 
-// realToken tells whether a text has a well-known vendor's token in it.
+// realToken tells whether a text has a well-known vendor's token in it, as it is or in base64.
 func (c *Credentials) realToken(text string) bool {
+	return c.hasReal(text) || secret.Inside(text, c.hasReal)
+}
+
+func (c *Credentials) hasReal(text string) bool {
 	return secret.Found(text) && secret.Found(c.withoutOwn(text))
 }
 
@@ -153,10 +158,40 @@ func (c *Credentials) own(credential string) bool {
 	return err == nil && c != nil && token.SignedBy(c.key)
 }
 
+// misplaced finds the emulator's own credentials where only they tell that something is wrong: those of the token address in
+// a call of the API, and a key behind a word in Authorization where harness.yaml says that it stands there alone. By its form
+// that is a token, when the plan has a kind for one.
+func (c *Credentials) misplaced(req *codec.Request, op string, signIn contract.SignIn) []codec.Finding {
+	const place = "Authorization"
+	out := c.astray(req, op, signIn)
+	scheme, _ := codec.Authorization(req.Header)
+	if c == nil || c.Key(place) == "" || !codec.HasWord(req.Header, signIn) || scheme != "bearer" && scheme != "token" || !signIn.HasToken() {
+		return out
+	}
+	if key, _ := codec.Key(req.Header, place, ""); key == c.Key(place) {
+		out = append(out, codec.Finding{Kind: contract.ReqAuthShape, At: codec.At(place), Rule: codec.WordBeforeKey})
+	}
+	return out
+}
+
 // kind names the kind of auth of a credential that is not foreign.
-func (c *Credentials) kind(h http.Header, scope *contract.Scope) string {
+func (c *Credentials) kind(req *codec.Request, op string, folder *contract.Folder) string {
+	h := codec.WithParams(req.Header, req.RawQuery, folder.SignIn)
 	scheme, value := codec.Authorization(h)
+	user, password, _ := (&http.Request{Header: h}).BasicAuth()
+	hasKey := func(name string) bool {
+		key, ok := codec.Key(h, name, folder.SignIn.Keys[name])
+		return ok && c != nil && key == c.Key(name) && key != ""
+	}
 	switch {
+	case slices.ContainsFunc(folder.SignIn.Ways(op), func(way contract.Way) bool {
+		return len(way.Keys) > 0 && !slices.ContainsFunc(way.Keys, func(name string) bool { return !hasKey(name) })
+	}):
+		return contract.AuthAPIKey
+	case c != nil && c.Basic != nil && scheme == "basic" && user == c.Basic.User && (password == c.Basic.Password || folder.SignIn.Basic.IsSigned()):
+		return contract.AuthBasic
+	case c.isClient(op, folder.SignIn, req):
+		return contract.AuthOAuth2
 	case c == nil || scheme != "bearer" && scheme != "token" || strings.HasPrefix(value, contract.TokenPrefix+"bad_"):
 		return ""
 	case value == c.Token:
@@ -169,8 +204,11 @@ func (c *Credentials) kind(h http.Header, scope *contract.Scope) string {
 			return contract.AuthPAT
 		}
 	}
-	if scope.Requests.TokenExchange[contract.AuthGitHubApp] != "" {
+	if folder.Scope.Requests.TokenExchange[contract.AuthGitHubApp] != "" {
 		return contract.AuthGitHubApp // the App's own JWT, or a token that its exchange gave
+	}
+	if folder.SignIn.Token != nil {
+		return contract.AuthOAuth2 // a token that the token address gave
 	}
 	return ""
 }

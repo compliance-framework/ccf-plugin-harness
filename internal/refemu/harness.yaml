@@ -16,3 +16,9 @@ rateLimit:
   secondary: { status: 403, documentationUrlSuffix: secondary-rate-limits }
 requiredResponseHeaders: []
 undeclaredParams: []
+pages: { orgs/list: { lastId: since } }
+resources:
+  - { name: organization, schema: "#/components/schemas/organization-full", key: [login] }
+  - { name: member, schema: "#/components/schemas/simple-user", key: [login], parent: organization, own: [role] }
+  - { name: team, schema: "#/components/schemas/team", key: [slug], parent: organization }
+  - { name: content, schema: "#/components/schemas/content-file", key: [repository, path], parent: organization, own: [repository] }

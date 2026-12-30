@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -209,6 +210,7 @@ func TestCredentialsInOtherPlaces(t *testing.T) {
 		{"an opaque value in another header", "GET /orgs/a/members", []string{good, "X-Api-Key: some-opaque-value-0123456789"}, ""},
 		{"an opaque value in a cookie", "GET /orgs/a/members", []string{good, "Cookie: session=0123456789abcdef0123456789abcdef"}, ""},
 		{"a real token in another header", "GET /orgs/a/members", []string{good, "X-Api-Key: " + real}, "header/x-api-key"},
+		{"a key of Google", "GET /orgs/a/members", []string{good, "X-Goog-Api-Key: AI" + "za" + strings.Repeat("aB3", 12)[:35]}, "header/x-goog-api-key"},
 		{"a real token in a cookie", "GET /orgs/a/members", []string{good, "Cookie: a=b; session=" + real}, "header/cookie"},
 		{"a real token in the query", "GET /orgs/a/members?access_token=" + real, []string{good}, "query/access_token"},
 		{"as a name in the query", "GET /orgs/a/members?" + real, []string{good}, "query/[redacted]"},
@@ -262,7 +264,7 @@ func TestAnOwnJWTThatLooksLikeAToken(t *testing.T) {
 		{Header: http.Header{"Authorization": {"Bearer " + own}}}, {Header: http.Header{"X-Other": {own}}}, {Header: http.Header{"Cookie": {"a=" + own}}}, {RawQuery: "a=" + own}, {RawQuery: "a=%zz," + own},
 		{Path: "/a/" + own}, {Body: []byte(`{"a": "` + own + `"}`)}, {Body: []byte("a=" + own)},
 	} {
-		if got := creds.foreign(r, []string{"Authorization"}); len(got) != 0 {
+		if got := creds.foreign(r, contract.SignIn{}, []string{"Authorization"}); len(got) != 0 {
 			t.Errorf("the emulator's own JWT is foreign: %v", got)
 		}
 	}
@@ -271,7 +273,7 @@ func TestAnOwnJWTThatLooksLikeAToken(t *testing.T) {
 		{Header: http.Header{"Authorization": {"Bearer " + other}}}, {Header: http.Header{"X-Other": {own + " " + real}}}, {RawQuery: "a=" + own + "&b=" + real}, {RawQuery: "a=%zz," + own + "," + real},
 		{Path: "/" + own + "/" + real}, {Body: []byte(`{"a": "` + own + `", "b": "` + real + `"}`)},
 	} {
-		if got := creds.foreign(r, []string{"Authorization"}); len(got) != 1 {
+		if got := creds.foreign(r, contract.SignIn{}, []string{"Authorization"}); len(got) != 1 {
 			t.Errorf("%+v: got %v", r, got)
 		}
 	}
@@ -300,11 +302,11 @@ func TestAnOwnSignatureThatBeginsLikeAToken(t *testing.T) {
 	if !secret.Found(own) || !creds.own(own) {
 		t.Fatalf("found %v, own %v", secret.Found(own), creds.own(own))
 	}
-	for _, r := range []*codec.Request{{Header: http.Header{"Authorization": {"Bearer " + own}}}, {Header: http.Header{"X-Other": {own}}}, {RawQuery: "a=" + own}, {Path: "/" + own}, {Body: []byte(`{"a": "` + own + `"}`)}} {
-		if got := creds.foreign(r, []string{"Authorization"}); len(got) != 0 {
+	for _, r := range []*codec.Request{{Header: http.Header{"Authorization": {"Bearer " + own}}}, {Header: http.Header{"X-Other": {own}}}, {RawQuery: "a=" + own}, {Path: "/" + own}, {Body: []byte(`{"a": "` + own + `"}`)}, {Body: []byte(base64.StdEncoding.EncodeToString([]byte(own)))}} {
+		if got := creds.foreign(r, contract.SignIn{}, []string{"Authorization"}); len(got) != 0 {
 			t.Errorf("the emulator's own JWT is foreign: %v", got)
 		}
-		if got := (&Credentials{key: &newKey(t).PublicKey}).foreign(r, []string{"Authorization"}); len(got) != 1 {
+		if got := (&Credentials{key: &newKey(t).PublicKey}).foreign(r, contract.SignIn{}, []string{"Authorization"}); len(got) != 1 {
 			t.Errorf("that of another emulator: %v", got)
 		}
 	}
@@ -322,6 +324,8 @@ func TestARealTokenInABody(t *testing.T) {
 		"with escapes":        {`{"a": "` + strings.Replace(real, "_", `\u005f`, 1) + `"}`, true},
 		"in a form":           {"a=b&c=" + strings.Replace(real, "_", "%5F", 1), true},
 		"in text":             {"see " + real, true},
+		"in base64":           {`{"a": "` + base64.StdEncoding.EncodeToString([]byte("user:"+real)) + `"}`, true},
+		"own in base64":       {`{"a": "` + base64.StdEncoding.EncodeToString([]byte("user:"+token)) + `"}`, false},
 		"an unknown value":    {`{"password": "some-opaque-value-0123456789"}`, false},
 		"the emulator's":      {`{"a": "` + token + `"}`, false},
 		"the start of a name": {`{"a": "gh` + `p_"}`, false},
@@ -354,6 +358,33 @@ func TestARealTokenInABody(t *testing.T) {
 	}
 }
 
+// For every kind of auth a token of a known shape is found in base64 too, and what the emulator made is not foreign there.
+func TestARealTokenInBase64(t *testing.T) {
+	key := newKey(t)
+	creds, err := ReadCredentials(writeCreds(t, key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, foreign := range map[string]bool{"gh" + "p_" + strings.Repeat("aB3", 12): true, token: false, signedBy(t, key): false} {
+		for name, encoded := range map[string]string{
+			"standard": base64.StdEncoding.EncodeToString([]byte("~~~???" + text)), "for addresses": base64.RawURLEncoding.EncodeToString([]byte("~~~???:" + text)),
+		} {
+			for at, r := range map[string]*codec.Request{
+				"header/x-auth": {Header: http.Header{"X-Auth": {encoded}}},
+				"query/a":       {RawQuery: "a=" + url.QueryEscape(encoded)}, "path": {Path: "/a/things/" + encoded}, "body": {Body: []byte("a=" + url.QueryEscape(encoded))},
+			} {
+				want := []string{at}
+				if !foreign {
+					want = nil
+				}
+				if got := creds.foreign(r, contract.SignIn{}, []string{"Authorization"}); !slices.Equal(got, want) {
+					t.Errorf("%s, %s: got %q, want %q", at, name, got, want)
+				}
+			}
+		}
+	}
+}
+
 // A kind of auth with a header of its own: the emulator's key passes there, and nothing else does. What
 // Authorization has is then judged like any other header.
 func TestAuthInAnotherHeader(t *testing.T) {
@@ -369,7 +400,7 @@ func TestAuthInAnotherHeader(t *testing.T) {
 		{http.Header{"X-Api-Key": {token}, "Authorization": {"Bearer " + opaque}}, ""},
 		{http.Header{"X-Api-Key": {token}, "Authorization": {"Bearer gh" + "p_" + strings.Repeat("a", 36)}}, "header/authorization"},
 	} {
-		if got := strings.Join(c.foreign(&codec.Request{Header: tc.h}, []string{"X-Api-Key"}), " "); got != tc.want {
+		if got := strings.Join(c.foreign(&codec.Request{Header: tc.h}, contract.SignIn{}, []string{"X-Api-Key"}), " "); got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.h, got, tc.want)
 		}
 	}

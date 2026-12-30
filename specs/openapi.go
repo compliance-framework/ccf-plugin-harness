@@ -2,6 +2,7 @@ package specs
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/oas"
@@ -178,7 +180,7 @@ func (d *openAPI) target(ref string) (any, error) {
 func pointer(ref string) ([]string, error) {
 	path, inside := strings.CutPrefix(ref, "#")
 	if !inside {
-		return nil, fmt.Errorf("the reference %q leaves the document", ref)
+		return nil, fmt.Errorf("the reference %q leaves the document, and harness reads one file: bundle the specification into one, keep it in the repo of the plan, and name that file in the plan", ref)
 	}
 	path, err := url.PathUnescape(path)
 	if err != nil {
@@ -224,7 +226,7 @@ func (d *openAPI) subset(scope []contract.ScopeOperation, envelope string) (map[
 	for _, s := range scope {
 		op, ok := d.operations[s.ID]
 		if !ok {
-			return nil, &UnknownOperationError{ID: s.ID}
+			return nil, &UnknownOperationError{ID: s.ID, Near: d.near(s.ID)}
 		}
 		item, ok := paths[op.key].(map[string]any)
 		if !ok {
@@ -252,9 +254,75 @@ func (d *openAPI) subset(scope []contract.ScopeOperation, envelope string) (map[
 }
 
 // UnknownOperationError is an operation that a specification does not have.
-type UnknownOperationError struct{ ID string }
+type UnknownOperationError struct {
+	ID   string
+	Near []string // the ids that are most like it
+}
 
-func (e *UnknownOperationError) Error() string { return e.ID + " is not in the specification" }
+func (e *UnknownOperationError) Error() string {
+	return e.ID + " is not in the specification" + likely(e.Near)
+}
+
+func likely(near []string) string {
+	if len(near) == 0 {
+		return ""
+	}
+	return ". Like it are " + strings.Join(near, ", ")
+}
+
+// near finds the ids that somebody can have meant by one that is not there: with the same words, or nearly the same
+// letters.
+func (d *openAPI) near(id string) []string {
+	const most = 3
+	plain := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r = unicode.ToLower(r); unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return r
+			}
+			return -1
+		}, s)
+	}
+	wanted := plain(id)
+	distance := map[string]int{}
+	for have := range d.operations {
+		other := plain(have)
+		switch {
+		case wanted == other:
+			distance[have] = 0
+		case len(wanted) > 3 && (strings.Contains(other, wanted) || strings.Contains(wanted, other) && len(other) > 3):
+			distance[have] = 1
+		case abs(len(other)-len(wanted)) <= most:
+			if n := edits(wanted, other); n <= most && n < len(wanted)/2 {
+				distance[have] = n + 1
+			}
+		}
+	}
+	out := slices.SortedFunc(maps.Keys(distance), func(a, b string) int { return cmp.Or(distance[a]-distance[b], len(a)-len(b), strings.Compare(a, b)) })
+	return out[:min(len(out), most)]
+}
+
+func abs(n int) int { return max(n, -n) }
+
+// edits counts the letters to put in, take out or change that make one text of another.
+func edits(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := range len(a) {
+		before := row[0]
+		row[0] = i + 1
+		for j := range len(b) {
+			change := before
+			if a[i] != b[j] {
+				change++
+			}
+			before = row[j+1]
+			row[j+1] = min(row[j+1]+1, row[j]+1, change)
+		}
+	}
+	return row[len(b)]
+}
 
 type collector struct {
 	from       *openAPI

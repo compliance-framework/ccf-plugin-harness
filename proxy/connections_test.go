@@ -103,7 +103,7 @@ func TestLedger(t *testing.T) {
 				if got := c.requests.Load(); got != tc.requests || c.lost.Load() != tc.lost {
 					t.Errorf("%d requests and %d lost, want %d and %d", got, c.lost.Load(), tc.requests, tc.lost)
 				}
-				if took := time.Since(start); took > closingWait+time.Second {
+				if took := time.Since(start); took > long {
 					t.Errorf("the end took %v", took)
 				}
 			})
@@ -246,9 +246,7 @@ func TestLedgerWaitsForAConnectionOnItsWay(t *testing.T) {
 	if err := <-ended; err != nil {
 		t.Error(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); over.Load() == 0 && time.Now().Before(deadline); {
-		time.Sleep(time.Millisecond)
-	}
+	soon(t, "a connection that is settled", func() bool { return over.Load() > 0 })
 	if over.Load() != 1 {
 		t.Errorf("the connection was settled %d times", over.Load())
 	}
@@ -306,7 +304,7 @@ func TestLedgerForgetsAHandlerThatIsThrough(t *testing.T) {
 	c.ledger.mu.Unlock()
 	start := time.Now()
 	c.close(t)
-	if took := time.Since(start); took > closingWait+time.Second || c.lost.Load() != 0 {
+	if took := time.Since(start); took > long || c.lost.Load() != 0 {
 		t.Errorf("the end takes %v, and %d are lost", took, c.lost.Load())
 	}
 }

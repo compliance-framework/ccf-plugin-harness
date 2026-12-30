@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,8 +37,13 @@ type Exchange struct {
 	Auth     contract.RecordedAuth
 	Response *codec.Response // nil when there was none
 	Findings []contract.Finding
+	Has      []string // fields that a good answer has, of those that the specification declares
+	Lacks    []string // and the others
+	Untold   bool     // the specification declares no field of this answer
 	Gap      *contract.Gap
+	Hint     string // what a call that no operation has is likely to be
 	Error    string
+	Failed   string      // what a broken emulator says of itself
 	Names    codec.Namer // what tells which names are the specification's; nil: nothing does
 }
 
@@ -45,8 +51,16 @@ type Exchange struct {
 type Options struct {
 	Scope  *contract.Scope
 	Config *contract.Config
+	SignIn contract.SignIn
+	// Reads has, by operation, the fields of its answer that the plan's policies read, when the plan is known.
+	Reads  map[string][]string
 	FailOn string // the gate, for the report
-	Level  Level
+	// Planned tells that a finding is what a test case was made for. It is listed with what the bar only
+	// records, and does not fail the run. nil: none is.
+	Planned func(*contract.Record, contract.Finding) bool
+	Level   Level
+	// Keep gets each record with its values, whatever the level is, for a test that compares in memory. nil: nobody does.
+	Keep func(*contract.Record)
 	// Cases tells that the requests are those of a conformance suite. Anybody else can set its header too.
 	Cases bool
 }
@@ -65,13 +79,31 @@ type Writer struct {
 	violations contract.ViolationReport
 	coverage   contract.CoverageReport
 	escapes    int
+	fields     map[string]*fields
 }
 
 // warningFile stands beside the reports of a run at debug, and says what they hold.
 const warningFile = "NOT-FOR-SHARING.txt"
 
-// New starts the reports in a folder that has none yet, so that two runs cannot mix.
+// Free tells whether a folder can take the reports of a run: it has none yet, so that two runs cannot mix, and no file of
+// somebody else that has the name of one.
+func Free(dir string) error {
+	if _, err := os.Lstat(filepath.Join(dir, contract.TranscriptFile)); err == nil {
+		return fmt.Errorf("%s has the reports of another run already", dir)
+	}
+	for _, name := range []string{warningFile, contract.GapReportFile, contract.ViolationsFile, contract.CoverageFile, contract.StateFile, contract.RunFile, contract.ConformanceFile} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			return fmt.Errorf("%s has a %s already, and a run does not replace it: give a new folder with --out", dir, name)
+		}
+	}
+	return nil
+}
+
+// New starts the reports in a folder that is free for them.
 func New(dir string, o Options) (*Writer, error) {
+	if err := Free(dir); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -82,10 +114,14 @@ func New(dir string, o Options) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{dir: dir, transcript: f, options: o, auth: map[string]bool{},
-		secrets: credentials{headers: map[string]bool{"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "Set-Cookie": true}}}
-	for _, name := range codec.AuthHeaders(o.Scope.Auth) {
-		w.secrets.headers[http.CanonicalHeaderKey(name)] = true
+	w := &Writer{dir: dir, transcript: f, options: o, fields: map[string]*fields{}, auth: map[string]bool{},
+		secrets: credentials{headers: map[string]bool{"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "Set-Cookie": true}, params: map[string]bool{}}}
+	for name := range o.SignIn.Keys {
+		if param, inQuery := contract.KeyParam(name); inQuery {
+			w.secrets.params[param] = true
+		} else {
+			w.secrets.headers[http.CanonicalHeaderKey(name)] = true
+		}
 	}
 	for _, op := range o.Scope.Operations {
 		w.auth[op.ID] = op.Use == contract.UseAuth
@@ -144,6 +180,20 @@ func (w *Writer) Stop() error {
 	return w.transcript.Close()
 }
 
+// goodFor reads how long the token of an answer lasts. A lifetime is no secret.
+func (w *Writer) goodFor(e Exchange) int {
+	if e.Verdict != contract.OK || e.Response.Status/100 != 2 || !w.auth[e.Match.Op] {
+		return 0
+	}
+	var token struct {
+		ExpiresIn int `json:"expires_in"`
+	}
+	if json.Unmarshal(e.Response.Body, &token) != nil {
+		return 0
+	}
+	return max(0, token.ExpiresIn)
+}
+
 func (w *Writer) save(name string, v any) error {
 	data, err := contract.JSON(v)
 	if err != nil {
@@ -159,6 +209,10 @@ func (w *Writer) Add(e Exchange) error {
 	defer w.mu.Unlock()
 	w.seq++
 	full.Seq = w.seq
+	if w.options.Keep != nil {
+		w.options.Keep(full)
+	}
+	planned := func(i int) bool { return w.options.Planned != nil && w.options.Planned(full, full.Findings[i]) }
 	record := full
 	if w.options.Level != Debug {
 		record = byName(full, e)
@@ -170,13 +224,13 @@ func (w *Writer) Add(e Exchange) error {
 	if _, err := w.transcript.Write(append(line, '\n')); err != nil {
 		return err
 	}
-	if w.addGap(record) {
+	if w.addGap(record, e.Hint) {
 		err = w.save(contract.GapReportFile, w.gaps)
 	}
-	if w.addFindings(record) {
+	if w.addFindings(record, planned) {
 		err = errors.Join(err, w.save(contract.ViolationsFile, w.violations))
 	}
-	if w.cover(record, e.Match.NextPage) {
+	if w.cover(record, e) {
 		err = errors.Join(err, w.save(contract.CoverageFile, w.coverage))
 	}
 	return err
@@ -193,7 +247,7 @@ func (w *Writer) record(e Exchange) *contract.Record {
 	query := secrets.query(e.Request.RawQuery)
 	out := &contract.Record{
 		Time: e.Time.UTC(), DurationMs: e.Duration.Milliseconds(), Mode: e.Mode, Spec: e.Spec, Op: e.Match.Op, Fields: orEmpty(e.Match.Fields), Verdict: e.Verdict,
-		Findings: []contract.Finding{}, Error: e.Error,
+		Findings: []contract.Finding{}, Error: e.Error, Failed: e.Failed,
 		Request: contract.RecordedRequest{Method: Mask(e.Request.Method), Host: Mask(e.Host), Path: where, Query: names(query), Headers: names(e.Request.Header), Auth: e.Auth},
 	}
 	if w.options.Cases {
@@ -211,6 +265,7 @@ func (w *Writer) record(e Exchange) *contract.Record {
 		out.Gap = &contract.Gap{Op: Mask(e.Gap.Op), Fields: masked(e.Gap.Fields, false)}
 	}
 	if e.Response != nil {
+		out.GoodFor = w.goodFor(e)
 		out.Response = &contract.RecordedResponse{Status: e.Response.Status, Fault: e.Response.Header.Get(contract.FaultHeader) != "", Headers: names(e.Response.Header)}
 		out.Response.Fields, out.Response.OtherFields = codec.Fields(e.Response.Body, e.names(e.Response.Status))
 		values := &contract.RecordedValues{Headers: secrets.header(e.Response.Header)}
@@ -284,7 +339,7 @@ func orEmpty(list []string) []string {
 	return list
 }
 
-func (w *Writer) addGap(r *contract.Record) bool {
+func (w *Writer) addGap(r *contract.Record, hint string) bool {
 	if !isGap(r.Verdict) {
 		return false
 	}
@@ -292,7 +347,7 @@ func (w *Writer) addGap(r *contract.Record) bool {
 	if r.Verdict == contract.NotImplemented && r.Gap != nil {
 		fields = r.Gap.Fields
 	}
-	w.gap(contract.GapEntry{Verdict: r.Verdict, Spec: r.Spec, Op: r.Op, Fields: fields, Count: 1, SampleSeq: r.Seq,
+	w.gap(contract.GapEntry{Verdict: r.Verdict, Spec: r.Spec, Op: r.Op, Fields: fields, Count: 1, SampleSeq: r.Seq, Hint: hint,
 		Sample: contract.GapSample{Method: r.Request.Method, Host: r.Request.Host, Path: r.Request.Path, Query: r.Request.Query}})
 	return true
 }
@@ -317,9 +372,9 @@ func (w *Writer) gap(e contract.GapEntry) {
 
 // addFindings counts the findings of an exchange that they decided on. In a gap they do not count,
 // except a foreign credential, which always does.
-func (w *Writer) addFindings(r *contract.Record) bool {
+func (w *Writer) addFindings(r *contract.Record, planned func(i int) bool) bool {
 	changed := false
-	for _, f := range r.Findings {
+	for i, f := range r.Findings {
 		if !counts(r, f) {
 			continue
 		}
@@ -328,7 +383,7 @@ func (w *Writer) addFindings(r *contract.Record) bool {
 			v.Verdict = contract.RequestViolation
 		}
 		list := &w.violations.Violations
-		if f.Level == contract.LevelRecord {
+		if f.Level == contract.LevelRecord || planned(i) {
 			list = &w.violations.Recorded
 		}
 		same := func(o contract.Violation) bool {
@@ -346,7 +401,7 @@ func (w *Writer) addFindings(r *contract.Record) bool {
 
 // counts tells whether a finding is one of the run's violations.
 func counts(r *contract.Record, f contract.Finding) bool {
-	judged := r.Verdict == contract.RequestViolation || r.Verdict == contract.ResponseViolation || r.Verdict == contract.OK || r.Error == contract.ClientGone
+	judged := r.Verdict == contract.RequestViolation || r.Verdict == contract.ResponseViolation || r.Verdict == contract.OK || r.Error == contract.ClientGone || r.Error == contract.DisconnectPlanned
 	return judged || contract.AlwaysFails(f.Kind)
 }
 
@@ -354,7 +409,7 @@ func isGap(v contract.Verdict) bool {
 	return v == contract.UnknownOperation || v == contract.UnscopedOperation || v == contract.NotImplemented
 }
 
-func (w *Writer) cover(r *contract.Record, nextPage bool) bool {
+func (w *Writer) cover(r *contract.Record, e Exchange) bool {
 	i := slices.IndexFunc(w.coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == r.Op })
 	if i < 0 || r.Error != "" {
 		return false
@@ -362,9 +417,10 @@ func (w *Writer) cover(r *contract.Record, nextPage bool) bool {
 	o := &w.coverage.Operations[i]
 	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status < 400 { // an error exercises nothing
 		o.OK++
-		if nextPage {
+		if e.Match.NextPage {
 			o.PagesFollowed++
 		}
+		w.answered(o, e)
 	} else {
 		o.Other++
 	}
@@ -374,6 +430,39 @@ func (w *Writer) cover(r *contract.Record, nextPage bool) bool {
 	}
 	w.count()
 	return true
+}
+
+// answered takes away from the fields that no answer had those that this one has.
+func (w *Writer) answered(o *contract.OperationCoverage, e Exchange) {
+	f := w.fields[o.Op]
+	if f == nil {
+		f = &fields{has: map[string]bool{}, lacked: map[string]bool{}}
+		w.fields[o.Op] = f
+	}
+	for _, at := range e.Has {
+		f.has[at] = true
+	}
+	for _, at := range e.Lacks {
+		f.lacked[at] = true
+	}
+	f.untold = f.untold || e.Untold
+	o.Unanswered, o.Read, o.Untold = nil, nil, f.untold && len(f.has)+len(f.lacked) == 0
+	for _, at := range slices.Sorted(maps.Keys(f.lacked)) {
+		if !f.has[at] {
+			o.Unanswered = append(o.Unanswered, at)
+		}
+	}
+	for _, at := range w.options.Reads[o.Op] {
+		if slices.ContainsFunc(o.Unanswered, func(gone string) bool { return at == gone || strings.HasPrefix(at, strings.TrimSuffix(gone, "/*")+"/") }) {
+			o.Read = append(o.Read, at)
+		}
+	}
+}
+
+// fields are the places in the answers of an operation: those that one had, and those that one lacked.
+type fields struct {
+	has, lacked map[string]bool
+	untold      bool // there was an answer of which the specification declares none
 }
 
 func (w *Writer) count() {
@@ -391,6 +480,25 @@ func (w *Writer) count() {
 	}
 }
 
+// whyEscaped says what a call to a host can be that no route has. A client that asks for its token first goes to the
+// address of the vendor's, and the one in harness.yaml can be wrong.
+func (w *Writer) whyEscaped(host string, unmapped bool) string {
+	token := w.options.SignIn.Token
+	if !unmapped || token == nil || w.options.Config == nil {
+		return ""
+	}
+	if slices.ContainsFunc(w.coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == token.Op && len(o.Statuses) > 0 }) {
+		return "" // it has been there
+	}
+	op, _ := w.options.Scope.Operation(token.Op)
+	for _, r := range w.options.Config.Routes {
+		if r.Spec == op.Spec && len(r.Hosts) > 0 && !slices.Contains(r.Hosts, host) {
+			return "no route in " + contract.ConfigFile + " has this host. When the vendor gives out its tokens there, oauth2.tokenUrl has to say so: tokens come from " + r.Hosts[0] + " now"
+		}
+	}
+	return ""
+}
+
 // Escape counts a connection to a host that missed the configured endpoint. With unmapped it is listed
 // as an unknown operation too, because no specification answers for the host.
 func (w *Writer) Escape(method, host string, at time.Time, unmapped bool) error {
@@ -405,7 +513,7 @@ func (w *Writer) Escape(method, host string, at time.Time, unmapped bool) error 
 	if i >= 0 {
 		w.violations.Escapes[i].Count++
 	} else {
-		w.violations.Escapes = append(w.violations.Escapes, contract.Escape{Host: host, Count: 1, FirstTime: at.UTC()})
+		w.violations.Escapes = append(w.violations.Escapes, contract.Escape{Host: host, Count: 1, FirstTime: at.UTC(), Hint: w.whyEscaped(host, unmapped)})
 	}
 	err := w.save(contract.ViolationsFile, w.violations)
 	if unmapped {

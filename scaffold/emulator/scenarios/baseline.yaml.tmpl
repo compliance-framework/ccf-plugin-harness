@@ -1,0 +1,16 @@
+# What the emulator holds when it starts: the objects of harness.yaml's resources, in the form that the
+# vendor's API has them. They are made up. Nothing here comes from a real account.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: "Where every scenario starts" }
+clock: "2026-01-15T12:00:00Z"
+# Each resource has a list. An object stands under object, and beside it can be parent, the key of the object that it belongs
+# to, and repeat, which adds it so many times and counts in {{"{{n}}"}}:
+#   state:
+#     organization:
+#       - object: { login: example-org }
+#     team:
+#       - parent: example-org
+#         repeat: 3
+#         object: { slug: "team-{{"{{n}}"}}" }
+state: {}

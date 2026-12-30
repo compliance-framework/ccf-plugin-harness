@@ -3,6 +3,8 @@ package main
 import (
 	"flag"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
@@ -23,7 +25,7 @@ func runReportGate(e env, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(e.stderr, "harness:", result.Summary)
+	e.summarise(result, report.Info)
 	return e.gateError(result)
 }
 
@@ -38,6 +40,9 @@ func (e env) gateError(r *report.Result) error {
 	for _, reason := range r.NotJudged {
 		fmt.Fprintln(e.stderr, "harness: not judged:", reason)
 	}
+	if slices.ContainsFunc(r.NotJudged, func(why string) bool { return strings.HasPrefix(why, "tls-failed,") }) {
+		fmt.Fprintln(e.stderr, "harness: tls-failed: a client did not trust ca.pem of the run, so nobody knows what it would have asked. It has to take its roots from SSL_CERT_FILE. A Go client on macOS does so only when it is built with Go 1.27 or later; endpoint mode needs no certificate")
+	}
 	switch {
 	case len(r.NotJudged) > 0:
 		return &exitError{code: exitInfra}
@@ -45,4 +50,14 @@ func (e env) gateError(r *report.Result) error {
 		return &exitError{code: exitGate}
 	}
 	return nil
+}
+
+// summarise says how much a gate had to look at, and what nobody looked at.
+func (e env) summarise(r *report.Result, level report.Level) {
+	if level != report.Warn {
+		fmt.Fprintln(e.stderr, "harness:", r.Summary)
+	}
+	for _, note := range r.Notes {
+		fmt.Fprintln(e.stderr, "harness: note:", note)
+	}
 }

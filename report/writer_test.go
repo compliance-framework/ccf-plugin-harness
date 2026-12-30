@@ -243,3 +243,18 @@ func TestARunThatIsAbandoned(t *testing.T) {
 		t.Errorf("a run that ended early is complete: %v", err)
 	}
 }
+
+// --out can name a folder that has files of somebody else.
+func TestReportsReplaceNothing(t *testing.T) {
+	for _, name := range []string{"NOT-FOR-SHARING.txt", contract.GapReportFile, contract.ViolationsFile, contract.CoverageFile, contract.StateFile, contract.RunFile, contract.ConformanceFile} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("theirs"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := New(dir, options())
+		entries, _ := os.ReadDir(dir)
+		if got, _ := os.ReadFile(filepath.Join(dir, name)); err == nil || !strings.Contains(err.Error(), "has a "+name+" already") || string(got) != "theirs" || len(entries) != 1 {
+			t.Errorf("%s: got %v, and the file has %q", name, err, got)
+		}
+	}
+}

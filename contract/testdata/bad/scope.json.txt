@@ -26,8 +26,8 @@
 -- a kind of auth that a plan can name and the harness does not have yet
 "auth": ["pat", "github-app"]
 =>
-"auth": ["pat", "github-app", "oauth2-client-credentials"]
-? auth[2]: the harness does not have the auth kind oauth2-client-credentials yet
+"auth": ["pat", "github-app", "sigv4"]
+? auth[2]: the harness does not have the auth kind sigv4 yet
 -- an App with no token exchange
 "tokenExchange": { "github-app": "apps/create-installation-access-token" }
 =>
@@ -36,7 +36,7 @@
 "auth": ["pat", "github-app"]
 =>
 "auth": ["pat"]
-? requests.tokenExchange.github-app: only github-app has a token exchange, and only when auth lists it
+? requests.tokenExchange.github-app: only github-app and oauth2-client-credentials have a token exchange, and only when auth lists them
 -- a token exchange that is not in the scope
 { "github-app": "apps/create-installation-access-token" }
 =>

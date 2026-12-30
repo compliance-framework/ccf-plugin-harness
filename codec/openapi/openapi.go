@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -24,8 +25,10 @@ type Codec struct {
 	router     *router
 	operations map[string]*operation // the scoped ones
 	schemas    schemas
+	components openapi3.Schemas
 	paths      map[string]string // of every operation of the index
 	config     *contract.Config
+	signIn     contract.SignIn
 	faults     map[string]bool // those of the scope
 	form       contract.ErrorEnvelope
 	envelope   *openapi3.Schema // of form; nil when harness.yaml says that the errors have none
@@ -39,7 +42,9 @@ type operation struct {
 	route      *routers.Route
 	params     []*openapi3.Parameter
 	undeclared map[string]bool // query parameters that the vendor documents outside its specification
-	exchange   bool            // it turns a signed JWT into a token
+	path       string          // the template with what servers has before it
+	exchange   string          // the kind of auth whose credential it turns into a token
+	multi      []string        // path parameters that can hold a slash
 }
 
 // New makes the codec of one specification of a contract folder.
@@ -52,12 +57,16 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", spec.Subset.Path, err)
 	}
-	c := &Codec{operations: map[string]*operation{}, schemas: newSchemas(doc), paths: map[string]string{}, config: folder.Config, faults: map[string]bool{}}
+	c := &Codec{operations: map[string]*operation{}, schemas: newSchemas(doc), components: doc.Components.Schemas, paths: map[string]string{}, config: folder.Config, signIn: folder.SignIn, faults: map[string]bool{}}
 	for _, fault := range folder.Scope.Faults {
 		c.faults[fault] = true
 	}
 	for _, op := range spec.Index.Operations {
 		c.paths[op.ID] = op.Path
+	}
+	if id == contract.TokenSpec { // it is on a server of its own, which has not the headers of the API's
+		own := *folder.Config
+		own.RequiredResponseHeaders, c.config = nil, &own
 	}
 	var ok bool
 	if c.form, ok = folder.Config.Envelope(id); ok {
@@ -89,16 +98,24 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 		if route == nil {
 			return nil, fmt.Errorf("%s: does not have %s, which is in the scope; run harness spec pin", spec.Subset.Path, s.ID)
 		}
-		op := &operation{ScopeOperation: s, route: route, params: parameters(route), undeclared: map[string]bool{}}
+		op := &operation{ScopeOperation: s, route: route, params: withoutKeys(parameters(route), folder.SignIn, s.ID), undeclared: map[string]bool{}}
+		if entry, ok := spec.Index.Operation(s.ID); ok {
+			op.multi, op.path = entry.MultiSegment, entry.Path
+		}
 		for _, p := range folder.Config.UndeclaredParams {
 			if p.Op == s.ID {
 				op.undeclared[p.Name] = true
 			}
 		}
-		for _, exchange := range folder.Scope.Requests.TokenExchange {
-			op.exchange = op.exchange || exchange == s.ID
+		for kind, exchange := range folder.Scope.Requests.TokenExchange {
+			if exchange == s.ID {
+				op.exchange = kind
+			}
 		}
 		c.operations[s.ID] = op
+		if why := c.noGrant(op); op.exchange == contract.AuthOAuth2 && why != "" {
+			return nil, &GrantError{Op: s.ID, Why: why}
+		}
 	}
 	return c, nil
 }
@@ -117,6 +134,13 @@ func parameters(route *routers.Route) []*openapi3.Parameter {
 	return out
 }
 
+// withoutKeys takes out the parameters that carry a key: some specifications have it among the others too.
+func withoutKeys(params []*openapi3.Parameter, signIn contract.SignIn, op string) []*openapi3.Parameter {
+	return slices.DeleteFunc(params, func(p *openapi3.Parameter) bool {
+		return p.In == openapi3.ParameterInQuery && codec.TakesParam(signIn, op, p.Name)
+	})
+}
+
 // Identify implements codec.Codec.
 func (c *Codec) Identify(req *codec.Request) codec.Match {
 	id, params, ok := c.router.find(req.Method, req.Path)
@@ -125,7 +149,7 @@ func (c *Codec) Identify(req *codec.Request) codec.Match {
 	}
 	m := codec.Match{Op: id, Path: c.paths[id], Params: params, Status: codec.Unscoped}
 	if op := c.operations[id]; op != nil {
-		m.Status, m.NextPage = codec.Scoped, op.nextPage(req.RawQuery)
+		m.Status, m.NextPage = codec.Scoped, c.nextPage(op, req.RawQuery)
 	}
 	return m
 }
@@ -137,9 +161,25 @@ func (c *Codec) CheckRequest(req *codec.Request, m codec.Match) []codec.Finding 
 		return nil
 	}
 	f := &findings{}
-	f.list = codec.CheckAuth(req.Header, op.exchange)
+	isToken := op.exchange == contract.AuthOAuth2 && c.signIn.Token != nil
+	if !isToken {
+		f.list = codec.CheckAuth(codec.WithParams(req.Header, req.RawQuery, c.signIn), c.signIn, m.Op, op.exchange != "")
+	}
+	f.checkSlash(op, req.Path)
 	c.checkParameters(f, op, req, m)
 	c.checkBody(f, op, req)
+	for i := range f.list {
+		if one := &f.list[i]; m.Op == contract.TokenOperation && one.Kind == contract.ReqContentType {
+			one.Rule += "; bodies under oauth2 in " + contract.ConfigFile + " says whether the vendor takes a form, JSON or both: [form, json]"
+		}
+	}
+	if isToken && !f.has(contract.ReqContentType, "header/content-type") {
+		for _, one := range codec.CheckTokenRequest(req, c.signIn.Token) {
+			if !f.has(one.Kind, one.At) { // the specification can say the same
+				f.list = append(f.list, one)
+			}
+		}
+	}
 	return f.list
 }
 
@@ -167,6 +207,10 @@ func (c *Codec) checkBody(f *findings, op *operation, req *codec.Request) {
 		return
 	}
 	c.schemas.check(f, media.Schema.Value, value, asRequest, contract.ReqBodyInvalid, contract.ReqBodyFieldUndeclared)
+}
+
+func (f *findings) has(kind, at string) bool {
+	return slices.ContainsFunc(f.list, func(one codec.Finding) bool { return one.Kind == kind && one.At == at })
 }
 
 // media finds the declared media type of a body.

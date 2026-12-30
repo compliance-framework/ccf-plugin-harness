@@ -70,7 +70,7 @@
       }
     },
     "auth": {
-      "description": "The kinds of credential the emulator accepts: pat, bearer or github-app",
+      "description": "The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key or oauth2-client-credentials",
       "type": "array",
       "uniqueItems": true,
       "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63}

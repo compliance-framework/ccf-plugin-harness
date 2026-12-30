@@ -1,6 +1,7 @@
 package specs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -103,39 +104,44 @@ func (t *Tool) pin(ctx context.Context, id string, old contract.LockedSpec, sour
 	spec := old
 	if source != nil {
 		spec = contract.LockedSpec{ID: id, Version: source.Version,
-			Source:  contract.SpecSource{URL: source.URL, Upstream: source.Upstream, Revision: revisionOf(source.URL)},
+			Source:  contract.SpecSource{Upstream: source.Upstream, Revision: revisionOf(source.URL)},
 			Licence: contract.Licence{SPDX: source.Licence, Source: source.LicenceSource}}
-		if spec.Source.Upstream == "" {
+		if spec.Source.URL, spec.Source.File = contract.SourceOf(source.URL); spec.Source.File != "" {
+			spec.Source.Upstream = ""
+		} else if spec.Source.Upstream == "" {
 			spec.Source.Upstream = upstreamOf(source.URL)
 		}
-		if err := t.Download.notABranch(ctx, spec.Source.URL); err != nil {
+		if err := t.Download.notABranch(ctx, source.URL); err != nil {
 			return spec, nil, err
 		}
 		if err := contract.CheckAddress(spec.Source.Upstream); err != nil {
 			return spec, nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.Source.Upstream), err)
 		}
 	}
-	data, err := t.Download.Get(ctx, spec.Source.URL)
+	data, err := t.Download.Spec(ctx, spec.Source.Address())
 	if err != nil {
 		return spec, nil, err
 	}
 	sum := contract.Sum(data)
 	if source == nil && sum != old.Source.SHA256 {
-		return spec, nil, mismatch("%s: has the SHA-256 %s now, and %s says %s", contract.ShowAddress(spec.Source.URL), sum, contract.LockFile, old.Source.SHA256)
+		return spec, nil, mismatch("%s: has the SHA-256 %s now, and %s says %s", contract.ShowAddress(spec.Source.Address()), sum, contract.LockFile, old.Source.SHA256)
 	}
 	if source != nil && source.SHA256 != "" && !strings.EqualFold(sum, source.SHA256) {
-		return spec, nil, mismatch("%s: has the SHA-256 %s, and %s was asked for", contract.ShowAddress(spec.Source.URL), sum, source.SHA256)
+		return spec, nil, mismatch("%s: has the SHA-256 %s, and %s was asked for", contract.ShowAddress(spec.Source.Address()), sum, source.SHA256)
 	}
 	spec.Source.SHA256, spec.Source.Bytes = sum, int64(len(data))
 	derived, err := Derive(data, ops, envelope)
 	if err != nil {
-		return spec, nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.Source.URL), err)
+		return spec, nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.Source.Address()), err)
 	}
 	spec.Format, spec.Transforms, spec.UncheckedPatterns = derived.Format, derived.Transforms, derived.UncheckedPatterns
 	spec.Subset = contract.LockedFile{Path: contract.SubsetPath(id, derived.Format), SHA256: contract.Sum(derived.Subset)}
 	spec.Index = contract.LockedFile{Path: contract.IndexPath(id), SHA256: contract.Sum(derived.Index)}
 	if source != nil {
 		derived.Licence, err = t.licence(ctx, &spec, source)
+		if _, isGitHub := parseGitHub(spec.Source.URL); err == nil && spec.Source.URL != "" && spec.Source.Revision == "" && !isGitHub {
+			t.Note(moves(spec))
+		}
 	} else {
 		derived.Licence, err = t.lockedText(ctx, old)
 	}
@@ -145,21 +151,28 @@ func (t *Tool) pin(ctx context.Context, id string, old contract.LockedSpec, sour
 	return spec, derived, nil
 }
 
+// moves warns of an address that says nothing of a version: the vendor can put the next one there.
+func moves(spec contract.LockedSpec) string {
+	out := fmt.Sprintf("%s: nothing in %s says that its content stays as it is. ", spec.ID, contract.ShowAddress(spec.Source.URL))
+	if spec.Vendored {
+		return out + "When the vendor publishes another version there, spec verify --upstream fails; the subset is in the repo, so everything else goes on"
+	}
+	out += "When the vendor publishes another version there, spec fetch fails for whoever has not built the subset yet, such as a CI"
+	if contract.MayVendor(spec.Licence.SPDX) {
+		out += fmt.Sprintf(". The licence %s allows it to be in the repo: vendored: true in the plan prevents that", spec.Licence.SPDX)
+	}
+	return out
+}
+
 const (
 	noticeFile = "spec/NOTICE"
 	ignoreFile = "spec/.gitignore"
 )
 
-// write puts the files in place, the lock last, and takes away those that no specification has any more, and
-// the dropped ones.
-func (t *Tool) write(old, specs []contract.LockedSpec, written map[string][]byte, dropped map[string]bool) error {
+// beside gives the texts of the notice and of the ignore file, which follow from the lock.
+func beside(specs []contract.LockedSpec) map[string]string {
 	var notice, ignore strings.Builder
-	keep := map[string]bool{}
 	for _, s := range specs {
-		keep[s.Subset.Path], keep[s.Index.Path] = !dropped[s.Subset.Path], true
-		if s.Licence.Text != nil {
-			keep[s.Licence.Text.Path] = true
-		}
 		if s.Licence.Attribution != "" {
 			fmt.Fprintf(&notice, "%s: %s\n", s.Subset.Path, s.Licence.Attribution)
 		}
@@ -167,7 +180,27 @@ func (t *Tool) write(old, specs []contract.LockedSpec, written map[string][]byte
 			fmt.Fprintf(&ignore, "/%s\n", strings.TrimPrefix(s.Subset.Path, "spec/"))
 		}
 	}
-	for name, text := range map[string]string{noticeFile: notice.String(), ignoreFile: ignore.String()} {
+	return map[string]string{noticeFile: notice.String(), ignoreFile: ignore.String()}
+}
+
+// write puts the files in place, the lock last, and takes away those that no specification has any more, and
+// the dropped ones. A file is its own when the old lock has it, or when nothing in it changes. At any other it writes
+// nothing.
+func (t *Tool) write(old, specs []contract.LockedSpec, written map[string][]byte, dropped map[string]bool) error {
+	keep, had, own := map[string]bool{}, beside(old), map[string]bool{}
+	for _, s := range old {
+		own[s.Subset.Path], own[s.Index.Path] = true, true
+		if s.Licence.Text != nil {
+			own[s.Licence.Text.Path] = true
+		}
+	}
+	for _, s := range specs {
+		keep[s.Subset.Path], keep[s.Index.Path] = !dropped[s.Subset.Path], true
+		if s.Licence.Text != nil {
+			keep[s.Licence.Text.Path] = true
+		}
+	}
+	for name, text := range beside(specs) {
 		if text != "" {
 			keep[name], written[name] = true, []byte(text)
 		}
@@ -179,23 +212,35 @@ func (t *Tool) write(old, specs []contract.LockedSpec, written map[string][]byte
 	if _, err := contract.ParseLock(contract.LockFile, lock); err != nil { // a flag that is not valid
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(written)) {
-		if err := files.Write(t.Dir, name, written[name], 0o644); err != nil {
-			return err
+	for name, text := range had {
+		have, err := files.Read(os.DirFS(t.Dir), name)
+		own[name] = err == nil && text != "" && string(have) == text
+		if err == nil && text != "" && !own[name] { // somebody wrote into it, and a line of the last pin can be wrong now
+			return foreign(&files.ForeignError{File: filepath.Join(t.Dir, name)})
 		}
 	}
-	gone := []string{noticeFile, ignoreFile}
-	for _, s := range old {
-		gone = append(gone, s.Subset.Path, s.Index.Path, contract.LicencePath(s.ID))
+	list := []files.Own{}
+	for _, name := range slices.Sorted(maps.Keys(written)) {
+		list = append(list, files.Own{Name: name, Data: written[name], Perm: 0o644, Known: func(have []byte) bool { return own[name] || bytes.Equal(have, written[name]) }})
 	}
-	for _, name := range gone {
-		if !keep[name] {
+	if err := files.Replace(t.Dir, list...); err != nil {
+		return foreign(err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(own)) {
+		if own[name] && !keep[name] {
 			if err := files.Remove(t.Dir, name); err != nil {
 				return err
 			}
 		}
 	}
 	return files.Write(t.Dir, contract.LockFile, append([]byte("# Written by harness spec pin. Do not edit.\n"), lock...), 0o644)
+}
+
+func foreign(err error) error {
+	if _, ok := errors.AsType[*files.ForeignError](err); ok {
+		return fmt.Errorf("%w. %s does not have it as it is. Nothing was written: move the file away, and pin again", err, contract.LockFile)
+	}
+	return err
 }
 
 func load[T any](dir, name string, parse func(string, []byte) (*T, error)) (*T, error) {

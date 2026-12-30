@@ -32,7 +32,11 @@ type secured struct {
 }
 
 func (s *secured) Read(b []byte) (int, error) {
-	n, err := s.Conn.Read(b)
+	read := s.Conn.Read
+	if s.frames.started { // over HTTP/1.1 a handler reads for itself
+		read = func(b []byte) (int, error) { return s.c.readOn(s.Conn.Read, b) }
+	}
+	n, err := read(b)
 	if err != nil && !s.c.tls.ConnectionState().HandshakeComplete && !isEnd(err) {
 		s.c.refused.Store(true)
 	}

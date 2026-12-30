@@ -62,3 +62,28 @@ url: https://example.com/spec-2022-11-28.json
 =>
 url: https://example.com/spec-2022-11-28.json?token=abc
 ? specs[1].source.url: has a query parameter that could hold a credential
+-- a source that is an address and a file
+      url: https://example.com/spec-2022-11-28.json
+=>
+      url: https://example.com/spec-2022-11-28.json
+      file: plugins/plugin-x/contract/api.json
+? specs[1].source: must have a url or a file, and not both
+-- a file with an address that moves
+      url: https://example.com/spec-2022-11-28.json
+=>
+      file: plugins/plugin-x/contract/api.json
+? specs[1].source.upstream: must be there for a url, and not for a file
+-- a path of this machine
+      url: https://example.com/spec-2022-11-28.json
+=>
+      file: /home/somebody/api.json
+? specs[1].source.file: must be a path from the root of the repo
+-- a path that leaves the repo
+      url: https://example.com/spec-2022-11-28.json
+=>
+      file: plugins/../../api.json
+? specs[1].source.file: must be a path from the root of the repo
+-- no source
+      url: https://example.com/spec-2022-11-28.json
+=>
+? specs[1].source: must have a url or a file

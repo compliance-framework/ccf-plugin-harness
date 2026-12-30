@@ -38,6 +38,11 @@ func (n *node) schema() object {
 	if n.doc != "" {
 		add("description", n.doc)
 	}
+	if n.single {
+		list := *n
+		list.single, list.doc = false, ""
+		return append(s, member{"anyOf", []any{n.items.schema(), list.schema()}})
+	}
 	switch {
 	case n.kind != anyKind && n.nullable:
 		add("type", []any{string(n.kind), "null"})

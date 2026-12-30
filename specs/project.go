@@ -48,6 +48,9 @@ func Project(plan Plan, have *contract.Scope, operations *[]string) (*contract.S
 		}
 	}
 	for _, a := range plan.Vendor.Auth {
+		if err := unsupportedFlow(a); err != nil {
+			return nil, err
+		}
 		if a.Exchange != "" {
 			if _, there := out.Operation(a.Exchange); !there {
 				continue // nothing could answer its exchange yet

@@ -1,0 +1,13 @@
+# What the conformance driver makes its cases from. Each operation of the scope needs an entry, but for one
+# that has use: auth.
+#
+#   orgs/list-members:
+#     params: { org: example-org }                                 # a valid request; not needed where nothing is required
+#     notFound: { org: no-such-org }                               # not there, by one parameter alone
+#     expect: { resource: member, parent: example-org }            # the seeded objects it returns, or key: for one
+#                                                                  # where: { attributes.status: active }, at: /data
+#     unchecked: { filter: Nobody in the baseline would match }    # parameters whose effect no case shows
+#     paginate: { pageSize: 2, repeat: 5, resource: member }       # for an operation with pages
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations: {}

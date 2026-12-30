@@ -1,3 +1,7 @@
 { "token": "emu_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "bearer": "emu_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
   "app": { "id": 1001, "installationId": 2001, "keyFile": "app-key.pem" },
+  "basic": { "user": "emu_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD@example.com", "password": "emu_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE" },
+  "oauth2": { "clientId": "emu_GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG", "clientSecret": "emu_HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH" },
+  "keys": { "X-Api-Key": "emu_FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF" },
+  "params": { "api_key": "emu_IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII" },
   "actors": { "limited": "emu_CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC" } }

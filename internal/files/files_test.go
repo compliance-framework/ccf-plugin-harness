@@ -2,6 +2,7 @@ package files
 
 import (
 	"embed"
+	"encoding/pem"
 	"errors"
 	"io/fs"
 	"os"
@@ -123,5 +124,63 @@ func TestRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outside, "secret")); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestReplace(t *testing.T) {
+	known := func(have []byte) bool { return strings.HasPrefix(string(have), "ours") }
+	for name, tc := range map[string]struct {
+		have     map[string]string
+		own      []Own
+		want, at string // of the error, and the file that it names
+	}{
+		"nothing there":          {nil, []Own{{Name: "a", Data: []byte("ours 1"), Known: known}, {Name: "b", Data: []byte("ours 2"), Known: known}}, "", ""},
+		"ours":                   {map[string]string{"a": "ours 0"}, []Own{{Name: "a", Data: []byte("ours 1"), Known: known}, {Name: "b", Data: []byte("ours 2"), Known: known}}, "", ""},
+		"empty":                  {map[string]string{"a": ""}, []Own{{Name: "a", Data: []byte("ours 1")}, {Name: "b", Data: []byte("ours 2")}}, "", ""},
+		"the second is not ours": {map[string]string{"b": "theirs"}, []Own{{Name: "a", Data: []byte("ours 1"), Known: known}, {Name: "b", Data: []byte("ours 2"), Known: known}}, "does not replace it", "b"},
+		"nothing knows it":       {map[string]string{"a": "ours 0"}, []Own{{Name: "a", Data: []byte("ours 1")}}, "does not replace it", "a"},
+		"one name twice":         {nil, []Own{{Name: "a", Data: []byte("ours 1")}, {Name: "a", Data: []byte("ours 2")}}, "two files would have this name", ""},
+	} {
+		dir := t.TempDir()
+		for file, text := range tc.have {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range tc.own {
+			tc.own[i].Perm = 0o600
+		}
+		err := Replace(dir, tc.own...)
+		foreign, _ := errors.AsType[*ForeignError](err)
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) || tc.at != "" && (foreign == nil || foreign.File != filepath.Join(dir, tc.at)) {
+			t.Errorf("%s: got %v", name, err)
+		}
+		for _, own := range tc.own {
+			want := string(own.Data)
+			if tc.want != "" {
+				want = tc.have[own.Name]
+			}
+			if got, _ := os.ReadFile(filepath.Join(dir, own.Name)); string(got) != want {
+				t.Errorf("%s: %s has %q, want %q", name, own.Name, got, want)
+			}
+		}
+	}
+	dir, outside := folder(t)
+	if err := Replace(dir, Own{Name: "file-link", Data: []byte("x"), Perm: 0o600, Known: func([]byte) bool { return true }}); err == nil || !strings.Contains(err.Error(), "is a symbolic link") {
+		t.Errorf("a link: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(outside, "secret")); string(got) != "outside" {
+		t.Errorf("the file behind the link has %q", got)
+	}
+}
+
+func TestPEM(t *testing.T) {
+	const block = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+	own := PEM("a.pem", []byte(block), 0o600)
+	if !own.Known(own.Data) || own.Known([]byte(block)) || own.Known([]byte(block+Mark)) {
+		t.Errorf("the mark is not known, or something else is: %q", own.Data)
+	}
+	if got, rest := pem.Decode(own.Data); got == nil || len(rest) > 0 {
+		t.Errorf("it cannot be read: %q", own.Data)
 	}
 }

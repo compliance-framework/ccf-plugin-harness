@@ -14,9 +14,12 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["params"],
         "properties": {
-          "params": {"description": "A valid request", "type": "object", "additionalProperties": {}},
+          "params": {
+            "description": "A valid request. It can be left out for an operation that needs none",
+            "type": "object",
+            "additionalProperties": {}
+          },
           "expect": {
             "description": "The seeded objects that the answer has to hold",
             "type": "object",
@@ -26,10 +29,35 @@
               "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
               "key": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
               "parent": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
-              "where": {"description": "Only the objects with these values", "type": "object", "additionalProperties": {}}
+              "at": {
+                "description": "Where the answer has the object or the list, as a JSON pointer such as /data, when the specification does not show it",
+                "type": "string",
+                "pattern": "^(/[^/]+)+$",
+                "maxLength": 300
+              },
+              "where": {
+                "description": "Only the objects with these values. A field in an object has a path, such as attributes.status",
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "empty": {
+                "description": "The right answer has no object, such as that of a filter which nothing fits. Another case of the operation has to have objects",
+                "type": "boolean"
+              },
+              "fields": {
+                "description": "The values of fields beside the list, such as a count, by their name or their path",
+                "type": "object",
+                "additionalProperties": {}
+              }
             }
           },
-          "notFound": {"description": "Parameters that name nothing", "type": "object", "additionalProperties": {}},
+          "notFound": {
+            "description": "Parameters that name nothing, or a list of such sets. One that changes a single parameter shows that the emulator looks at it",
+            "anyOf": [
+              {"type": "object", "additionalProperties": {}},
+              {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": {}}}
+            ]
+          },
           "paginate": {
             "type": "object",
             "additionalProperties": false,
@@ -37,8 +65,18 @@
             "properties": {
               "pageSize": {"type": "integer", "minimum": 1, "maximum": 100},
               "repeat": {"description": "How many objects to seed", "type": "integer", "minimum": 2, "maximum": 1000},
-              "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63}
+              "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+              "ofPage": {
+                "description": "The numbers beside the list, by their paths such as meta.count, that count the objects of the page and not all of them",
+                "type": "array",
+                "items": {"type": "string"}
+              }
             }
+          },
+          "unchecked": {
+            "description": "Parameters of which no case shows the effect, each with the reason",
+            "type": "object",
+            "additionalProperties": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}
           }
         }
       }

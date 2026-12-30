@@ -4,7 +4,17 @@ go 1.26.1
 
 toolchain go1.27.5
 
-require go.yaml.in/yaml/v3 v3.0.6
+require (
+	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
+	github.com/google/go-github/v93 v93.0.0
+	go.yaml.in/yaml/v3 v3.0.6
+)
+
+require (
+	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
+	github.com/google/go-github/v88 v88.0.0 // indirect
+	github.com/google/go-querystring v1.2.0 // indirect
+)
 
 require (
 	github.com/getkin/kin-openapi v0.154.0

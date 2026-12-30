@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,6 +69,7 @@ type Result struct {
 	Reasons   []string // why it failed
 	NotJudged []string // why it could not be judged; a run that has one did not pass and did not fail
 	Summary   string   // how much there was to judge, in one line
+	Notes     []string // what the specification declares and nobody saw
 }
 
 // Judge reads the reports of a run in a folder.
@@ -100,12 +102,18 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 		return nil, fmt.Errorf("%s: the reports are not of one run: %w", dir, err)
 	}
 	for _, e := range found.errorOrder {
-		if e == contract.ClientGone {
+		if e == contract.ClientGone || e == contract.DisconnectPlanned {
+			continue
+		}
+		if e == contract.EmulatorFailed {
+			for _, f := range found.failed {
+				out.NotJudged = append(out.NotJudged, fmt.Sprintf("%s: %s: %s, %s, first in record %d. The emulator's own log has the rest, and at --log-level debug what the handler said", e, cmp.Or(f.op, "an unknown operation"), cmp.Or(f.why, "it does not say where"), times(f.times), f.first))
+			}
 			continue
 		}
 		out.NotJudged = append(out.NotJudged, fmt.Sprintf("%s, %s", e, times(found.errors[e])))
 	}
-	out.Summary = found.summary(violations)
+	out.Summary, out.Notes = found.summary(violations), append(unanswered(coverage), found.tokenNotes(coverage)...)
 	fail := func(format string, args ...any) { out.Reasons = append(out.Reasons, fmt.Sprintf(format, args...)) }
 	for _, e := range gaps.Gaps {
 		if g.failsVerdict(e.Verdict) {
@@ -116,11 +124,15 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 			if len(e.Fields) > 0 {
 				what += " (" + strings.Join(e.Fields, ", ") + ")"
 			}
-			fail("%s: %s, %s", e.Verdict, what, times(e.Count))
+			how := times(e.Count)
+			if e.Hint != "" {
+				how += ": " + e.Hint
+			}
+			fail("%s: %s, %s", e.Verdict, what, how)
 		}
 	}
 	count := func(v contract.Violation) {
-		fail("%s: %s: %s at %s: %s, %s, first in record %d", v.Verdict, v.Op, v.Kind, v.At, v.Rule, times(v.Count), v.SampleSeq)
+		fail("%s: %s: %s at %s: %s, %s, first in record %d", v.Verdict, cmp.Or(v.Op, "a call that no operation has"), v.Kind, v.At, v.Rule, times(v.Count), v.SampleSeq)
 	}
 	for _, v := range violations.Violations {
 		if contract.AlwaysFails(v.Kind) || g.failsVerdict(v.Verdict) || slices.Contains(g.kinds, v.Kind) {
@@ -133,7 +145,16 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 		}
 	}
 	for _, e := range violations.Escapes {
-		fail("%s: %s, %s: the call did not come in through the configured endpoint", contract.RunEscape, e.Host, times(e.Count))
+		why := "the call did not come in through the configured endpoint"
+		if e.Hint != "" {
+			why += "; " + e.Hint
+		}
+		fail("%s: %s, %s: %s", contract.RunEscape, e.Host, times(e.Count), why)
+	}
+	if g.name != "none" {
+		for _, why := range signedOut(found, coverage) {
+			fail("%s", why)
+		}
 	}
 	for _, use := range g.coverage {
 		for _, op := range coverage.Of(use).Missing {
@@ -141,6 +162,75 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 		}
 	}
 	return out, nil
+}
+
+// signedOut finds a client that ended without a good credential. By an exchange alone that is nobody's fault: a vendor
+// refuses a wrong secret, a key in the place of another, and a token that has run out. But a client that swallows it calls
+// nothing more, and such a run is no proof of anything.
+func signedOut(found *tally, coverage *contract.CoverageReport) []string {
+	var out []string
+	exchanges := slices.ContainsFunc(coverage.Operations, func(o contract.OperationCoverage) bool { return o.Use == contract.UseAuth })
+	for _, o := range coverage.Operations {
+		last := found.last[o.Op]
+		switch {
+		case last == nil:
+		case o.Use == contract.UseAuth && last.Response == nil && last.Error == "": // the proxy did not send it on
+			out = append(out, fmt.Sprintf("token: the last call of %s was refused (%s, record %d), so the client went on without a token, or not at all", o.Op, last.Verdict, last.Seq))
+		case o.Use == contract.UseAuth && last.Response == nil:
+			out = append(out, fmt.Sprintf("token: the last call of %s had no answer (%s, record %d), so the client went on without a token, or not at all", o.Op, last.Error, last.Seq))
+		case o.Use == contract.UseAuth && last.Response.Status >= 400:
+			out = append(out, fmt.Sprintf("token: the last call of %s was refused (status %d, record %d), so the client went on without a token, or not at all", o.Op, last.Response.Status, last.Seq))
+		case o.Use == contract.UseAuth || last.Response == nil || last.Response.Status != 401 || last.Response.Fault:
+		case exchanges:
+			out = append(out, fmt.Sprintf("token: the last call of %s was refused (status 401, record %d): its token had run out, or it had none that is good", o.Op, last.Seq))
+		default:
+			out = append(out, fmt.Sprintf("credential: the last call of %s was refused (status 401, record %d): the client had no good credential. A key or a user that stands in the place of another gives this too", o.Op, last.Seq))
+		}
+	}
+	return out
+}
+
+// maxShown is how many fields of an operation a note names. Those that the plan reads are always named.
+const maxShown = 20
+
+// unanswered names, for each operation that was exercised, the declared fields that no answer had.
+func unanswered(c *contract.CoverageReport) []string {
+	var out, read, untold []string
+	for _, o := range c.Operations {
+		if o.OK > 0 && o.Untold {
+			untold = append(untold, o.Op)
+		}
+		if o.OK == 0 || len(o.Unanswered) == 0 {
+			continue
+		}
+		var others []string
+		for _, at := range o.Unanswered {
+			if !slices.Contains(o.Read, at) {
+				others = append(others, at)
+			}
+		}
+		if len(o.Read) > 0 {
+			read = append(read, o.Op+": the plan reads "+strings.Join(o.Read, ", ")+", and no answer had it")
+		}
+		if len(others) == 0 {
+			continue
+		}
+		note := o.Op + ": declared, and in no answer: "
+		shown := min(len(others), maxShown)
+		note += strings.Join(others[:shown], ", ")
+		if more := len(others) - shown; more > 0 {
+			note += fmt.Sprintf(" and %d more in %s", more, contract.CoverageFile)
+		}
+		out = append(out, note)
+	}
+	out = append(read, out...) // these first: a policy decides by them
+	if len(out) > 0 {
+		out = append(out, "a vendor can leave such a field out, and an emulator can forget it. The emulator's conformance suite tells which, and finds a filter that is ignored")
+	}
+	if len(untold) > 0 {
+		out = append(out, strings.Join(untold, ", ")+": the specification declares no field of what comes back, so nothing tells what was missing there")
+	}
+	return out
 }
 
 func times(n int) string {

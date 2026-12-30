@@ -8,6 +8,16 @@ path: /graphql
 =>
 endpointPrefix: /graphql
 ? routes[2]: must have a prefix or a path, and not both
+-- a base path that is only a slash
+path: /graphql
+=>
+path: /graphql, basePath: /
+? routes[2].basePath: must be left out when nothing stands before
+-- a base path that ends with a slash
+path: /graphql
+=>
+path: /graphql, basePath: /v2/
+? routes[2].basePath: must be a path such as /graphql, without a / at its end
 -- two hosts on one address
 , endpointPrefix: /uploads
 =>
@@ -46,7 +56,7 @@ message: "{{ .Message }}"
 { message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
 =>
 {}
-? errorEnvelope.template: must not be empty
+? errorEnvelope.template: must be an object or a list, and not empty
 -- a parameter without its documentation
 , docs: "https://docs.github.com/rest"
 =>
@@ -75,4 +85,54 @@ errorEnvelope:
 =>
 errorEnvelopes: { rest: { schema: "#/components/schemas/a" } }
 errorEnvelope:
-? errorEnvelopes.rest.template: must not be empty
+? errorEnvelopes.rest.template: must be an object or a list, and not empty
+-- a resource twice
+name: member
+=>
+name: organization
+? resources[1].name: organization is there twice
+-- a parent that comes later
+key: [login] }
+=>
+key: [login], parent: member }
+? resources[0].parent: member is not a resource before this one
+-- a resource without a key
+key: [login], parent: organization
+=>
+key: [], parent: organization
+? resources[1].key: must not be empty
+-- a page's parameter without a name
+pages: { teams/list: { page: p
+=>
+pages: { teams/list: { page: ""
+? pages.teams/list.page: must be one line of text
+-- the field of an id without its parameter
+lastId: since, idField
+=>
+cursor: since, idField
+? pages.orgs/list.idField: belongs to lastId
+-- one parameter for two things
+page: p, size: n
+=>
+page: p, size: p
+? pages.teams/list.size: p is the parameter of page
+-- a token address without TLS
+"https://auth.example.com/oauth/token"
+=>
+"http://auth.example.com/oauth/token"
+? oauth2.tokenUrl: must be an https URL
+-- a token address with a query
+"https://auth.example.com/oauth/token"
+=>
+"https://auth.example.com/oauth/token?tenant=a"
+? oauth2.tokenUrl: must be an address such as
+-- a token address that is only a host
+"https://auth.example.com/oauth/token"
+=>
+"https://auth.example.com/"
+? oauth2.tokenUrl: must be an address such as
+-- a token address of the harness
+"https://auth.example.com/oauth/token"
+=>
+"https://auth.example.com/_emu/token"
+? oauth2.tokenUrl: /_emu is the harness's own

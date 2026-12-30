@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/mail"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -54,7 +56,66 @@ func (f *findings) parameterErrors(at string, err error) {
 	}
 }
 
-func rule(e *openapi3.SchemaError) string { return cmp.Or(e.SchemaField, "schema") }
+// rule names the keyword that a value breaks, with what the specification has there, such as "minimum: 1". That comes from
+// the specification, and not from the value, so it is said at every log level.
+func rule(e *openapi3.SchemaError) string {
+	name, limit := cmp.Or(e.SchemaField, "schema"), ""
+	switch s := e.Schema; {
+	case s == nil:
+	case name == "minimum" && s.Min != nil:
+		limit = fmt.Sprint(*s.Min)
+	case name == "maximum" && s.Max != nil:
+		limit = fmt.Sprint(*s.Max)
+	case name == "minLength":
+		limit = fmt.Sprintf("%d characters", s.MinLength)
+	case name == "maxLength" && s.MaxLength != nil:
+		limit = fmt.Sprintf("%d characters", *s.MaxLength)
+	case name == "minItems":
+		limit = fmt.Sprint(s.MinItems)
+	case name == "maxItems" && s.MaxItems != nil:
+		limit = fmt.Sprint(*s.MaxItems)
+	case name == "pattern" || name == "format":
+		limit = map[string]string{"pattern": s.Pattern, "format": s.Format}[name]
+	case name == "type" && s.Type != nil:
+		limit = strings.Join(s.Type.Slice(), " or ")
+	case name == "enum":
+		limit = "one of " + oneOf(s.Enum)
+	}
+	if limit == "" {
+		return name
+	}
+	return name + ": " + printable(limit, 200)
+}
+
+// oneOf lists the first values of an enum.
+func oneOf(values []any) string {
+	const most = 10
+	var out []string
+	for _, v := range values[:min(len(values), most)] {
+		if v == nil {
+			v = "null"
+		}
+		out = append(out, printable(fmt.Sprint(v), 40))
+	}
+	if more := len(values) - most; more > 0 {
+		return fmt.Sprintf("%s and %d more", strings.Join(out, ", "), more)
+	}
+	return strings.Join(out, ", ")
+}
+
+// printable is a text of somebody else's specification for one line of a terminal.
+func printable(text string, most int) string {
+	letters := []rune(strings.Map(func(c rune) rune {
+		if unicode.IsPrint(c) {
+			return c
+		}
+		return ' '
+	}, text))
+	if len(letters) > most {
+		return string(letters[:most]) + "..."
+	}
+	return string(letters)
+}
 
 // leaves finds the innermost schema errors. All parts of an allOf have to hold, so what broke in one is
 // reported as such; for oneOf and anyOf the branches say nothing, and the choice itself is reported.

@@ -28,6 +28,9 @@ func TestCommandLine(t *testing.T) {
 	}{
 		{"no command", nil, 2, "", "usage: harness"},
 		{"help", []string{"help"}, 0, "usage: harness", ""},
+		{"help for some commands", []string{"spec", "--help"}, 0, "usage: harness spec <command>", ""},
+		{"a word alone", []string{"scope"}, 0, "usage: harness scope <command>", ""},
+		{"an unknown command of some", []string{"spec", "frobnicate"}, 2, "", `unknown command "spec frobnicate"`},
 		{"unknown command", []string{"frobnicate"}, 2, "", `unknown command "frobnicate"`},
 		{"unknown flag", []string{"version", "--nope"}, 2, "", "-nope"},
 		{"unexpected argument", []string{"version", "x"}, 2, "", `unexpected argument "x"`},

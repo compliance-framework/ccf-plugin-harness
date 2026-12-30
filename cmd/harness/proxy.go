@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 	"github.com/compliance-framework/ccf-plugin-harness/proxy"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 	"github.com/compliance-framework/ccf-plugin-harness/specs"
@@ -76,10 +77,12 @@ func (e env) startProxy(ctx context.Context, f proxyFlags) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	folder, err := f.open()
+	folder, plan, err := f.open()
 	if err != nil {
 		return nil, err
 	}
+	e.signInNotes(folder)
+	e.warnOfDebug(f.level, f.out)
 	var creds *proxy.Credentials
 	if f.creds != "" {
 		if creds, err = proxy.ReadCredentials(f.creds); err != nil {
@@ -89,13 +92,19 @@ func (e env) startProxy(ctx context.Context, f proxyFlags) (*session, error) {
 	if f.caOut == "" {
 		f.caOut = filepath.Join(f.out, "ca.pem")
 	}
-	e.warnOfDebug(f.level, f.out)
-	w, err := report.New(f.out, report.Options{Scope: folder.Scope, Config: folder.Config, FailOn: gate.Name(), Level: f.level})
+	reads, err := e.readsOf(folder, plan)
+	if err != nil {
+		return nil, err
+	}
+	w, err := report.New(f.out, report.Options{Scope: folder.Scope, Config: folder.Config, SignIn: folder.SignIn, Reads: reads, FailOn: gate.Name(), Level: f.level})
 	if err != nil {
 		return nil, err
 	}
 	p, err := proxy.Start(ctx, proxy.Options{Folder: folder, Report: w, Upstream: f.upstream, AllowPrivate: f.allowPrivate,
 		Mode: f.mode, Listen: f.listen, Forward: f.forward, CAFile: f.caOut, Roots: e.systemRoots(), Credentials: creds, PublicURL: f.publicURL, OtherScope: f.manifest != "", Log: func(line string) { fmt.Fprintln(e.stderr, "harness:", line) }})
+	if _, foreign := errors.AsType[*files.ForeignError](err); foreign {
+		err = fmt.Errorf("%w. Give another place with --ca-out, or move the file away", err)
+	}
 	if err != nil {
 		return nil, errors.Join(err, w.Abandon())
 	}
@@ -109,23 +118,38 @@ func (e env) warnOfDebug(level report.Level, out string) {
 	}
 }
 
-func (f *proxyFlags) open() (*contract.Folder, error) {
+// signInNotes says which part of a sign-in nothing looks for.
+func (e env) signInNotes(folder *contract.Folder) {
+	for _, note := range folder.SignIn.Notes {
+		fmt.Fprintf(e.stderr, "harness: note: %s\n", note)
+	}
+}
+
+func (f *proxyFlags) open() (*contract.Folder, *specs.Plan, error) {
 	if f.manifest == "" {
-		return contract.Open(os.DirFS(f.contract))
+		folder, err := contract.Open(os.DirFS(f.contract))
+		if err == nil {
+			err = folder.ToWrite()
+		}
+		return folder, nil, err
 	}
 	plan, err := readPlan(f.manifest, strings.Repeat("0", 40)) // nobody reads the commit of this scope
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	scope, err := specs.Project(plan, nil, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	data, err := contract.JSON(scope)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return contract.OpenWithScope(os.DirFS(f.contract), data)
+	folder, err := contract.OpenWithScope(os.DirFS(f.contract), data)
+	if err == nil {
+		err = folder.ToWrite()
+	}
+	return folder, &plan, err
 }
 
 // systemRoots reads the certificates that a client trusts without the harness, so that the file it gets
@@ -161,8 +185,8 @@ func (e env) finish(s *session, cut bool) (*report.Result, error) {
 		return nil, &exitError{code: exitInfra, err: err}
 	}
 	result, err := s.gate.Judge(s.out)
-	if err == nil && s.level != report.Warn {
-		fmt.Fprintln(e.stderr, "harness:", result.Summary)
+	if err == nil {
+		e.summarise(result, s.level)
 	}
 	return result, err
 }

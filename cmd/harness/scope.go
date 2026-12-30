@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,8 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/kit"
 	"github.com/compliance-framework/ccf-plugin-harness/specs"
 )
 
@@ -86,6 +87,8 @@ func runScopeCheck(e env, args []string) error {
 	dir := flags.String("dir", "", "the emulator's folder; alone, its scope is checked against its own files, without the network")
 	manifest := flags.String("manifest", "", "the plugin's scope.yaml; alone, it is checked against the specifications that it names, which are downloaded")
 	var operations operationList
+	texts := licenceTexts{}
+	flags.Var(texts, "licence-text", "with --manifest alone: as for harness init emulator, which will need it too")
 	flags.Var(&operations, "operations", "with both: only these operations have to be as the plan has them (default: all, and the pins too)")
 	if err := e.parse(flags, args); err != nil {
 		return err
@@ -101,14 +104,48 @@ func runScopeCheck(e env, args []string) error {
 		}
 	}
 	if *dir == "" {
-		return disagreed(e.specTool("").Download.CheckPlan(context.Background(), plan, specs.RootOf(*manifest)))
+		return e.checkPlan(plan, specs.RootOf(*manifest), texts)
 	}
 	folder, err := contract.Open(os.DirFS(*dir))
 	if err != nil {
 		return disagreed(err)
 	}
-	if err := specs.CheckFolder(folder); err != nil || *manifest == "" {
+	e.signInNotes(folder)
+	if err := errors.Join(folder.ToWrite(), specs.CheckFolder(folder)); err != nil {
 		return disagreed(err)
 	}
+	err = kit.CheckContract(os.DirFS(*dir))
+	if _, isOther := errors.AsType[*openapi.GrantError](err); isOther {
+		return disagreed(err)
+	}
+	if err != nil {
+		fmt.Fprintf(e.stderr, "harness: note: the scope and its files agree, and an emulator with them does not start: %v\n", err)
+	}
+	if *manifest == "" {
+		return nil
+	}
 	return disagreed(specs.CheckProjection(folder, plan, operations.ids, func(text string) { fmt.Fprintln(e.stderr, "harness: warning:", text) }))
+}
+
+// checkPlan compares a plan with its specifications, and then tries to build it. Whatever keeps it from being built
+// is a disagreement, but for a source that cannot be reached.
+func (e env) checkPlan(plan specs.Plan, sources string, texts licenceTexts) error {
+	e.transport = &remembering{next: e.transport}
+	err := e.specTool("", sources).Download.CheckPlan(e.context(), plan, func(text string) { fmt.Fprintln(e.stderr, "harness: note:", text) })
+	wrong, disagrees := errors.AsType[*specs.MismatchError](err)
+	if err != nil && !disagrees {
+		return err
+	}
+	if !disagrees {
+		if err = e.tryPlan(e.context(), plan, sources, texts); err == nil {
+			return nil
+		}
+		wrong = &specs.MismatchError{}
+	} else if _, err = specs.Project(plan, nil, nil); err == nil {
+		return disagreed(wrong)
+	}
+	if _, away := errors.AsType[*specs.UnreachableError](err); away {
+		return err
+	}
+	return disagreed(&specs.MismatchError{Problems: append(wrong.Problems, "harness init emulator would refuse this plan: "+err.Error())})
 }

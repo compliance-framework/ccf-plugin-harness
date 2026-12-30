@@ -40,7 +40,7 @@ var (
 // any other kind says nothing, and passes.
 func (d *Downloader) notABranch(ctx context.Context, address string) error {
 	u, err := url.Parse(address)
-	if err != nil || contract.CheckAddress(address) != nil {
+	if err != nil || contract.IsFile(address) || contract.CheckAddress(address) != nil {
 		return nil //nolint:nilerr // the download says what is wrong
 	}
 	refuse := func(format string, args ...any) error { return &BranchError{address, fmt.Sprintf(format, args...)} }

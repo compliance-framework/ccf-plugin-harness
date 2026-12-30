@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // The headers of an emulator's answers that are the harness's own.
@@ -13,6 +14,10 @@ const (
 	// FaultHeader says that the emulator played a fault. Its value is the kind. Only the kit sets it, and
 	// it proves nothing by itself, because the emulator is what is being judged.
 	FaultHeader = "X-Emulator-Fault"
+	// ErrorHeader says that the emulator itself is broken. Its value is why: panic, error, no-answer, no-json,
+	// raw-body or status, and in which line of its code, such as "panic at handlers/teams.go:42". No verdict is given on
+	// such an answer, and the run is not judged.
+	ErrorHeader = "X-Emulator-Error"
 )
 
 // InfoPath answers with an Info. ReadyPath is the proxy's own.
@@ -35,6 +40,36 @@ type Info struct {
 	LockSHA256  string   `json:"lockSha256"`
 	Handlers    []string `json:"handlers"`
 	Missing     []string `json:"missing"`
+	Instance    string   `json:"instance,omitempty"` // as in the creds.json that it wrote
+}
+
+// ResetRequest is the body of POST /_emu/reset. All of it can be left out.
+type ResetRequest struct {
+	Scenario string `json:"scenario,omitempty" rule:"scenario" doc:"A scenario of the emulator's folder; when it is left out the one that the emulator was started with, which is baseline by default"`
+}
+
+// ClockRequest is the body of POST /_emu/clock. It has one of the two.
+type ClockRequest struct {
+	Advance string     `json:"advance,omitempty" rule:"duration"`
+	Set     *time.Time `json:"set,omitempty"`
+}
+
+func (c *ClockRequest) check() []Problem {
+	var p problems
+	if (c.Advance == "") == (c.Set == nil) {
+		p.add("", "must have advance or set, and not both")
+	}
+	return p
+}
+
+// ParseResetRequest reads the body of POST /_emu/reset.
+func ParseResetRequest(name string, data []byte) (*ResetRequest, error) {
+	return parse[ResetRequest](name, data)
+}
+
+// ParseClockRequest reads the body of POST /_emu/clock.
+func ParseClockRequest(name string, data []byte) (*ClockRequest, error) {
+	return parse[ClockRequest](name, data)
 }
 
 // Header writes a gap as the value of GapHeader: not-implemented; op=<id>[; fields=<field>,...].

@@ -3,6 +3,7 @@ package openapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -129,10 +130,26 @@ func (c *Codec) checkEnvelope(f *findings, resp *codec.Response) {
 	for _, b := range broken.list {
 		f.add(contract.ResErrorEnvelope, b.At, b.Rule)
 	}
-	fields, _ := value.(map[string]any)
-	for _, name := range sortedKeys(c.form.Template) {
-		if _, there := fields[name]; !there {
-			f.add(contract.ResErrorEnvelope, "/"+name, "is missing")
+	f.wants(c.form.Template, value, "")
+}
+
+// wants looks for everything that the template of an error has: its fields, and something in its lists.
+func (f *findings) wants(template, value any, at string) {
+	switch template := template.(type) {
+	case map[string]any:
+		fields, _ := value.(map[string]any)
+		for _, name := range sortedKeys(template) {
+			if field, there := fields[name]; there {
+				f.wants(template[name], field, at+"/"+name)
+			} else {
+				f.add(contract.ResErrorEnvelope, at+"/"+name, "is missing")
+			}
+		}
+	case []any:
+		if list, _ := value.([]any); len(template) > 0 && len(list) == 0 {
+			f.add(contract.ResErrorEnvelope, strings.TrimSuffix("body"+at, "/"), "has no item")
+		} else if len(template) > 0 {
+			f.wants(template[0], list[0], at+"/0")
 		}
 	}
 }

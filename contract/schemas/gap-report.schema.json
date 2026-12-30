@@ -34,6 +34,10 @@
               "path": {"description": "As in a record of the transcript", "type": "string"},
               "query": {"description": "The names of its parameters", "type": "array", "items": {"type": "string"}}
             }
+          },
+          "hint": {
+            "description": "What the call is likely to be, such as an operation without the basePath of harness.yaml",
+            "type": "string"
           }
         }
       }

@@ -19,6 +19,7 @@ type Scenario struct {
 	Clock      *time.Time              `json:"clock,omitempty" doc:"The time that objects are stored at, for a scenario that extends nothing"`
 	Check      *ScenarioCheck          `json:"check,omitempty" doc:"What a check has to say of this state"`
 	Auth       []ScenarioActor         `json:"auth,omitempty" doc:"Credentials beside the ones that may do everything"`
+	TokenLife  string                  `json:"tokenLife,omitempty" rule:"duration" doc:"For the auth oauth2-client-credentials: how long a token is good, in whole seconds such as 5s, in the place of expiresIn in harness.yaml. With a short one a client that never gets another is found"`
 	State      map[string][]StateEntry `json:"state" keys:"label" doc:"By resource, what to change in this order"`
 	Faults     []Fault                 `json:"faults,omitempty"`
 }
@@ -57,11 +58,29 @@ type Fault struct {
 	Kind       string `json:"kind" enum:"rate-limit|secondary-rate-limit|server-error|status|latency|disconnect"`
 	Op         string `json:"op" rule:"faultop" doc:"An operation's id, or * for all"`
 	Times      int    `json:"times,omitempty" min:"0" doc:"How many calls it hits; 0 is all"`
-	After      int    `json:"after,omitempty" min:"0" doc:"How many calls it lets pass first"`
+	After      int    `json:"after,omitempty" min:"0" doc:"How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers"`
 	Status     int    `json:"status,omitempty" min:"400" max:"599" doc:"For server-error and status"`
 	ResetIn    string `json:"resetIn,omitempty" rule:"duration" doc:"For rate-limit"`
 	RetryAfter string `json:"retryAfter,omitempty" rule:"duration" doc:"For secondary-rate-limit"`
-	Delay      string `json:"delay,omitempty" rule:"duration" doc:"For latency"`
+	Delay      string `json:"delay,omitempty" rule:"duration" doc:"For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends"`
+}
+
+// FaultList is the body of PUT /_emu/faults. It takes the place of the faults before.
+type FaultList struct {
+	Faults []Fault `json:"faults"`
+}
+
+func (l *FaultList) check() []Problem {
+	var p problems
+	for i, f := range l.Faults {
+		p = append(p, f.check(indexed("faults", i))...)
+	}
+	return p
+}
+
+// ParseFaultList reads the body of PUT /_emu/faults.
+func ParseFaultList(name string, data []byte) (*FaultList, error) {
+	return parse[FaultList](name, data)
 }
 
 // ParseScenario reads a scenario.
@@ -78,6 +97,9 @@ func (s *Scenario) check() []Problem {
 	if s.Extends == "" && s.Check != nil {
 		p.add("check", "belongs in a scenario that extends baseline")
 	}
+	if d, err := time.ParseDuration(s.TokenLife); s.TokenLife != "" && (err != nil || d < time.Second || d%time.Second != 0) {
+		p.add("tokenLife", "must be whole seconds, such as 5s")
+	}
 	for _, resource := range slices.Sorted(maps.Keys(s.State)) {
 		for i, e := range s.State[resource] {
 			at := indexed("state."+resource, i)
@@ -92,6 +114,9 @@ func (s *Scenario) check() []Problem {
 			}
 			if e.Object == nil && e.Key == "" {
 				p.add(at, "merge and remove need a key")
+			}
+			if e.Object == nil && e.Parent != "" {
+				p.add(at, "merge and remove find the object by its key, which has its parent's in it")
 			}
 			if e.Object == nil && e.Repeat != 0 {
 				p.add(at, "only an object can be repeated")

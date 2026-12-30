@@ -3,11 +3,14 @@ package specs
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
@@ -61,7 +64,7 @@ func TestCheckPlan(t *testing.T) {
 			p.Vendor.Specs[0].URL = "https://git.example.com/g/p/-/raw/main/orgs.yaml"
 		}, "vendor.specs rest: https://git.example.com/g/p/-/raw/main/orgs.yaml: main is no commit"},
 		"another hash":                          {func(p *Plan) { p.Vendor.Specs[0].SHA256 = contract.Sum(nil) }, "vendor.specs rest: " + orgsURL + " has the SHA-256"},
-		"a field that the answer lacks":         {field("settings.private_repos", "orgs/get"), "subject organization: settings.private_repos: the answer of orgs/get does not have it"},
+		"a field that the answer lacks":         {field("settings.private_repos", "orgs/get"), "subject organization: settings.private_repos: the answer of orgs/get does not have it. When the vendor has it all the same, correct a copy of the specification in the repo of the plan"},
 		"a field below an object of no fields":  {field("settings.plan.name", "orgs/get"), ""},
 		"a field below a text":                  {field("settings.login.first", "orgs/get"), "settings.login.first: the answer of orgs/get does not have it"},
 		"a list that is none":                   {field("settings.login[]", "orgs/get"), "settings.login[]: the answer of orgs/get does not have it"},
@@ -79,14 +82,14 @@ func TestCheckPlan(t *testing.T) {
 	} {
 		p := checkable(t)
 		tc.change(&p)
-		isMismatch(t, name, d.CheckPlan(context.Background(), p, ""), tc.want)
+		isMismatch(t, name, d.CheckPlan(context.Background(), p, nothing), tc.want)
 	}
 }
 
 // A specification that cannot be downloaded is no specification that lacks something.
 func TestCheckPlanOfASpecificationThatIsGone(t *testing.T) {
 	var gone *UnreachableError
-	if err := (&Downloader{Transport: web{}}).CheckPlan(context.Background(), checkable(t), ""); !errors.As(err, &gone) {
+	if err := (&Downloader{Transport: web{}}).CheckPlan(context.Background(), checkable(t), nothing); !errors.As(err, &gone) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -97,7 +100,7 @@ func TestCheckPlanOfANameThatNobodyCanTell(t *testing.T) {
 	d := &Downloader{Transport: web{address: string(testdata(t, "orgs.yaml")), "https://api.github.com/repos/example/api/git/ref/heads/v1": "-> http://nowhere.invalid"}}
 	p := checkable(t)
 	p.Vendor.Specs[0].URL = address
-	if err := d.CheckPlan(context.Background(), p, ""); err == nil || !strings.Contains(err.Error(), "it cannot be told whether v1 is a branch") {
+	if err := d.CheckPlan(context.Background(), p, nothing); err == nil || !strings.Contains(err.Error(), "it cannot be told whether v1 is a branch") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -111,10 +114,9 @@ func TestCheckPlanReadsASpecificationBesideThePlan(t *testing.T) {
 	write(t, folder, "docs/orgs.yaml", string(testdata(t, "orgs.yaml")))
 	p := checkable(t)
 	p.Vendor.Specs[0].URL = "plugins/plugin-github-settings/docs/orgs.yaml"
-	d := &Downloader{Transport: web{}}
-	isMismatch(t, "a path", d.CheckPlan(context.Background(), p, RootOf(filepath.Join(folder, "scope.yaml"))), "")
+	isMismatch(t, "a path", (&Downloader{Root: RootOf(filepath.Join(folder, "scope.yaml"))}).CheckPlan(context.Background(), p, nothing), "")
 	p.Vendor.Specs[0].URL = "plugins/plugin-github-settings/docs/../../../x.yaml"
-	if err := d.CheckPlan(context.Background(), p, root); err == nil || !strings.Contains(err.Error(), "not a path inside the folder") {
+	if err := (&Downloader{Root: root}).CheckPlan(context.Background(), p, nothing); err == nil || !strings.Contains(err.Error(), "not a path inside the folder") {
 		t.Errorf("a path that leaves the checkout gives %v", err)
 	}
 }
@@ -190,12 +192,12 @@ func TestCheckProjectionComparesEveryPart(t *testing.T) {
 		want   string
 	}{
 		"nothing": {func(*contract.Folder) {}, ""},
-		"auth":    {func(f *contract.Folder) { f.Scope.Auth = []string{"app"} }, "scope.json: auth is not as the plan gives it"},
+		"auth":    {func(f *contract.Folder) { f.Written.Auth = []string{"app"} }, "scope.json: auth is not as the plan gives it"},
 		"requests": {func(f *contract.Folder) {
-			f.Scope.Requests = contract.ScopeRequests{TokenExchange: map[string]string{"app": "orgs/get"}}
+			f.Written.Requests = contract.ScopeRequests{TokenExchange: map[string]string{"app": "orgs/get"}}
 		}, "scope.json: requests is not as the plan gives it"},
-		"faults":       {func(f *contract.Folder) { f.Scope.Faults = []string{} }, "scope.json: faults is not as the plan gives it"},
-		"an operation": {func(f *contract.Folder) { f.Scope.Operations[0].Docs = "https://example.com" }, "scope.json: orgs/get is not as the plan has it"},
+		"faults":       {func(f *contract.Folder) { f.Written.Faults = []string{} }, "scope.json: faults is not as the plan gives it"},
+		"an operation": {func(f *contract.Folder) { f.Written.Operations[0].Docs = "https://example.com" }, "scope.json: orgs/get is not as the plan has it"},
 		"url":          {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "x" }, "spec.lock: rest is not pinned as the plan has it: the address is https://example.com/orgs.yamlx, and the plan has https://example.com/orgs.yaml; run harness spec pin"},
 		"query":        {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "?ref=x" }, "the address is https://example.com/orgs.yaml?..., and the plan has"},
 		"sha256":       {func(f *contract.Folder) { f.Lock.Specs[0].Source.SHA256 = contract.Sum(nil) }, "spec.lock: rest is not pinned as the plan has it"},
@@ -203,7 +205,7 @@ func TestCheckProjectionComparesEveryPart(t *testing.T) {
 		"licence":      {func(f *contract.Folder) { f.Lock.Specs[0].Licence.SPDX = "ISC" }, "the licence is ISC, and the plan has MIT"},
 	} {
 		spec := p.Vendor.Specs[0]
-		f := &contract.Folder{Scope: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version,
+		f := &contract.Folder{Written: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version,
 			Source: contract.SpecSource{URL: spec.URL, SHA256: spec.SHA256}, Vendored: true, Licence: contract.Licence{SPDX: spec.Licence}}}}}
 		tc.change(f)
 		isMismatch(t, name, CheckProjection(f, p, nil, ignore), tc.want)
@@ -267,7 +269,7 @@ func TestCheckProjectionOfVendored(t *testing.T) {
 		p := checkable(t)
 		spec := &p.Vendor.Specs[0]
 		spec.Vendored, spec.Licence = tc.plan, tc.licence
-		f := &contract.Folder{Scope: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version, Vendored: tc.locked,
+		f := &contract.Folder{Written: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version, Vendored: tc.locked,
 			Source: contract.SpecSource{URL: spec.URL, SHA256: spec.SHA256}, Licence: contract.Licence{SPDX: spec.Licence}}}}}
 		for _, operations := range []*[]string{nil, {"orgs/get"}} {
 			isMismatch(t, name, CheckProjection(f, p, operations, ignore), tc.want)
@@ -285,3 +287,52 @@ func TestCheckProjectionOfVendored(t *testing.T) {
 		isMismatch(t, name+", of another pin, without operations", CheckProjection(f, p, nil, ignore), "vendored is ")
 	}
 }
+
+func nothing(string) {}
+
+// The suite brings a 401 about by itself, so a plan without it fails there.
+func TestCheckPlanWithoutAWordOn401(t *testing.T) {
+	d := &Downloader{Transport: web{orgsURL: string(testdata(t, "orgs.yaml"))}}
+	for name, tc := range map[string]struct {
+		errors []int
+		want   string
+	}{"with it": {[]int{401, 404}, ""}, "without it": {[]int{404}, "has the error 401 for orgs/get."}} {
+		p := checkable(t)
+		p.Emulator.Operations[0].Errors = tc.errors
+		var notes []string
+		if err := d.CheckPlan(context.Background(), p, func(text string) { notes = append(notes, text) }); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := strings.Join(notes, ""); strings.Contains(got, "orgs/get") != (tc.want != "") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+// A server that has the file can fail once. Nothing else that is looked for is asked for twice.
+func TestASpecificationIsAskedForTwice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answers []int
+		get     func(*Downloader) ([]byte, error)
+		calls   int
+		ok      bool
+	}{
+		"one failure":    {[]int{404, 200}, func(d *Downloader) ([]byte, error) { return d.Spec(context.Background(), orgsURL) }, 2, true},
+		"two failures":   {[]int{503, 503, 200}, func(d *Downloader) ([]byte, error) { return d.Spec(context.Background(), orgsURL) }, 2, false},
+		"no failure":     {[]int{200}, func(d *Downloader) ([]byte, error) { return d.Spec(context.Background(), orgsURL) }, 1, true},
+		"another source": {[]int{404, 200}, func(d *Downloader) ([]byte, error) { return d.Get(context.Background(), orgsURL) }, 1, false},
+	} {
+		calls := 0
+		d := &Downloader{Pause: time.Millisecond, Transport: answering(func(r *http.Request) *http.Response {
+			calls++
+			return &http.Response{StatusCode: tc.answers[calls-1], Request: r, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x"))}
+		})}
+		if _, err := tc.get(d); (err == nil) != tc.ok || calls != tc.calls {
+			t.Errorf("%s: %d calls, %v", name, calls, err)
+		}
+	}
+}
+
+type answering func(*http.Request) *http.Response
+
+func (f answering) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }

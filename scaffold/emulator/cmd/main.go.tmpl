@@ -1,0 +1,10 @@
+// Command emulator serves the emulator of {{comment .Plugin}}.
+package main
+
+import (
+	"github.com/compliance-framework/ccf-plugin-harness/kit"
+
+	emulator {{go .Module}}
+)
+
+func main() { kit.Main(emulator.Contract, emulator.Register) }

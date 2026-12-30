@@ -20,7 +20,7 @@ type node struct {
 	literals map[string]*node
 	patterns []edge
 	multi    []edge
-	leaves   map[string]leaf // by method
+	leaves   map[string]leaf // by method, with a slash behind it for a path that ends with one
 }
 
 type edge struct {
@@ -89,10 +89,11 @@ func newRouter(operations []contract.IndexOperation) (*router, error) {
 		if at.leaves == nil {
 			at.leaves = map[string]leaf{}
 		}
-		if other, taken := at.leaves[op.Method]; taken {
+		method := op.Method + slashAtEnd(op.Path)
+		if other, taken := at.leaves[method]; taken {
 			return nil, fmt.Errorf("%s and %s have the same method and path", other.id, op.ID)
 		}
-		at.leaves[op.Method] = leaf{op.ID}
+		at.leaves[method] = leaf{op.ID}
 	}
 	return r, nil
 }
@@ -116,7 +117,15 @@ func child(edges *[]edge, s segment) *node {
 	return to
 }
 
-// segments splits a path. A slash at its end does not count.
+// slashAtEnd is the slash at the end of a path that has one. The root has none.
+func slashAtEnd(path string) string {
+	if len(path) > 1 && strings.HasSuffix(path, "/") {
+		return "/"
+	}
+	return ""
+}
+
+// segments splits a path, without a slash at its end.
 func segments(path string) []string {
 	path = strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/")
 	if path == "" {
@@ -126,7 +135,8 @@ func segments(path string) []string {
 }
 
 // find gives the operation of an escaped path with its parameters. When a template has the path and not
-// the method, the next template that has both is taken.
+// the method, the next template that has both is taken. A template that differs only in the slash at its end is found when
+// no other one is, and checkSlash tells of it.
 func (r *router) find(method, escapedPath string) (id string, params map[string]string, ok bool) {
 	parts := segments(escapedPath)
 	for i, p := range parts {
@@ -136,12 +146,14 @@ func (r *router) find(method, escapedPath string) (id string, params map[string]
 		}
 		parts[i] = text
 	}
-	params = map[string]string{}
-	id, ok = r.root.find(method, parts, params)
-	if !ok {
-		return "", nil, false
+	end := slashAtEnd(escapedPath)
+	for _, slash := range []string{end, map[string]string{"": "/", "/": ""}[end]} {
+		params = map[string]string{}
+		if id, ok = r.root.find(method+slash, parts, params); ok {
+			return id, params, true
+		}
 	}
-	return id, params, true
+	return "", nil, false
 }
 
 func (n *node) find(method string, parts []string, params map[string]string) (string, bool) {

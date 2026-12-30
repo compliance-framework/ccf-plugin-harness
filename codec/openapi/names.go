@@ -4,6 +4,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
 
 // Names implements codec.Namer.
@@ -20,6 +21,11 @@ func (c *Codec) Names(id string, status int) map[string]bool {
 		}
 	} else if declared := response(op, status); declared != nil {
 		content = declared.Content
+	}
+	if op.exchange == contract.AuthOAuth2 && status == 0 { // whatever the specification says of them
+		for _, name := range codec.TokenParams {
+			out[name] = true
+		}
 	}
 	seen := map[*openapi3.Schema]bool{}
 	for _, media := range content {

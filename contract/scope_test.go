@@ -1,6 +1,8 @@
 package contract
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +59,36 @@ func TestEnvelopeBody(t *testing.T) {
 `
 	if err != nil || string(got) != want {
 		t.Errorf("got %s, %v", got, err)
+	}
+}
+
+// The body of an error can be any JSON, with the placeholders in its texts.
+func TestEnvelopeBodyWithListsAndObjects(t *testing.T) {
+	const head = "apiVersion: harness.ccf.dev/v1alpha1\nkind: HarnessConfig\nrequiredResponseHeaders: []\nundeclaredParams: []\nroutes: []\nerrorEnvelope: { schema: \"#/components/schemas/e\", template: "
+	for template, want := range map[string]string{
+		`{ errors: ["{{.Message}}"], error: { code: "{{.Status}}", at: "{{.DocsURL}}#{{.Status}}" }, id: 5, more: [], ok: false, none: null }`: `{"error":{"at":"u#404","code":"404"},"errors":["no"],"id":5,"more":[],"none":null,"ok":false}`,
+		`[{ message: "{{.Message}}" }]`: `[{"message":"no"}]`,
+	} {
+		c, err := ParseConfig("harness.yaml", []byte(head+template+" }"))
+		if err != nil {
+			t.Errorf("%s: %v", template, err)
+			continue
+		}
+		got, err := c.ErrorEnvelope.Body(404, "no", "u")
+		var flat bytes.Buffer
+		if err != nil || json.Compact(&flat, got) != nil || flat.String() != want {
+			t.Errorf("got  %s, %v\nwant %s", flat.String(), err, want)
+		}
+	}
+	for template, want := range map[string]string{
+		`"{{.Message}}"`:                 "template: must be an object or a list",
+		`{ errors: ["{{.Other}}"] }`:     "template.errors[0]: may hold",
+		`{ a: { b: "{{ .Message }}" } }`: "template.a.b: may hold",
+		`[]`:                             "not empty",
+	} {
+		if _, err := ParseConfig("harness.yaml", []byte(head+template+" }")); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %s", template, err, want)
+		}
 	}
 }
 

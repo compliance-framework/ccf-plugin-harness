@@ -1,0 +1,423 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/shape"
+	"github.com/compliance-framework/ccf-plugin-harness/kit"
+	"github.com/compliance-framework/ccf-plugin-harness/scaffold"
+	"github.com/compliance-framework/ccf-plugin-harness/specs"
+)
+
+const emulatorDir = "emulator"
+
+func runInitEmulator(e env, args []string) error {
+	flags := flag.NewFlagSet("init emulator", flag.ContinueOnError)
+	plugin := flags.String("plugin", "", "the plugin's name, such as plugin-github-settings")
+	manifest := flags.String("manifest", "", "the plugin's scope.yaml")
+	commit := flags.String("commit", "", "the commit that scope.yaml was read at")
+	root := flags.String("root", ".", "the root of the plugin's repo")
+	version := flags.String("harness", "", "the harness that the emulator is built with: a version, or the path of a checkout (default: the version of this program)")
+	texts := licenceTexts{}
+	flags.Var(texts, "licence-text", "ID=ADDRESS or ID=PATH of the licence's text of a specification, for one that is not on GitHub; can be given several times")
+	var operations operationList
+	flags.Var(&operations, "operations", "only these operations of the plan, separated by commas, for the first of several emulator issues (default: the whole plan)")
+	if err := e.parse(flags, args, "plugin", "manifest", "commit"); err != nil {
+		return err
+	}
+	makefile, err := readMakefile(*root) // before anything is done, because it comes last
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(*root, emulatorDir)
+	if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+		return usagef("init emulator: %s is there already", target)
+	}
+	plan, err := readPlan(*manifest, *commit)
+	if err != nil {
+		return err
+	}
+	if plan.Metadata.Name != *plugin {
+		return usagef("init emulator: the plan is of %s and not of %s", plan.Metadata.Name, *plugin)
+	}
+	scope, err := specs.Project(plan, nil, operations.ids)
+	if err != nil {
+		return err
+	}
+	harness, err := harnessOf(*version)
+	if err != nil {
+		return err
+	}
+	module, err := moduleOf(*root, *plugin)
+	if err != nil {
+		return err
+	}
+
+	// All of it is made beside its place, so that a failure leaves nothing behind.
+	dir, err := os.MkdirTemp(*root, ".emulator-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return err
+	}
+	values := scaffold.Emulator{Plugin: *plugin, Module: module + "/" + emulatorDir, Harness: harness, Scope: scope}
+	ctx := e.context()
+	if err := e.build(ctx, dir, values, plan, specs.RootOf(*manifest), operations.ids, texts); err != nil {
+		return disagreed(err)
+	}
+	if err := e.goModTidy(ctx, dir); err != nil {
+		return err
+	}
+	if err := os.Rename(dir, target); err != nil {
+		return err
+	}
+	if added := scaffold.Makefile(makefile); len(added) != len(makefile) {
+		if err := files.Write(*root, "Makefile", added, 0o644); err != nil {
+			return errors.Join(err, os.Rename(target, dir)) // which goes away
+		}
+	}
+	fmt.Fprintf(e.stderr, "harness: wrote %s for %d operations. Next: check harness.yaml, then write the resources, the baseline, the handlers and the bindings\n", target, len(scope.Operations))
+	return nil
+}
+
+// build writes an emulator into a folder, all but the sums of its module. sources is where the plan's paths begin.
+func (e env) build(ctx context.Context, dir string, values scaffold.Emulator, plan specs.Plan, sources string, operations *[]string, texts licenceTexts) error {
+	e.transport = &remembering{next: e.transport}
+	values.SDK = strings.Join(plan.Vendor.SDK.Modules, ", ")
+	if err := e.propose(ctx, &values, plan, sources); err != nil {
+		return err
+	}
+	if err := values.Write(dir); err != nil {
+		return err
+	}
+	err := e.pinAll(ctx, dir, sources, values.Scope, plan, operations, texts)
+	if missing, ok := errors.AsType[*specs.NoLicenceTextError](err); ok {
+		err = fmt.Errorf("%w %s=https://..., or say vendored: false in the plan", err, missing.Spec)
+	}
+	return err
+}
+
+// tryPlan builds the emulator of a plan in a folder that goes away again. What harness init emulator would refuse is
+// known then, before somebody approves the plan.
+func (e env) tryPlan(ctx context.Context, plan specs.Plan, sources string, texts licenceTexts) error {
+	scope, err := specs.Project(plan, nil, nil)
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "harness-plan-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	return e.build(ctx, dir, scaffold.Emulator{Plugin: plan.Metadata.Name, Module: "example.com/emulator", Harness: scaffold.Harness{Version: "v0.0.0"}, Scope: scope}, plan, sources, nil, texts)
+}
+
+// remembering asks for an address once. A specification is read several times, and some have 50 MB.
+type remembering struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	have map[string][]byte
+}
+
+func (r *remembering) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	address := req.URL.String()
+	if body, ok := r.have[address]; ok {
+		return &http.Response{StatusCode: http.StatusOK, Request: req, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	}
+	next := r.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	resp, err := next.RoundTrip(req)
+	if err != nil || resp.StatusCode != http.StatusOK || req.Method != http.MethodGet {
+		return resp, err
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, files.MaxSize+1))
+	_ = resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(body) <= files.MaxSize { // or else the reader says that it is too large
+		if r.have == nil {
+			r.have = map[string][]byte{}
+		}
+		r.have[address] = body
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, nil
+}
+
+// licenceTexts is --licence-text: where the text of a licence is, by specification.
+type licenceTexts map[string]string
+
+func (l licenceTexts) String() string { return "" }
+
+func (l licenceTexts) Set(text string) error {
+	id, source, ok := strings.Cut(text, "=")
+	if !ok || id == "" || source == "" {
+		return errors.New("must be the id of a specification, = and an address or a path")
+	}
+	l[id] = source
+	return nil
+}
+
+// readMakefile reads the Makefile of a repo, which can have none. One that is a link is somebody else's file.
+func readMakefile(root string) ([]byte, error) {
+	name := filepath.Join(root, "Makefile")
+	info, err := os.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, usagef("init emulator: %s is no regular file, so the targets cannot be added", name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(name)
+}
+
+// propose fills in what the plan and the specifications tell of harness.yaml.
+func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.Plan, sources string) error {
+	host, prefix := vendorAddress(plan)
+	if host != "" && !shape.Accepts("host", host) || !shape.Accepts("path", prefix) {
+		return usagef("init emulator: the default of the plan's endpoint has a host or a path that %s cannot have", contract.ConfigFile)
+	}
+	var tokenURLs []string
+	var others []contract.TokenFlow
+	for _, spec := range usedSpecs(plan, values.Scope) {
+		if host == "" {
+			host = "api.example.com"
+			fmt.Fprintln(e.stderr, "harness: note: the plan has no endpoint with a default, so the host in harness.yaml has to be written")
+		}
+		values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: host, Prefix: prefix})
+		if spec.Format != contract.FormatOpenAPI {
+			values.Envelopes = append(values.Envelopes, scaffold.Envelope{Spec: spec.ID})
+			continue
+		}
+		data, err := e.specTool("", sources).Download.Spec(ctx, spec.URL)
+		if err != nil {
+			return err
+		}
+		if sum := contract.Sum(data); sum != spec.SHA256 {
+			return disagreed(&specs.MismatchError{Problems: []string{fmt.Sprintf("%s has the SHA-256 %s, and the plan says %s", contract.ShowAddress(spec.URL), sum, spec.SHA256)}})
+		}
+		ops := slices.DeleteFunc(slices.Clone(values.Scope.Operations), func(op contract.ScopeOperation) bool { return op.Spec != spec.ID })
+		proposal, err := specs.Propose(data, ops)
+		if err != nil {
+			return fmt.Errorf("%s: %w", contract.ShowAddress(spec.URL), err)
+		}
+		e.proposeKeys(values, proposal)
+		e.tellWord(values.Scope.Auth, spec.ID, proposal)
+		tokenURLs = append(tokenURLs, proposal.TokenURLs...)
+		others = append(others, proposal.OtherTokenURLs...)
+		if slices.Contains(values.Scope.Auth, contract.AuthOAuth2) && len(proposal.TokenURLs) == 0 && len(proposal.Flows) > 0 {
+			fmt.Fprintf(e.stderr, "harness: note: %s: the specification has no client credentials for these operations, and it has %s, which the harness does not have. Check that the vendor's documentation has client credentials\n", spec.ID, strings.Join(proposal.Flows, ", "))
+		}
+		if form := proposal.Errors; form.Note != "" {
+			fmt.Fprintf(e.stderr, "harness: note: %s: %s\n", spec.ID, form.Note)
+		}
+		values.Envelopes = append(values.Envelopes, scaffold.Envelope{Spec: spec.ID, Schema: proposal.Errors.Schema, Template: proposal.Errors.Template})
+		route := &values.Routes[len(values.Routes)-1]
+		if below := func(p string) bool { return contract.Route{Prefix: route.Prefix}.LeadsTo(p) }; !slices.ContainsFunc(proposal.Paths, below) && len(proposal.Paths) > 0 {
+			fmt.Fprintf(e.stderr, "harness: note: %s: the plan's endpoint has the path %s, and the paths of the specification, such as %s, begin without it. harness.yaml has it as basePath: check that the vendor's addresses are like %s%s\n", spec.ID, route.Prefix, proposal.Paths[0], route.Prefix, proposal.Paths[0])
+			route.Prefix, route.BasePath = "/", route.Prefix
+		}
+	}
+	slices.Sort(tokenURLs)
+	if s := values.Scope; slices.Contains(s.Auth, contract.AuthOAuth2) && s.Requests.TokenExchange[contract.AuthOAuth2] == "" && len(slices.Compact(tokenURLs)) != 1 {
+		slices.SortFunc(others, func(a, b contract.TokenFlow) int { return cmp.Compare(a.URL, b.URL) })
+		others = slices.CompactFunc(others, func(a, b contract.TokenFlow) bool { return a.URL == b.URL })
+		if len(tokenURLs) == 0 && len(others) == 1 {
+			values.TokenURL, values.TokenFlow = others[0].URL, others[0].Flow
+			fmt.Fprintf(e.stderr, "harness: note: the specification has a token address for the flow %s only, and a vendor mostly has one for all: %s proposes %s. Check it against the vendor's documentation\n", values.TokenFlow, contract.ConfigFile, values.TokenURL)
+			return nil
+		}
+		values.TokenURL = contract.TokenURLToWrite
+		fmt.Fprintf(e.stderr, "harness: note: %s. Until somebody writes it, nothing runs\n", contract.NoTokenURL)
+	}
+	return nil
+}
+
+// proposeKeys fills in which header carries an API key, where the specification does not say it or has the key in another
+// place, and tells what it does not say of one in Authorization.
+func (e env) proposeKeys(values *scaffold.Emulator, p *specs.Proposal) {
+	const authorization = "Authorization"
+	switch {
+	case !slices.Contains(values.Scope.Auth, contract.AuthAPIKey):
+	case len(p.DeclaredKeys) > 0:
+		var where []string
+		for _, name := range p.DeclaredKeys {
+			where = append(where, contract.KeyPlace(name))
+			if param, ok := contract.KeyParam(name); ok {
+				values.KeyParams = append(values.KeyParams, param)
+			} else {
+				values.KeyHeaders = append(values.KeyHeaders, name)
+			}
+		}
+		fmt.Fprintf(e.stderr, "harness: note: the plan says api-key, and the operations name another way to sign in. The specification declares keys %s, and %s has them now: check that these operations take them\n", strings.Join(where, " and "), contract.ConfigFile)
+	case len(p.Keys) == 0 && p.KeyElsewhere == "":
+		values.KeyHeaders = []string{"X-Api-Key"}
+		fmt.Fprintf(e.stderr, "harness: note: %s. It says %s now, which is a guess\n", contract.NoKeyHeader(""), values.KeyHeaders[0])
+	case slices.Contains(p.Keys, authorization):
+		words := ""
+		if p.KeyWords != "" {
+			words = fmt.Sprintf(" It says of it: %q.", p.KeyWords)
+		}
+		fmt.Fprintf(e.stderr, "harness: note: the key goes into %s, and a word mostly stands before it there, which the specification has no place for.%s A client that forgets the word passes, until %s has it: apiKeyHeaders: { %s: \"WORD \" }\n", authorization, words, contract.ConfigFile, authorization)
+	}
+}
+
+// tellWord says that a vendor takes another word before its tokens than the harness does.
+func (e env) tellWord(auth []string, spec string, p *specs.Proposal) {
+	i := slices.IndexFunc(auth, func(kind string) bool { return kind == contract.AuthPAT || kind == contract.AuthBearer })
+	if p.TokenWord == "" || i < 0 {
+		return
+	}
+	says := ""
+	if p.TokenSays != "" {
+		says = fmt.Sprintf(" It says of it: %q.", p.TokenSays)
+	}
+	fmt.Fprintf(e.stderr, "harness: note: %s: the specification has the word %s before the token, and the plan says %s, for which the harness takes Bearer.%s When the vendor refuses Bearer, the plan's kind is api-key, and %s has apiKeyHeaders: { Authorization: \"%s \" }\n", spec, p.TokenWord, auth[i], says, contract.ConfigFile, p.TokenWord)
+}
+
+// vendorAddress is the default of the plugin's endpoint.
+func vendorAddress(plan specs.Plan) (host, prefix string) {
+	for _, c := range plan.Config {
+		if u, err := url.Parse(c.Default); c.Role == "endpoint" && err == nil && u.Host != "" {
+			return strings.ToLower(u.Hostname()), "/" + strings.Trim(u.Path, "/")
+		}
+	}
+	return "", "/"
+}
+
+func usedSpecs(plan specs.Plan, scope *contract.Scope) []contract.ManifestSpec {
+	return slices.DeleteFunc(slices.Clone(plan.Vendor.Specs), func(s contract.ManifestSpec) bool {
+		return !slices.ContainsFunc(scope.Operations, func(op contract.ScopeOperation) bool { return op.Spec == s.ID })
+	})
+}
+
+// pinAll pins every specification that the scope uses, and checks that the folder is what the plan says.
+func (e env) pinAll(ctx context.Context, dir, sources string, scope *contract.Scope, plan specs.Plan, operations *[]string, texts licenceTexts) error {
+	data, err := contract.JSON(scope)
+	if err != nil {
+		return err
+	}
+	if err := files.Write(dir, contract.ScopeFile, data, 0o644); err != nil {
+		return err
+	}
+	tool := e.specTool(dir, sources)
+	used := usedSpecs(plan, scope)
+	for _, spec := range used {
+		if err := tool.Pin(ctx, scope, &specs.Source{Spec: spec.ID, URL: spec.URL, SHA256: spec.SHA256, Version: spec.Version, Licence: spec.Licence, LicenceText: texts[spec.ID], NotVendored: !spec.Vendored}); err != nil {
+			return err
+		}
+	}
+	if len(used) == 0 {
+		if err := tool.Pin(ctx, scope, nil); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "spec"), 0o755); err != nil {
+		return err
+	}
+	folder, err := contract.Open(os.DirFS(dir))
+	if err != nil {
+		return err
+	}
+	if err := specs.CheckProjection(folder, plan, operations, tool.Note); err != nil {
+		return err
+	}
+	err = kit.CheckContract(os.DirFS(dir))
+	_, isOther := errors.AsType[*openapi.GrantError](err)
+	if _, noKey := errors.AsType[*contract.KeyPlaceError](err); isOther || noKey {
+		return disagreed(err)
+	}
+	if err != nil {
+		tool.Note(fmt.Sprintf("the emulator does not start yet: %v", err))
+	}
+	return nil
+}
+
+var moduleLine = regexp.MustCompile(`(?m)^module\s+"?([^\s"]+)"?`)
+
+// moduleOf is the module of the plugin.
+func moduleOf(root, plugin string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "github.com/compliance-framework/" + plugin, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if m := moduleLine.FindSubmatch(data); m != nil {
+		return string(m[1]), nil
+	}
+	return "", usagef("init: go.mod in %s names no module", root)
+}
+
+const harnessModule = "github.com/compliance-framework/ccf-plugin-harness"
+
+// harnessOf finds the harness that a new module is built with.
+func harnessOf(wanted string) (scaffold.Harness, error) {
+	if wanted == "" {
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Path == harnessModule {
+			wanted = info.Main.Version
+		}
+	}
+	if regexp.MustCompile(`^v\d+\.\d+\.\d+`).MatchString(wanted) && !strings.Contains(wanted, "+") {
+		return scaffold.Harness{Version: wanted}, nil
+	}
+	if wanted == "" || wanted == "(devel)" || strings.Contains(wanted, "+") {
+		return scaffold.Harness{}, usagef("init: this program has no released version: name one with --harness, or a checkout")
+	}
+	path, err := filepath.Abs(wanted)
+	if err != nil {
+		return scaffold.Harness{}, err
+	}
+	if _, err := os.Stat(filepath.Join(path, "go.mod")); err != nil {
+		return scaffold.Harness{}, usagef("init: --harness is no version, and no checkout: %w", err)
+	}
+	return scaffold.Harness{Version: "v0.0.0", Path: path}, nil
+}
+
+// goModTidy completes a new module, with the lines that its tool needs.
+func (e env) goModTidy(ctx context.Context, dir string) error {
+	if e.tidy != nil {
+		return e.tidy(dir)
+	}
+	program, err := exec.LookPath("go")
+	if err != nil {
+		return usagef("init: a new module needs go: %w", err)
+	}
+	tidy := exec.CommandContext(ctx, program, "mod", "tidy")
+	tidy.Dir, tidy.Env, tidy.Stdout, tidy.Stderr = dir, e.environ, e.stderr, e.stderr
+	if err := tidy.Run(); err != nil {
+		return usagef("init: go mod tidy: %w", err)
+	}
+	return nil
+}

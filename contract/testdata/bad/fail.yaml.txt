@@ -8,3 +8,14 @@ extends: baseline
 =>
 extends: other-pass
 ? extends: must be baseline
+-- a removal with a parent
+{ key: example-org/user-9, remove: true }
+=>
+{ key: user-9, parent: example-org, remove: true }
+? state.member[0]: merge and remove find the object by its key
+-- tokens for a part of a second
+state:
+=>
+tokenLife: 500ms
+state:
+? tokenLife: must be whole seconds, such as 5s

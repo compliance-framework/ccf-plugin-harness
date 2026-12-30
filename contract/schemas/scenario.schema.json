@@ -56,6 +56,12 @@
         }
       }
     },
+    "tokenLife": {
+      "description": "For the auth oauth2-client-credentials: how long a token is good, in whole seconds such as 5s, in the place of expiresIn in harness.yaml. With a short one a client that never gets another is found",
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+      "maxLength": 40
+    },
     "state": {
       "description": "By resource, what to change in this order",
       "type": "object",
@@ -112,7 +118,11 @@
             "maxLength": 300
           },
           "times": {"description": "How many calls it hits; 0 is all", "type": "integer", "minimum": 0},
-          "after": {"description": "How many calls it lets pass first", "type": "integer", "minimum": 0},
+          "after": {
+            "description": "How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers",
+            "type": "integer",
+            "minimum": 0
+          },
           "status": {"description": "For server-error and status", "type": "integer", "minimum": 400, "maximum": 599},
           "resetIn": {
             "description": "For rate-limit",
@@ -127,7 +137,7 @@
             "maxLength": 40
           },
           "delay": {
-            "description": "For latency",
+            "description": "For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends",
             "type": "string",
             "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
             "maxLength": 40

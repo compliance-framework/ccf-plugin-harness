@@ -32,7 +32,7 @@ func folder(t *testing.T, changes ...string) *contract.Folder {
 	f := &contract.Folder{
 		Scope: &contract.Scope{Auth: []string{"pat", "github-app"}, Requests: contract.ScopeRequests{TokenExchange: map[string]string{"github-app": "tokens/create"}}},
 		Config: &contract.Config{
-			ErrorEnvelope:    contract.ErrorEnvelope{Schema: "#/components/schemas/error", Template: map[string]string{"message": "{{.Message}}"}},
+			ErrorEnvelope:    contract.ErrorEnvelope{Schema: "#/components/schemas/error", Template: map[string]any{"message": "{{.Message}}"}},
 			UndeclaredParams: []contract.UndeclaredParam{{Op: "things/list", Name: "preview"}},
 		},
 		Specs: map[string]*contract.Spec{},
@@ -103,24 +103,24 @@ func TestCheckRequest(t *testing.T) {
 		{"a list", request("GET /things?per_page=10&state=open&tags=a&tags=b", ""), ""},
 		{"a parameter with a colon", request("GET /things/a%2Fb", ""), ""},
 		{"no value for a required parameter", request("GET /things/search", "", version), "req.param-missing query/q is missing"},
-		{"a value outside the enum", request("GET /things?state="+marker, ""), "req.param-invalid query/state enum"},
+		{"a value outside the enum", request("GET /things?state="+marker, ""), "req.param-invalid query/state enum: one of open, closed"},
 		{"a text for a number", request("GET /things?per_page="+marker, ""), "req.param-invalid query/per_page type"},
-		{"a number below the minimum", request("GET /things?per_page=0", ""), "req.param-invalid query/per_page minimum"},
-		{"a value against the pattern", request("GET /things/"+marker, ""), "req.param-invalid path/id pattern"},
-		{"a value against the format", request("GET /things?since="+marker, ""), "req.param-invalid query/since format"},
+		{"a number below the minimum", request("GET /things?per_page=0", ""), "req.param-invalid query/per_page minimum: 1"},
+		{"a value against the pattern", request("GET /things/"+marker, ""), "req.param-invalid path/id pattern: ^[a-z/]+$"},
+		{"a value against the format", request("GET /things?since="+marker, ""), "req.param-invalid query/since format: date-time"},
 		{"an empty value", request("GET /things?per_page=", ""), "req.param-invalid query/per_page is empty"},
-		{"two faults", request("GET /things?per_page=0&state=x", ""), "req.param-invalid query/per_page minimum; req.param-invalid query/state enum"},
+		{"two faults", request("GET /things?per_page=0&state=x", ""), "req.param-invalid query/per_page minimum: 1; req.param-invalid query/state enum: one of open, closed"},
 		{"a query that is not encoded", request("GET /things?state=%zz", ""), "req.param-invalid query is not encoded as a query"},
 		{"a parameter that is not declared", request("GET /things?colour="+marker, ""), "req.param-undeclared query/colour is not declared"},
 		{"one that harness.yaml allows", request("GET /things?preview=1", ""), ""},
 		{"the same on another operation", request(search+"&preview=1", "", version), "req.param-undeclared query/preview is not declared"},
 		{"a deep object", request(search+"&filter[state]=open", "", version), ""},
-		{"a deep object with a wrong value", request(search+"&filter[state]="+marker, "", version), "req.param-invalid query/filter enum"},
+		{"a deep object with a wrong value", request(search+"&filter[state]="+marker, "", version), "req.param-invalid query/filter enum: one of open, closed"},
 		{"an object that is spread out", request(search+"&min=1&max=2", "", version), ""},
 		{"a header that is required", request(search, ""), "req.header-missing header/X-Version is missing"},
 		{"a header with a wrong value", request(search, "", "X-Version: "+marker), "req.param-invalid header/X-Version type"},
 		{"no credential", request("GET /things", "", "Authorization:"), "req.auth-shape header/authorization is missing"},
-		{"another scheme", request("GET /things", "", "Authorization: Basic "+marker), "req.auth-shape header/authorization the scheme is not the vendor's"},
+		{"another scheme", request("GET /things", "", "Authorization: Basic "+marker), "req.auth-shape header/authorization has a scheme that none of the plan's kinds of auth has"},
 		{"a token on the exchange", request("POST /tokens", "", "Authorization: Bearer "+marker), "req.auth-shape header/authorization not a JWT"},
 
 		{"a body", request(create, `{"name": "a", "owner": {"login": "b"}}`), ""},
@@ -135,7 +135,7 @@ func TestCheckRequest(t *testing.T) {
 		{"a text of a declared type", request(create, "a,b", "Content-Type: text/csv"), ""},
 		{"a body that is not JSON", request(create, `{"name": `+marker), "req.body-invalid body is not JSON"},
 		{"two values in a body", request(create, `{"name": "a"} {}`), "req.body-invalid body is not JSON"},
-		{"a field of the wrong type", request(create, `{"name": ["`+marker+`"]}`), "req.body-invalid /name type"},
+		{"a field of the wrong type", request(create, `{"name": ["`+marker+`"]}`), "req.body-invalid /name type: string"},
 		{"a field that is missing", request(create, `{}`), "req.body-invalid /name required"},
 		{"a field that only an answer has", request(create, `{"name": "a", "id": 3}`), "req.body-invalid /id readOnly"},
 		{"a field that is not declared", request(create, `{"name": "a", "colour": "`+marker+`"}`), "req.body-field-undeclared /colour is not declared"},
@@ -176,10 +176,10 @@ func TestOpenAPI31(t *testing.T) {
 	c := newCodec(t, folder(t, "openapi: 3.0.3", "openapi: 3.1.0", "type: string, enum: [a, b], nullable: true", "type: [string, 'null'], enum: [a, b, null]"))
 	for body, want := range map[string]string{
 		`{"name": "a", "kind": null, "uuid": "0123abcd-0000-0000-0000-000000000000"}`: "",
-		`{"name": ["` + marker + `"]}`:           "req.body-invalid /name type",
+		`{"name": ["` + marker + `"]}`:           "req.body-invalid /name type: string",
 		`{"kind": "a"}`:                          "req.body-invalid /name required",
-		`{"name": "a", "kind": "x"}`:             "req.body-invalid /kind enum",
-		`{"name": "a", "uuid": "x"}`:             "req.body-invalid /uuid format",
+		`{"name": "a", "kind": "x"}`:             "req.body-invalid /kind enum: one of a, b, null",
+		`{"name": "a", "uuid": "x"}`:             "req.body-invalid /uuid format: uuid",
 		`{"name": "a", "colour": "x"}`:           "req.body-field-undeclared /colour is not declared",
 		`{"name": "a", "closed": {"x": 1}}`:      "req.body-field-undeclared /closed/x is not declared",
 		`{"name": "a", "closed_part": {"b": 1}}`: "req.body-invalid /closed_part properties",
@@ -190,7 +190,7 @@ func TestOpenAPI31(t *testing.T) {
 		}
 	}
 	req := request("GET /things?state=x", "")
-	if got := text(c.CheckRequest(req, c.Identify(req))); got != "req.param-invalid query/state enum" {
+	if got := text(c.CheckRequest(req, c.Identify(req))); got != "req.param-invalid query/state enum: one of open, closed" {
 		t.Errorf("a parameter: got %q", got)
 	}
 }
@@ -219,7 +219,7 @@ func TestReferenceContract(t *testing.T) {
 	for line, want := range map[string]string{
 		"GET /orgs/example-org":                                         "",
 		"GET /orgs/example-org/teams?per_page=500":                      "", // the limit is in the prose only
-		"GET /orgs/example-org/members?role=owner":                      "req.param-invalid query/role enum",
+		"GET /orgs/example-org/members?role=owner":                      "req.param-invalid query/role enum: one of all, admin, member",
 		"GET /repos/example-org/a/contents/.github/CODEOWNERS?ref=main": "",
 		"GET /orgs/example-org/teams?per_page=x&page=2":                 "req.param-invalid query/per_page type",
 	} {

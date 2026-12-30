@@ -63,10 +63,10 @@ func TestCheckResponse(t *testing.T) {
 	}{
 		{"an answer", request(get, ""), answer(200, `{"name": "a", "id": 1, "kind": null, "owner": {"email": "a@example.com", "site": "https://example.com/{x}"}}`), ""},
 		{"a field that is missing", request(get, ""), answer(200, `{"id": 1}`), "res.body-invalid /name required"},
-		{"a field of the wrong type", request(get, ""), answer(200, `{"name": "a", "id": "`+marker+`"}`), "res.body-invalid /id type"},
-		{"a value outside the enum", request(get, ""), answer(200, `{"name": "a", "kind": "`+marker+`"}`), "res.body-invalid /kind enum"},
+		{"a field of the wrong type", request(get, ""), answer(200, `{"name": "a", "id": "`+marker+`"}`), "res.body-invalid /id type: integer"},
+		{"a value outside the enum", request(get, ""), answer(200, `{"name": "a", "kind": "`+marker+`"}`), "res.body-invalid /kind enum: one of a, b"},
 		{"a value against its format", request(get, ""), answer(200, `{"name": "a", "uuid": "`+marker+`", "owner": {"email": "`+marker+`", "site": "`+marker+`"}}`),
-			"res.body-invalid /uuid format; res.body-invalid /owner/email format; res.body-invalid /owner/site format"},
+			"res.body-invalid /uuid format: uuid; res.body-invalid /owner/email format: email; res.body-invalid /owner/site format: uri"},
 		{"a body that is not JSON", request(get, ""), answer(200, `{"name": `+marker), "res.body-invalid body is not JSON"},
 		{"no body", request(get, ""), answer(200, "", "Content-Type: application/json"), "res.body-invalid body is not JSON"},
 		{"another media type", request(get, ""), answer(200, "<a/>", "Content-Type:", "Content-Type: text/html"), "res.content-type header/content-type is not declared"},
@@ -89,7 +89,7 @@ func TestCheckResponse(t *testing.T) {
 		{"the same with no JSON", request(list, ""), answer(401, marker), "res.error-envelope body is not JSON"},
 		{"a declared error", request(get, ""), answer(404, failed), ""},
 		{"a declared error without the envelope's fields", request(get, ""), answer(404, `{}`), "res.error-envelope /message is missing"},
-		{"a declared error with a value of the wrong type", request(get, ""), answer(404, `{"message": 1}`), "res.error-envelope /message type"},
+		{"a declared error with a value of the wrong type", request(get, ""), answer(404, `{"message": 1}`), "res.error-envelope /message type: string"},
 		{"an error with a schema of its own", request(search, ""), answer(422, `{"title": "no"}`, "Content-Type:", "Content-Type: application/problem+json"), ""},
 		{"not modified, as asked", request(list, "", `If-None-Match: "x"`), answer(304, ""), ""},
 		{"not modified, not asked", request(list, ""), answer(304, ""), "res.status-undeclared status is not declared"},
@@ -189,9 +189,33 @@ func TestNextPage(t *testing.T) {
 	}
 }
 
+// What the template of an error has, an error has to have, in lists and objects too.
+func TestAnErrorLacksWhatTheTemplateHas(t *testing.T) {
+	template := map[string]any{"errors": []any{map[string]any{"title": "{{.Message}}"}}, "at": map[string]any{"status": "{{.Status}}"}}
+	for body, want := range map[string]string{
+		`{"errors": [{"title": "no"}], "at": {"status": "404"}}`: "",
+		`{"errors": [{"title": "no"}, {}], "at": {"status": 1}}`: "",
+		`{"errors": [], "at": {"status": 1}}`:                    "res.error-envelope body/errors has no item",
+		`{"errors": "no", "at": {"status": 1}}`:                  "res.error-envelope body/errors has no item",
+		`{"errors": [{}], "at": {"status": 1}}`:                  "res.error-envelope /errors/0/title is missing",
+		`{"errors": [{"title": "no"}], "at": {}}`:                "res.error-envelope /at/status is missing",
+		`{"errors": [{"title": "no"}], "at": 5}`:                 "res.error-envelope /at/status is missing",
+		`[]`:                                                     "res.error-envelope /at is missing; res.error-envelope /errors is missing",
+	} {
+		value, err := decode([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := &findings{}
+		if f.wants(template, value, ""); text(f.list) != want {
+			t.Errorf("%s: got %q, want %q", body, text(f.list), want)
+		}
+	}
+}
+
 // Two specifications of one vendor can have errors of two forms, or one of them none.
 func TestTheEnvelopeOfASpecification(t *testing.T) {
-	own := contract.SpecEnvelope{Schema: "#/components/schemas/team", Template: map[string]string{"login": "{{.Message}}"}}
+	own := contract.SpecEnvelope{Schema: "#/components/schemas/team", Template: map[string]any{"login": "{{.Message}}"}}
 	req := request("GET /things", "")
 	for name, tc := range map[string]struct {
 		envelopes map[string]contract.SpecEnvelope

@@ -39,9 +39,10 @@ type env struct {
 	environ        []string
 	stdin          io.Reader
 	stdout, stderr io.Writer
-	transport      http.RoundTripper // for downloads; nil is the default one
-	patience       time.Duration     // how long to wait for an emulator; 0 is 30 seconds
-	ctx            context.Context   //nolint:containedctx // tests stop a command with it; nil is the background
+	transport      http.RoundTripper      // for downloads; nil is the default one
+	patience       time.Duration          // how long to wait for an emulator; 0 is 30 seconds
+	ctx            context.Context        //nolint:containedctx // tests stop a command with it; nil is the background
+	tidy           func(dir string) error // completes a new module; nil runs go mod tidy, which needs the network
 }
 
 func (e env) context() context.Context {
@@ -107,14 +108,19 @@ type command struct {
 func commands() []command {
 	return []command{
 		{"proxy", "--contract DIR --upstream URL --out DIR [--log-level debug|info|warn] [flags]", "judge the calls to an emulator until it is stopped", runProxy},
-		{"spec pin", "--dir DIR [--scope FILE] [--spec ID --url URL --version V --licence SPDX [--sha256 HASH] [--upstream URL] [--licence-source URL] [--licence-text URL] [--no-vendor]]", "pin a specification, or take the pinned ones again for a changed scope", runSpecPin},
-		{"spec fetch", "--dir DIR", "build the subsets that are not vendored", runSpecFetch},
-		{"spec verify", "--dir DIR [--upstream]", "check that scope, lock, subsets and indexes agree; --upstream derives them again", runSpecVerify},
+		{"spec pin", "--dir DIR [--scope FILE] [--spec ID --url URL --version V --licence SPDX [--sha256 HASH] [--upstream URL] [--licence-source URL] [--licence-text URL] [--no-vendor]] [--manifest FILE [--spec ID]] [--source-root DIR]", "pin a specification, or take the pinned ones again for a changed scope", runSpecPin},
+		{"spec fetch", "--dir DIR [--source-root DIR]", "build the subsets that are not vendored", runSpecFetch},
+		{"spec verify", "--dir DIR [--upstream] [--source-root DIR]", "check that scope, lock, subsets and indexes agree; --upstream derives them again", runSpecVerify},
 		{"spec latest", "--url URL", "the newest version behind an address (JSON)", runSpecLatest},
-		{"spec diff", "--from LOCK|URL --to LOCK|URL [--spec ID] [--scope FILE] [--json]", "compare two versions by their operations and shapes; exit code 1 when they differ", runSpecDiff},
+		{"spec diff", "--from LOCK|URL --to LOCK|URL [--spec ID] [--scope FILE] [--source-root DIR] [--json]", "compare two versions by their operations and shapes; exit code 1 when they differ", runSpecDiff},
 		{"scope project", "--manifest FILE --commit SHA --out FILE [--operations ID,...]", "write the scope of an emulator from the plugin's plan", runScopeProject},
-		{"scope check", "[--dir DIR] [--manifest FILE [--operations ID,...]]", "check a scope against its specifications, a plan against the specifications it names, or a scope against the plan", runScopeCheck},
-		{"run", "--contract DIR --upstream URL --out DIR [--log-level debug|info|warn] [flags] -- COMMAND [ARGS]", "judge the calls that one command makes", runRun},
+		{"scope check", "[--dir DIR] [--manifest FILE [--operations ID,...] [--licence-text ID=URL]]", "check a scope against its specifications, whether a plan can be built, or a scope against the plan", runScopeCheck},
+		{"run", "--contract DIR --upstream URL --out DIR [--log-level debug|info|warn] [flags] -- COMMAND [ARGS]", "judge the calls that one command makes. It gets EMU_URL, and by the plan's auth EMU_TOKEN, EMU_USER and EMU_PASSWORD, EMU_KEY_<NAME> for an API key in a header or in the query, or EMU_CLIENT_ID, EMU_CLIENT_SECRET and EMU_TOKEN_URL for client credentials", runRun},
+		{"init emulator", "--plugin NAME --manifest FILE --commit SHA [--operations ID,...] [--harness VERSION|DIR] [--licence-text ID=URL] [--root DIR]", "write the first files of an emulator into a plugin's repo", runInitEmulator},
+		{"init conformance", "--dir DIR | --from-emulator DIR --out DIR", "write an empty conformance suite, and propose objects from the examples of the specification", runInitConformance},
+		{"dev", "--dir DIR [--out DIR] [--emulator ADDRESS] [--listen ADDRESS] [--forward ADDRESS] [--log-level debug|info|warn]", "build an emulator and run it with the proxy, until it is stopped", runDev},
+		{"scenario check", "--contract DIR FILE...", "check that scenarios apply on an emulator's baseline", runScenarioCheck},
+		{"conformance run", "--dir DIR [--suite DIR] [--out DIR] [--json] [--log-level debug|info|warn]", "drive an emulator with the client library of its suite", runConformance},
 		{"report gate", "--out DIR [--fail-on bar|none|KIND,...] [--coverage read|all|none]", "judge the reports of a run again", runReportGate},
 		{"version", "", "print the build", runVersion},
 	}
@@ -131,21 +137,37 @@ func run(args []string, e env) error {
 			return err
 		}
 	}
-	if len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
-		usage(e.stdout)
+	asksHelp := func(word string) bool { return word == "help" || word == "-h" || word == "--help" }
+	if len(args) == 1 && asksHelp(args[0]) {
+		usage(e.stdout, "")
 		return nil
 	}
-	usage(e.stderr)
+	if len(args) > 0 && slices.ContainsFunc(commands(), func(c command) bool { return strings.HasPrefix(c.name, args[0]+" ") }) {
+		if len(args) == 1 || len(args) == 2 && asksHelp(args[1]) {
+			usage(e.stdout, args[0]+" ")
+			return nil
+		}
+		usage(e.stderr, args[0]+" ")
+		return usagef("unknown command %q", strings.Join(args, " "))
+	}
+	usage(e.stderr, "")
 	if len(args) == 0 {
 		return &exitError{code: exitUsage}
 	}
 	return usagef("unknown command %q", strings.Join(args, " "))
 }
 
-func usage(w io.Writer) {
-	fmt.Fprint(w, "usage: harness <command> [flags]\n\n")
+// usage prints the commands that begin with some words.
+func usage(w io.Writer, words string) {
+	fmt.Fprintf(w, "usage: harness %s<command> [flags]\n\n", words)
 	for _, c := range commands() {
+		if !strings.HasPrefix(c.name, words) {
+			continue
+		}
 		fmt.Fprintf(w, "  %s\n        %s\n", strings.TrimSpace(c.name+" "+c.args), c.help)
+	}
+	if words != "" {
+		return
 	}
 	fmt.Fprint(w, `
 exit codes:
@@ -157,23 +179,29 @@ exit codes:
 `)
 }
 
-// parse reads a command's flags. It refuses an argument that is not a flag, and a required flag that
-// is missing or empty.
+// parse reads the flags of a command that takes nothing else. It refuses a required flag that is missing
+// or empty.
 func (e env) parse(fs *flag.FlagSet, args []string, required ...string) error {
+	rest, err := e.parseFiles(fs, args, required...)
+	if err == nil && len(rest) > 0 {
+		return usagef("%s: unexpected argument %q", fs.Name(), rest[0])
+	}
+	return err
+}
+
+// parseFiles reads the flags of a command that takes files after them, and gives those.
+func (e env) parseFiles(fs *flag.FlagSet, args []string, required ...string) ([]string, error) {
 	fs.SetOutput(e.stderr)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return err
+			return nil, err
 		}
-		return &exitError{code: exitUsage} // the flag package has printed it
-	}
-	if fs.NArg() > 0 {
-		return usagef("%s: unexpected argument %q", fs.Name(), fs.Arg(0))
+		return nil, &exitError{code: exitUsage} // the flag package has printed it
 	}
 	for _, r := range required {
 		if fs.Lookup(r).Value.String() == "" {
-			return usagef("%s: --%s is required", fs.Name(), r)
+			return nil, usagef("%s: --%s is required", fs.Name(), r)
 		}
 	}
-	return nil
+	return fs.Args(), nil
 }

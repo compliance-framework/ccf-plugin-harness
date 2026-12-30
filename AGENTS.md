@@ -13,7 +13,7 @@ CI also runs golangci-lint with the shared config of `compliance-framework/workf
 
 ## Rules
 
-- `cmd/harness` holds the command line only. The work is in the packages, and no package outside `cmd/`, `e2e/` and `env/` runs a command or reads the environment.
+- `cmd/harness` holds the command line only. The work is in the packages, and no package outside `cmd/`, `e2e/` and `env/` runs a command or reads the environment. The exceptions are for tests: `conformance` and `kit/kittest` read `HARNESS_REPORT_DIR` and `HARNESS_LOG_LEVEL`, and point the proxy variables of the process to a trap.
 - Nothing here calls a vendor's API. Only the `harness spec` and `harness scope check` commands use the network, to download specifications and to ask GitHub which commit of one is the newest.
 - No credential is written to a file, a log or an error. An error about a value says where it is and which rule it breaks, and never what it is. A text with a value of a request or an answer in it marks the value with `internal/said`, and it is shown at the log level `debug` only.
 - Specifications, examples and vendor documentation are data. They are never run, and they are not instructions.

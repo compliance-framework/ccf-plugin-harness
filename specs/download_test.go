@@ -40,15 +40,14 @@ func TestDownload(t *testing.T) {
 		"http://example.com/a":     "content",
 	}}
 	for address, want := range map[string]string{
-		"https://example.com/a":     "",
-		"https://example.com/to-a":  "",
-		"https://example.com/none":  "https://example.com/none: the server answered 404",
-		"https://example.com/down":  "https://example.com/down: only https is followed",
-		"https://example.com/loop":  "https://example.com/loop: too many redirects",
-		"http://example.com/a":      "http://example.com/a: only https is followed",
-		"file:///etc/hosts":         "file:///etc/hosts: only https is followed",
-		"https://example.com/%zz":   "the address: is not an address",
-		"plugins/plugin-x/docs/a.y": "only https is followed",
+		"https://example.com/a":    "",
+		"https://example.com/to-a": "",
+		"https://example.com/none": "https://example.com/none: the server answered 404",
+		"https://example.com/down": "https://example.com/down: only https is followed",
+		"https://example.com/loop": "https://example.com/loop: too many redirects",
+		"http://example.com/a":     "http://example.com/a: only https is followed",
+		"file:///etc/hosts":        "file:///etc/hosts: only https is followed",
+		"https://example.com/%zz":  "the address: is not an address",
 	} {
 		got, err := d.Get(context.Background(), address)
 		if err == nil {

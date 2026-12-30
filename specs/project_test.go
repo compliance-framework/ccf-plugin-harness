@@ -113,8 +113,8 @@ func TestProjectRefuses(t *testing.T) {
 		"the plan has no operation orgs/sso": func() (*contract.Scope, error) { return Project(plan(t), nil, &[]string{"orgs/sso"}) },
 		"the scope is of plugin-other":       func() (*contract.Scope, error) { return Project(plan(t), other, nil) },
 		"has no emulator":                    func() (*contract.Scope, error) { return Project(noEmulator, nil, nil) },
-		"the harness does not have the auth kind api-key yet": func() (*contract.Scope, error) {
-			return Project(plan(t, "kind: pat,", "kind: api-key,"), nil, nil)
+		"the harness does not have the auth kind sigv4 yet": func() (*contract.Scope, error) {
+			return Project(plan(t, "kind: pat,", "kind: sigv4,"), nil, nil)
 		},
 	} {
 		if _, err := call(); err == nil || !strings.Contains(err.Error(), want) {
