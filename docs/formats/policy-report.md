@@ -16,6 +16,7 @@ What harness policy check found, policy-report.json. The schema is [contract/sch
 | `reasons` | list: text | yes | Why the gate on the calls of a scenario, or the coverage of all of them, did not pass. Either fails the run, also when every scenario is as expected |
 | `scenarios` | list: object | yes | One for each scenario, in the order of the command line |
 | `scenarios[].scenario` | text | yes | The file |
+| `scenarios[].status` | integer, 400 to 599 |  | The scenario was run once more with this status in its faults, as harness policy test does with unreadable.yaml. Every outcome but satisfied is then as expected |
 | `scenarios[].check` | text | yes | The id of the check in the plan, as the scenario names it |
 | `scenarios[].package` | text | yes | The package of the check's policy, as the plan has it |
 | `scenarios[].subject` | by name: text | yes | The labels by which the scenario tells the subject. The evidence can have more |

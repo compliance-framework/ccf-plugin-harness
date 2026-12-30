@@ -56,6 +56,8 @@ type Policy struct {
 	Violations []string // the ids that stand in its source
 	Open       bool     // it can give others too
 	Listed     bool     // it is in checks.json
+	risks      []string // the violations that its risk templates name
+	anyRisk    bool     // it has a template for every violation, or one that nobody can read off
 	names      []string // by which an author can call it
 }
 
@@ -113,7 +115,8 @@ func Open(dir, policies string, sources map[string]policy.Source) (*Repo, error)
 		}
 		p := &r.Policies[i]
 		p.names = append(p.names, stem, stem+".rego", file, full, s.Package)
-		p.Open = p.Open || s.Open
+		p.Open, p.anyRisk = p.Open || s.Open, p.anyRisk || s.AnyRisk
+		p.risks = append(p.risks, s.Risks...)
 		for _, id := range s.Violations {
 			if !slices.Contains(p.Violations, id) {
 				p.Violations = append(p.Violations, id)
@@ -199,7 +202,10 @@ func (r *Repo) Problems(which []Policy, all bool, apply func(name string, data [
 				add(p.File, 0, "is not in %s. %s", contract.ChecksFile, how)
 			}
 		} else if check, _ := r.Checks.Check(p.ID); r.Checks.ByHand() && !p.Open && !same(check.Violations, p.Violations) {
-			add(p.File, 0, "gives the violations %s, and %s has %s for it. `%s` corrects that", strings.Join(p.Violations, ", "), contract.ChecksFile, strings.Join(check.Violations, ", "), r.HowToCreate(p.ID))
+			add(p.File, 0, "gives the violations %s, and %s has %s for it. When that is meant, `%s` brings the file up to date", strings.Join(p.Violations, ", "), contract.ChecksFile, strings.Join(check.Violations, ", "), r.HowToCreate(p.ID))
+		}
+		if without := p.withoutRisk(); len(without) > 0 {
+			add(p.File, 0, "gives the violations %s, and none of its risk_templates has them in violation_ids, so CCF would make no risk of them. The templates have %s", strings.Join(without, ", "), strings.Join(p.risks, ", "))
 		}
 		list, err := r.Scenarios(p)
 		if err != nil {
@@ -245,6 +251,14 @@ func (p Policy) wrong() string {
 	return "has no rule violation, so it can never fail. A package with helpers only belongs outside " + root + ", such as in ccf_libs, since the agent evaluates everything in there"
 }
 
+// withoutRisk are the violations that no risk template is for, when the policy has templates and all of them name theirs.
+func (p Policy) withoutRisk() []string {
+	if p.anyRisk || len(p.risks) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(p.Violations), func(id string) bool { return slices.Contains(p.risks, id) })
+}
+
 // missing are the scenarios that a policy has to have and lacks.
 func (r *Repo) missing(p Policy) (out []string) {
 	for _, name := range []string{Pass, Fail, Unreadable} {
@@ -288,7 +302,8 @@ func (r *Repo) scenario(p Policy, file string, apply func(name string, data []by
 	if s.Check.ID != p.ID {
 		return wrong("check.id is %s, and the file is in the folder of %s", s.Check.ID, p.ID)
 	}
-	want := map[string][]string{Pass: {"pass"}, Fail: {"fail"}, Unreadable: {contract.OutcomeSkip, contract.OutcomeNotSent, "fail"}}[path.Base(file)]
+	// A policy that finds something in all that it does not skip never passes, so what is good is skipped.
+	want := map[string][]string{Pass: {"pass", contract.OutcomeSkip}, Fail: {"fail"}, Unreadable: {contract.OutcomeSkip, contract.OutcomeNotSent, "fail"}}[path.Base(file)]
 	if want != nil && !slices.Contains(want, s.Check.Outcome) {
 		why := ""
 		if path.Base(file) == Unreadable {

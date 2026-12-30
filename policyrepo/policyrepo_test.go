@@ -95,6 +95,19 @@ func TestProblems(t *testing.T) {
 		"other violations": {func(_ map[string]string, s map[string]policy.Source) {
 			s["mfa.rego"] = policy.Source{Package: "compliance_framework.mfa", Violations: []string{"mfa_off", "mfa_weak"}}
 		}, []string{"policies/mfa.rego: gives the violations mfa_off, mfa_weak, and scenarios/checks.json has mfa_off for it"}},
+		"a violation without a risk": {func(tree map[string]string, s map[string]policy.Source) {
+			s["mfa.rego"] = policy.Source{Package: "compliance_framework.mfa", Violations: []string{"mfa_weak"}, Risks: []string{"mfa_off"}}
+			tree["scenarios/checks.json"] = strings.Replace(checks, `"mfa_off"`, `"mfa_weak"`, 1)
+		}, []string{"policies/mfa.rego: gives the violations mfa_weak, and none of its risk_templates has them in violation_ids, so CCF would make no risk of them. The templates have mfa_off"}},
+		"each has its risk": {func(_ map[string]string, s map[string]policy.Source) {
+			s["mfa.rego"] = policy.Source{Package: "compliance_framework.mfa", Violations: []string{"mfa_off"}, Risks: []string{"mfa_off", "old"}}
+		}, nil},
+		"a template for all": {func(_ map[string]string, s map[string]policy.Source) {
+			s["mfa.rego"] = policy.Source{Package: "compliance_framework.mfa", Violations: []string{"mfa_off"}, Risks: []string{"old"}, AnyRisk: true}
+		}, nil},
+		"the templates in another file": {func(_ map[string]string, s map[string]policy.Source) {
+			s["risks.rego"] = policy.Source{Package: "compliance_framework.mfa", Risks: []string{"mfa_off"}}
+		}, nil},
 		"some that nobody can read off": {func(_ map[string]string, s map[string]policy.Source) {
 			s["mfa.rego"] = policy.Source{Package: "compliance_framework.mfa", Violations: []string{"mfa_weak"}, Open: true}
 		}, nil},
@@ -116,7 +129,10 @@ func TestProblems(t *testing.T) {
 		}, []string{"pass.yaml: check.id is sso, and the file is in the folder of mfa"}},
 		"another outcome": {func(tree map[string]string, _ map[string]policy.Source) {
 			tree["scenarios/mfa/pass.yaml"] = scenario("mfa", "fail")
-		}, []string{"pass.yaml: check.outcome is fail, and in a file of this name it has to be pass"}},
+		}, []string{"pass.yaml: check.outcome is fail, and in a file of this name it has to be pass or skip"}},
+		"it never passes": {func(tree map[string]string, _ map[string]policy.Source) {
+			tree["scenarios/mfa/pass.yaml"] = scenario("mfa", "skip")
+		}, nil},
 		"it passes unread": {func(tree map[string]string, _ map[string]policy.Source) {
 			tree["scenarios/mfa/unreadable.yaml"] = scenario("mfa", "pass")
 		}, []string{"unreadable.yaml: check.outcome is pass"}},
@@ -291,6 +307,8 @@ func TestAdvice(t *testing.T) {
 		{contract.PolicyResult{Expected: not, Result: contract.NoEvidence, Reason: "skipped"}, "did not find in its input what it reads"},
 		{contract.PolicyResult{Expected: not, Got: sat, Result: contract.OtherOutcome}, "is satisfied, and the scenario expects not-satisfied"},
 		{contract.PolicyResult{Expected: not, Got: not, Violations: []string{"x"}, Result: contract.OtherOutcome, Reason: "other-violation"}, "no violation of its own"},
+		{contract.PolicyResult{Status: 404, Expected: skipped, Got: sat, Result: contract.OtherOutcome}, "is satisfied when the call under faults fails with 404"},
+		{contract.PolicyResult{Status: 404, Expected: skipped, Result: contract.NotJudged, Reason: "agent-failed"}, "could not be judged when the call under faults fails with 404"},
 		{contract.PolicyResult{Expected: sat, Result: contract.NotJudged, Reason: "sandbox"}, "the lines above say why"},
 	} {
 		if got := Advice(tc.r); !strings.Contains(got, tc.want) {

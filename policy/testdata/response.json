@@ -1,5 +1,5 @@
 {
-  "protocol": 5,
+  "protocol": 6,
   "version": "v1.2.3",
   "commit": "abc",
   "evaluator": "v0.23.0",
@@ -17,7 +17,7 @@
         }
       },
       "literals": ["a"],
-      "sources": { "a.rego": { "package": "compliance_framework.a", "violations": ["late"], "open": true } },
+      "sources": { "a.rego": { "package": "compliance_framework.a", "violations": ["late"], "open": true, "risks": ["late"], "anyRisk": true } },
       "problem": {
         "code": "rego_parse_error",
         "message": "no",

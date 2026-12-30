@@ -131,7 +131,7 @@ func TestPolicyCheckRefuses(t *testing.T) {
 	evaluator := func(answer string) {
 		writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\n"+answer+"\n", 0o755)
 	}
-	const good = `if [ "$1" = version ]; then echo '{"protocol":5,"version":""}'; else cat >/dev/null; echo '{"protocol":5,"bundles":{},"evaluations":[]}'; fi`
+	const good = `if [ "$1" = version ]; then echo '{"protocol":6,"version":""}'; else cat >/dev/null; echo '{"protocol":6,"bundles":{},"evaluations":[]}'; fi`
 	config, right := policyExample+"/plugin/e2e/plugin.yaml", orgScenario(t, "pass", "")
 	flags := refemuFlags(t)
 	base := map[string]string{"agent": program, "plugin": program, "policies": policyExample + "/policies", "config": config, "run": "token"}
@@ -156,11 +156,11 @@ func TestPolicyCheckRefuses(t *testing.T) {
 			"apiVersion: harness.ccf.dev/v1alpha1\nkind: Scenario\nmetadata: { name: x, description: X }\nextends: baseline\nfaults: [{ kind: latency, op: orgs/get, delay: 1ms }]\n", 0o600)}, 2, "has no check"},
 		"a check that is not planned": {good, "", "", []string{strings.TrimSpace(replaced(t, right, "org_settings_reviewed", "other"))}, 2, "the plan has no check other"},
 		"no evaluator":                {"", "", "", []string{right}, 2, "there is no harness-policy beside this program or in PATH"},
-		"another protocol":            {`echo '{"protocol":1,"version":"v9.0.0"}'`, "", "", []string{right}, 2, "is of another version (v9.0.0) than this harness (no release, protocol 5)"},
-		"one that is no release":      {`echo '{"protocol":1,"commit":"0123456789abcdef"}'`, "", "", []string{right}, 2, "is of another version (no release, commit 0123456789ab, protocol 1) than this harness (no release, protocol 5)"},
+		"another protocol":            {`echo '{"protocol":1,"version":"v9.0.0"}'`, "", "", []string{right}, 2, "is of another version (v9.0.0) than this harness (no release, protocol 6)"},
+		"one that is no release":      {`echo '{"protocol":1,"commit":"0123456789abcdef"}'`, "", "", []string{right}, 2, "is of another version (no release, commit 0123456789ab, protocol 1) than this harness (no release, protocol 6)"},
 		"no version":                  {`echo hello`, "", "", []string{right}, 2, "does not say its version"},
-		"one that fails":              {`[ "$1" = version ] && echo '{"protocol":5}' || { echo 'harness-policy: no memory' >&2; exit 2; }`, "", "", []string{right}, 3, "no memory"},
-		"a policy that is none": {`if [ "$1" = version ]; then echo '{"protocol":5}'; else cat >/dev/null; echo '{"protocol":5,"bundles":{"b":{"packages":{},"problem":{"code":"rego_parse_error","message":"no","file":"a.rego","row":4}}},"evaluations":[]}'; fi`,
+		"one that fails":              {`[ "$1" = version ] && echo '{"protocol":6}' || { echo 'harness-policy: no memory' >&2; exit 2; }`, "", "", []string{right}, 3, "no memory"},
+		"a policy that is none": {`if [ "$1" = version ]; then echo '{"protocol":6}'; else cat >/dev/null; echo '{"protocol":6,"bundles":{"b":{"packages":{},"problem":{"code":"rego_parse_error","message":"no","file":"a.rego","row":4}}},"evaluations":[]}'; fi`,
 			"", "", []string{right}, 2, "a.rego:4: rego_parse_error: no"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -266,7 +266,7 @@ func TestPolicyCheckWantsTheEvaluatorOfItsRelease(t *testing.T) {
 		good       bool
 	}{{"v1.0.0", "v1.0.0", true}, {"v1.0.0", "v1.0.1", false}, {"", "v1.0.0", true}, {"v1.0.0", "", false}} {
 		version = tc.own
-		writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\necho '{\"protocol\":5,\"version\":\""+tc.other+"\"}'\n", 0o755)
+		writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\necho '{\"protocol\":6,\"version\":\""+tc.other+"\"}'\n", 0o755)
 		if _, err := (env{}).findEvaluator(t.Context()); (err == nil) != tc.good || err != nil && exitCode(err) != 2 {
 			t.Errorf("%q with %q gives %v", tc.own, tc.other, err)
 		}
@@ -294,7 +294,7 @@ func TestCompareBuilds(t *testing.T) {
 	}
 }
 
-const quietEvaluator = "#!/bin/sh\nif [ \"$1\" = version ]; then echo '{\"protocol\":5}'; else cat >/dev/null; echo '{\"protocol\":5,\"bundles\":{},\"evaluations\":[]}'; fi\n"
+const quietEvaluator = "#!/bin/sh\nif [ \"$1\" = version ]; then echo '{\"protocol\":6}'; else cat >/dev/null; echo '{\"protocol\":6,\"bundles\":{},\"evaluations\":[]}'; fi\n"
 
 // Something that the agent started can live on and keep a call open. What it would have sent is missing, so nothing is judged.
 func TestPolicyCheckOfACallThatNeverEnds(t *testing.T) {
@@ -400,7 +400,7 @@ func TestPolicyCheckOfAnAgentThatFails(t *testing.T) {
 	bin, tmp := t.TempDir(), t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("TMPDIR", tmp)
-	writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\nif [ \"$1\" = version ]; then echo '{\"protocol\":5}'; else cat >/dev/null; echo '{\"protocol\":5,\"bundles\":{},\"evaluations\":[]}'; fi\n", 0o755)
+	writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\nif [ \"$1\" = version ]; then echo '{\"protocol\":6}'; else cat >/dev/null; echo '{\"protocol\":6,\"bundles\":{},\"evaluations\":[]}'; fi\n", 0o755)
 	seen := filepath.Join(t.TempDir(), "seen")
 	agent := writeText(t, filepath.Join(t.TempDir(), "agent"), "#!/bin/sh\necho \"$1 $2\" > "+seen+"\ncat \"$3\" >> "+seen+"\nenv | grep ^CCF_ >> "+seen+"\ncat \"$3\"\necho a-value-of-an-answer\nexit 4\n", 0o755)
 	flags := append(refemuFlags(t), "--agent", agent, "--plugin", agent, "--policies", policyExample+"/policies", "--config", policyExample+"/plugin/e2e/plugin.yaml")
@@ -985,7 +985,7 @@ func TestTheEvaluatorHasTheZoneOfTheAgent(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	seen := filepath.Join(bin, "seen")
-	writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\n/usr/bin/env >> "+seen+"\necho '{\"protocol\":5}'\n", 0o755)
+	writeText(t, filepath.Join(bin, policy.Program), "#!/bin/sh\n/usr/bin/env >> "+seen+"\necho '{\"protocol\":6}'\n", 0o755)
 	for _, tc := range []struct{ environ, want []string }{
 		{[]string{"TZ=Pacific/Kiritimati", "TOKEN=x", "ZONEINFO=/z", "XTZ=no"}, []string{"TZ=Pacific/Kiritimati", "ZONEINFO=/z"}},
 		{[]string{"TZ=UTC", "TZ="}, []string{"TZ="}}, // the last one counts, and an empty one is UTC

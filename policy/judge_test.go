@@ -690,6 +690,33 @@ func TestAnExpectedSkipThatGoesByTheTime(t *testing.T) {
 	}
 }
 
+// With another failure than the file has, a policy may do anything but pass.
+func TestAnyButPass(t *testing.T) {
+	const skipped, not, sat = contract.PolicySkipped, contract.PolicyNotSatisfied, contract.PolicySatisfied
+	for _, tc := range []struct {
+		r           contract.PolicyResult
+		unmade      bool
+		want, shown string
+	}{
+		{contract.PolicyResult{Result: contract.AsExpected, Got: skipped}, false, contract.AsExpected, ""},
+		{contract.PolicyResult{Result: contract.OtherOutcome, Got: not, Sent: not}, false, contract.AsExpected, ""},
+		{contract.PolicyResult{Result: contract.OtherOutcome, Got: not, Reason: "other-violation"}, false, contract.AsExpected, ""},
+		{contract.PolicyResult{Result: contract.NoEvidence, Got: skipped, Reason: "skipped"}, false, contract.AsExpected, skipped},
+		{contract.PolicyResult{Result: contract.NoEvidence, Reason: "nothing-evaluated"}, false, contract.AsExpected, contract.PolicyNotSent},
+		{contract.PolicyResult{Result: contract.NotJudged, Reason: "skipped-or-never-for-subject"}, false, contract.AsExpected, contract.PolicyNotSent},
+		{contract.PolicyResult{Result: contract.OtherOutcome, Got: sat, Sent: sat}, false, contract.OtherOutcome, ""},
+		{contract.PolicyResult{Result: contract.OtherOutcome, Reason: "skipped"}, false, contract.OtherOutcome, ""}, // sent with several outcomes
+		{contract.PolicyResult{Result: contract.NotJudged, Reason: "evaluation-differs"}, false, contract.NotJudged, ""},
+		{contract.PolicyResult{Result: contract.NoEvidence, Reason: "not-sent"}, true, contract.NoEvidence, ""},
+	} {
+		v := &Verdict{PolicyResult: tc.r, unmade: tc.unmade}
+		v.AnyButPass()
+		if v.Result != tc.want || v.Shown != tc.shown || v.Result == contract.AsExpected && v.Got == not && v.Reason != "" {
+			t.Errorf("%+v gives %+v, want %s", tc.r, v, tc.want)
+		}
+	}
+}
+
 func TestAnAgentThatEndedWell(t *testing.T) {
 	for result, want := range map[string]string{contract.AsExpected: EndedWell, contract.NotJudged: EndedWell, contract.OtherOutcome: "", contract.NoEvidence: ""} {
 		v := &Verdict{PolicyResult: contract.PolicyResult{Result: result}}

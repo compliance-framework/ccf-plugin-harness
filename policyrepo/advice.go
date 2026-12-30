@@ -16,6 +16,11 @@ func Advice(r contract.PolicyResult) string {
 		got += " (" + strings.Join(r.Violations, ", ") + ")"
 	}
 	switch {
+	case r.Status > 0 && (r.Got == contract.PolicySatisfied || r.Sent == contract.PolicySatisfied):
+		return fmt.Sprintf("%s is satisfied when the call under faults fails with %d and not with the status that the file has. The plugin has to give an error for it, and not take it for an empty answer, and the policy has to skip what is missing or null. "+
+			"If all is well with that status, say so in a scenario of its own beside this one, with the same op, status: %d and outcome: pass", r.Check, r.Status, r.Status)
+	case r.Status > 0:
+		return fmt.Sprintf("%s could not be judged when the call under faults fails with %d and not with the status that the file has, and the lines above say why", r.Check, r.Status)
 	case unread && r.Got == contract.PolicySatisfied:
 		return fmt.Sprintf("%s is satisfied on data that nobody could read. Give the policy a skip_reason that holds when what it reads is missing or null", r.Check)
 	case unread && r.Got == contract.PolicyNotSatisfied:

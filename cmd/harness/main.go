@@ -46,6 +46,7 @@ type env struct {
 	harnessPolicy  string                 // the program that evaluates policies, when it is known; empty looks for it
 	reportsGo      bool                   // the reports are in a folder that goes away, unless its caller keeps it and says so
 	namesFrom      string                 // the folder that scenarios are named from; empty names them as they were given
+	otherStatuses  bool                   // unreadable.yaml is run with the other statuses of a refusal too
 }
 
 func (e env) context() context.Context {

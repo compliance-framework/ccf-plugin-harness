@@ -387,7 +387,7 @@ func literals(module *ast.Module, into map[string]bool) {
 // sourceOf finds the ids of the violations of a file: violation[{"id": "late"}] or violation contains {"id": "late"}. When the
 // object is put together in the rule, those of the objects in the rule count, and nobody knows whether these are all.
 func sourceOf(m *ast.Module) Source {
-	out := Source{Package: packageName(m), Violations: []string{}}
+	out := Source{Package: packageName(m), Violations: []string{}, Risks: []string{}}
 	add := func(o ast.Object) bool {
 		id := o.Get(ast.StringTerm("id"))
 		if id == nil {
@@ -401,6 +401,10 @@ func sourceOf(m *ast.Module) Source {
 	}
 	for _, r := range m.Rules {
 		ref, key := r.Head.Ref(), r.Head.Key // of violation contains {...}
+		if len(ref) > 0 && ref[0].Equal(ast.VarTerm("risk_templates")) {
+			ids, every := risksOf(r)
+			out.Risks, out.AnyRisk = append(out.Risks, ids...), out.AnyRisk || every
+		}
 		if len(ref) == 0 || !ref[0].Equal(ast.VarTerm("violation")) || r.Default {
 			continue
 		}
@@ -422,5 +426,40 @@ func sourceOf(m *ast.Module) Source {
 		})
 	}
 	slices.Sort(out.Violations)
+	slices.Sort(out.Risks)
+	out.Risks = slices.Compact(out.Risks)
 	return out
+}
+
+// risksOf gives the violation_ids of the templates in a rule risk_templates. every is true when one of them is for every violation,
+// as CCF takes a template without ids, and when nobody can read off what it is for.
+func risksOf(r *ast.Rule) (ids []string, every bool) {
+	if r.Head.Value == nil {
+		return nil, true
+	}
+	list, ok := r.Head.Value.Value.(*ast.Array)
+	if !ok {
+		return nil, true
+	}
+	list.Foreach(func(t *ast.Term) {
+		var own *ast.Array
+		if o, ok := t.Value.(ast.Object); ok {
+			if v := o.Get(ast.StringTerm("violation_ids")); v != nil {
+				own, _ = v.Value.(*ast.Array)
+			}
+		}
+		if own == nil || own.Len() == 0 {
+			every = true
+			return
+		}
+		own.Foreach(func(id *ast.Term) {
+			text, fixed := id.Value.(ast.String)
+			if !fixed {
+				every = true
+				return
+			}
+			ids = append(ids, string(text))
+		})
+	})
+	return ids, every
 }
