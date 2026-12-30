@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0 (2026-12-30)
+
+
+### Features
+
+* judge a plugin's calls with the vendor's specification ([#1](https://github.com/compliance-framework/ccf-plugin-harness/issues/1)) ([0b15ea6](https://github.com/compliance-framework/ccf-plugin-harness/commit/0b15ea666adf72f4a4ca5a63d574c1b703ab7e1e))
+* judge GraphQL and gRPC, and more ways to sign in ([#3](https://github.com/compliance-framework/ccf-plugin-harness/issues/3)) ([ca23e21](https://github.com/compliance-framework/ccf-plugin-harness/commit/ca23e2165268b944bb201e2e8ce9b0f66f01ab4c))
+* run a plugin with its policies on a local stack ([#4](https://github.com/compliance-framework/ccf-plugin-harness/issues/4)) ([482c256](https://github.com/compliance-framework/ccf-plugin-harness/commit/482c256eea476b8c9fc4e3ab850f9adfbbce068e))
+* write an emulator with the harness's kit ([#2](https://github.com/compliance-framework/ccf-plugin-harness/issues/2)) ([38884f2](https://github.com/compliance-framework/ccf-plugin-harness/commit/38884f2c3ae47928d40c1308fa4d925e99f81695))
+
+
+### Bug Fixes
+
+* take the natural path of a wrapped answer, and read a server without a host ([#7](https://github.com/compliance-framework/ccf-plugin-harness/issues/7)) ([0d94135](https://github.com/compliance-framework/ccf-plugin-harness/commit/0d941357aa79db0a354568e176027d2fc9aceb58))
