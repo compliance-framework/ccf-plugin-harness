@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.1.0...v0.2.0) (2026-12-30)
+
+
+### Features
+
+* test the policies of a repo with one command, and write a new policy's scenarios ([#9](https://github.com/compliance-framework/ccf-plugin-harness/issues/9)) ([212fe3a](https://github.com/compliance-framework/ccf-plugin-harness/commit/212fe3ac12f816d8fa176eae335027828d25766e))
+
+
+### Bug Fixes
+
+* give lists with stopsEarly whole, and find connections below an interface ([#8](https://github.com/compliance-framework/ccf-plugin-harness/issues/8)) ([46378c1](https://github.com/compliance-framework/ccf-plugin-harness/commit/46378c1fa7031a26d4d2f71ee2d883c8941bc858))
+
 ## 0.1.0 (2026-12-30)
 
 
