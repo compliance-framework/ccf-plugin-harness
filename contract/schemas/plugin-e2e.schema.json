@@ -8,6 +8,12 @@
   "properties": {
     "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
     "kind": {"description": "What the file is", "type": "string", "enum": ["PluginE2E"]},
+    "emulator": {
+      "description": "The folder of the emulator's main program, from the root of the plugin's repo, for an emulator that needs more beside it, such as a host for downloads. harness policy test builds it. The default is emulator/cmd",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
+      "maxLength": 500
+    },
     "runs": {
       "description": "The configurations of the plugin. Every operation with use: read has to be reached by one of them",
       "type": "array",

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,6 +109,27 @@ func TestPolicyTestRefuses(t *testing.T) {
 		if code, _, stderr := harness(append([]string{"policy", "test"}, change(repo, flags)...)...); code != 2 || !strings.Contains(stderr, want) {
 			t.Errorf("exit code %d with %s, want %q", code, stderr, want)
 		}
+	}
+}
+
+func TestPolicyTestBuildsTheEmulatorThatThePluginNames(t *testing.T) {
+	plugin := t.TempDir()
+	for dir, says := range map[string]string{"emulator": "plain", "integration": "with downloads"} {
+		writeText(t, filepath.Join(plugin, dir, "go.mod"), "module example.com/"+dir+"\n\ngo 1.25\n", 0o600)
+		writeText(t, filepath.Join(plugin, dir, "cmd/main.go"), "package main\n\nfunc main() { print(\""+says+"\") }\n", 0o600)
+	}
+	p := &policyRepo{env: env{environ: os.Environ(), stderr: io.Discard}, plugin: plugin}
+	for main, want := range map[string]string{"": "plain", "integration/cmd": "with downloads"} {
+		binary := filepath.Join(t.TempDir(), "emulator")
+		if err := p.buildEmulatorOf(t.Context(), main, binary); err != nil {
+			t.Fatal(err)
+		}
+		if said, err := exec.Command(binary).CombinedOutput(); err != nil || string(said) != want {
+			t.Errorf("%q builds the one that says %q, want %q: %v", main, said, want, err)
+		}
+	}
+	if err := p.buildEmulatorOf(t.Context(), "nowhere", "emulator"); err == nil || !strings.Contains(err.Error(), "e2e/plugin.yaml: emulator: nowhere does not build") {
+		t.Errorf("a folder that is not there gives %v", err)
 	}
 }
 

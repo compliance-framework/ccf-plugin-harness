@@ -12,6 +12,7 @@ import (
 type PluginE2E struct {
 	APIVersion string      `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
 	Kind       string      `json:"kind" enum:"PluginE2E" doc:"What the file is"`
+	Emulator   string      `json:"emulator,omitempty" rule:"file" doc:"The folder of the emulator's main program, from the root of the plugin's repo, for an emulator that needs more beside it, such as a host for downloads. harness policy test builds it. The default is emulator/cmd"`
 	Runs       []PluginRun `json:"runs" list:"nonempty" doc:"The configurations of the plugin. Every operation with use: read has to be reached by one of them"`
 }
 

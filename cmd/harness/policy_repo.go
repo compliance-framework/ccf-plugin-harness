@@ -192,7 +192,11 @@ func runPolicyTest(e env, args []string) error {
 	if err != nil {
 		return err
 	}
-	groups, more, err := p.groups(which)
+	config, err := readFile(filepath.Join(p.plugin, "e2e", "plugin.yaml"), contract.ParsePluginE2E)
+	if err != nil {
+		return err
+	}
+	groups, more, err := p.groups(config, which)
 	if err != nil {
 		return err
 	}
@@ -212,7 +216,7 @@ func runPolicyTest(e env, args []string) error {
 		}
 	}
 	p.reportsGo = kept
-	err = p.test(ctx, private, *out, *agent, level, groups)
+	err = p.test(ctx, private, *out, *agent, level, config.Emulator, groups)
 	if kept && err == nil {
 		return os.RemoveAll(*out)
 	}
@@ -229,12 +233,7 @@ type group struct {
 }
 
 // groups finds the configuration for each check. A scenario runs once: that every way to sign in works is for the plugin's own tests.
-func (p *policyRepo) groups(which []policyrepo.Policy) ([]group, []policyrepo.Problem, error) {
-	file := filepath.Join(p.plugin, "e2e", "plugin.yaml")
-	config, err := readFile(file, contract.ParsePluginE2E)
-	if err != nil {
-		return nil, nil, err
-	}
+func (p *policyRepo) groups(config *contract.PluginE2E, which []policyrepo.Policy) ([]group, []policyrepo.Problem, error) {
 	var out []group
 	var problems []policyrepo.Problem
 	for _, one := range which {
@@ -257,8 +256,9 @@ func (p *policyRepo) groups(which []policyrepo.Policy) ([]group, []policyrepo.Pr
 	return out, problems, nil
 }
 
-// test builds the programs, starts the emulator and has harness policy check look at each group.
-func (p *policyRepo) test(ctx context.Context, private, out, agent string, level report.Level, groups []group) error {
+// test builds the programs, starts the emulator and has harness policy check look at each group. main is the folder of the
+// emulator's main program in the plugin's repo, or empty for the one of emulator/.
+func (p *policyRepo) test(ctx context.Context, private, out, agent string, level report.Level, main string, groups []group) error {
 	if level != report.Warn {
 		fmt.Fprintf(p.stderr, "harness: building %s, its emulator and the agent. The first time takes longer\n", p.repo.Checks.Plugin)
 	}
@@ -272,7 +272,7 @@ func (p *policyRepo) test(ctx context.Context, private, out, agent string, level
 			if err := p.specTool(p.emulator(), "").Fetch(ctx); err != nil { // the emulator embeds every subset
 				return disagreed(err)
 			}
-			return p.buildEmulator(ctx, p.emulator(), emulator)
+			return p.buildEmulatorOf(ctx, main, emulator)
 		},
 	}
 	if agent == "" {
@@ -352,6 +352,17 @@ func (p *policyRepo) test(ctx context.Context, private, out, agent string, level
 	}
 	if worst > 0 {
 		return &exitError{code: worst}
+	}
+	return nil
+}
+
+// buildEmulatorOf builds the emulator that e2e/plugin.yaml names, or the one of emulator/ when it names none.
+func (p *policyRepo) buildEmulatorOf(ctx context.Context, main, binary string) error {
+	if main == "" {
+		return p.buildEmulator(ctx, p.emulator(), binary)
+	}
+	if _, err := p.goRun(ctx, filepath.Join(p.plugin, filepath.FromSlash(main)), nil, "build", "-o", binary, "."); err != nil {
+		return fmt.Errorf("e2e/plugin.yaml: emulator: %s does not build: %w", main, err)
 	}
 	return nil
 }
