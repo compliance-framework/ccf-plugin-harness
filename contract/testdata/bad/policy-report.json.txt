@@ -1,0 +1,15 @@
+-- a result that nobody gives
+"result": "other-outcome"
+=>
+"result": "passed"
+? scenarios[0].result: must be as-expected or other-outcome or no-evidence or not-judged
+-- a reason that nobody knows
+"reason": ""
+=>
+"reason": "because"
+? scenarios[0].reason: must be other-violation or agent-ended-well or skipped or
+-- notes that are no list
+"notes": ["the policy can have taken the zone Local, which was UTC+01:00 here"]
+=>
+"notes": "none"
+? scenarios[0].notes

@@ -68,7 +68,7 @@ func (d declared) Names(string, int) map[string]bool {
 func exchange(op string, verdict contract.Verdict, changes ...func(*Exchange)) Exchange {
 	e := Exchange{
 		Time: start, Duration: 4 * time.Millisecond, Mode: "endpoint", Spec: "rest", Host: "api.github.com", Verdict: verdict,
-		Match: codec.Match{Op: op, Path: "/" + op + "/{id}", Status: codec.Scoped}, Names: declared{"login", "teams", "name"},
+		Match: codec.Match{Op: op, Path: "/" + op + "/{id}", Status: codec.Scoped, Pages: []codec.Page{{List: op}}}, Names: declared{"login", "teams", "name"},
 		Request:  &codec.Request{Method: "GET", Path: "/" + op, RawQuery: "per_page=2", Header: http.Header{"Accept": {"*/*"}, "Authorization": {"Bearer " + token}, "Cookie": {"a=b"}}},
 		Auth:     contract.RecordedAuth{Kind: "pat", Scheme: "bearer", WellFormed: true},
 		Response: &codec.Response{Status: 200, Header: http.Header{"Content-Type": {"application/json"}, "X-Ratelimit-Remaining": {"4999"}, "X-Other": {"x"}}, Body: []byte(`{"login": "example-org"}`)},

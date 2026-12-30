@@ -12,7 +12,7 @@ import (
 // Index lists what a full specification has. The vendored subset holds the scoped operations only, so
 // without the index "not in the scope" and "not in the specification" would look the same.
 type Index struct {
-	Format string `json:"format" enum:"openapi|graphql|protobuf"`
+	Format string `json:"format" enum:"openapi|graphql|protobuf" doc:"The format of the specification, which says which of the other fields there are"`
 
 	Operations []IndexOperation `json:"operations,omitzero" doc:"openapi and protobuf: every operation, sorted by id"`
 
@@ -25,7 +25,7 @@ type Index struct {
 // IndexOperation is one operation of an OpenAPI specification, or one method of a service in a .proto file.
 type IndexOperation struct {
 	ID           string   `json:"id" rule:"text" doc:"The operationId, or the method and the path when it has none; for protobuf <package>.<Service>/<Method>"`
-	Method       string   `json:"method" enum:"GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE"`
+	Method       string   `json:"method" enum:"GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE" doc:"The HTTP method; for protobuf it is POST"`
 	Path         string   `json:"path" rule:"text" doc:"The path's template"`
 	MultiSegment []string `json:"multiSegment,omitempty" list:"unique" doc:"The path parameters that can hold a /"`
 
@@ -42,7 +42,7 @@ const (
 
 // RESTForm is a REST call that is the same as a call of a method.
 type RESTForm struct {
-	Method string `json:"method" enum:"GET|PUT|POST|DELETE|PATCH"`
+	Method string `json:"method" enum:"GET|PUT|POST|DELETE|PATCH" doc:"The HTTP method of the call"`
 	Path   string `json:"path" rule:"text" doc:"The path's template, such as /v1/{parent=projects/*}/assets"`
 	Body   string `json:"body,omitempty" rule:"text" doc:"The field of the request that the body holds, or * for all that the path does not have"`
 }

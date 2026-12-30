@@ -105,8 +105,8 @@ type Balance { value: Int! }
 	}
 }
 
-// The plan that README shows is one that can be built, and its file is what the hash says.
-func TestThePlanOfTheREADME(t *testing.T) {
+// The plan that docs/graphql.md shows is one that can be built, and its file is what the hash says.
+func TestThePlanOfTheDocs(t *testing.T) {
 	t.Parallel()
 	const schema = `type Query { organization(login: String!): Organization }
 type Organization { login: String!, teams(first: Int, after: String): TeamConnection! }
@@ -116,11 +116,11 @@ type UserConnection { nodes: [User!]!, pageInfo: PageInfo! }
 type User { login: String! }
 type PageInfo { hasNextPage: Boolean!, endCursor: String }
 `
-	readme, err := os.ReadFile("../../README.md")
+	page, err := os.ReadFile("../../docs/graphql.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, text, _ := strings.Cut(string(readme), "```yaml\napiVersion: plugins.ccf.dev/")
+	_, text, _ := strings.Cut(string(page), "```yaml\napiVersion: plugins.ccf.dev/")
 	text, _, _ = strings.Cut(text, "```\n")
 	plan := filepath.Join(t.TempDir(), "scope.yaml")
 	if err := os.WriteFile(plan, []byte("apiVersion: plugins.ccf.dev/"+text), 0o644); err != nil {

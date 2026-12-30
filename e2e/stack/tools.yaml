@@ -1,0 +1,25 @@
+# The tools of the image, at /tools/NAME. The checksums are those of the files behind url, by architecture.
+# The files are for Linux. Elsewhere `harness env` builds module at the same version.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Tools
+tools:
+  - name: opa
+    version: 1.21.3 # what the shared workflows build a release with
+    module: github.com/open-policy-agent/opa
+    licence: { spdx: Apache-2.0, url: "https://raw.githubusercontent.com/open-policy-agent/opa/v1.21.3/LICENSE", sha256: c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08 }
+    files:
+      amd64: { url: "https://github.com/open-policy-agent/opa/releases/download/v1.21.3/opa_linux_amd64_static", sha256: add7c9dcf56e1ce1538426a6ee595ea1cc7ee830bbedd4c23219825b02b19a79 }
+      arm64: { url: "https://github.com/open-policy-agent/opa/releases/download/v1.21.3/opa_linux_arm64_static", sha256: 45c8734a41436bf21d82453c2aa7b0ad47c150e8237310b8665e8b5a01305fc0 }
+  - name: goreleaser
+    version: 2.20.6 # what the shared workflows pin
+    module: github.com/goreleaser/goreleaser/v2
+    licence: { spdx: MIT, member: LICENSE.md } # member: a file of the archive
+    files:
+      amd64: { url: "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_x86_64.tar.gz", member: goreleaser, sha256: 73322553fcadde34cb79b8f889d97f08065d9eb33d54aa99a14500fd3c3def02 }
+      arm64: { url: "https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_arm64.tar.gz", member: goreleaser, sha256: c2186d626995175f51927d895e2a596dd2cf9da3be076349a39a20e7e0562b1b }
+  - name: gooci
+    version: 0.0.12 # its repo has no licence file
+    module: github.com/compliance-framework/gooci
+    files:
+      amd64: { url: "https://github.com/compliance-framework/gooci/releases/download/v0.0.12/gooci_0.0.12_linux_amd64.tar.gz", member: gooci, sha256: 323d0f429ac905fe66a2f7875cc580d68092cb53aed4e239e046f4641c0f9183 }
+      arm64: { url: "https://github.com/compliance-framework/gooci/releases/download/v0.0.12/gooci_0.0.12_linux_arm64.tar.gz", member: gooci, sha256: 5fe886dbe9795cb76b15420f2b208eef6ed555c5c71aaa1479638d18b63ceafd }

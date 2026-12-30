@@ -121,13 +121,26 @@ func Replace(dir string, list ...Own) error {
 	return nil
 }
 
+// RemoveKnown takes away a file that the harness wrote before, by known, which is as in Own. Any other file stays, and is no
+// error: Replace refuses it.
+func RemoveKnown(dir, name string, known func(have []byte) bool) error {
+	have, err := Read(os.DirFS(dir), name)
+	if err != nil || !known(have) {
+		return nil //nolint:nilerr // whoever writes the file says what is wrong with it
+	}
+	return Remove(dir, name)
+}
+
 // Mark is the line that the harness puts before the first block of a PEM file. Readers of PEM skip what stands there.
 const Mark = "# Written by ccf-plugin-harness, which replaces this file when it starts again.\n"
 
 // PEM is a file of PEM blocks with the mark, by which it is known again.
 func PEM(name string, blocks []byte, perm fs.FileMode) Own {
-	return Own{Name: name, Data: append([]byte(Mark), blocks...), Perm: perm, Known: func(have []byte) bool { return bytes.HasPrefix(have, []byte(Mark)) }}
+	return Own{Name: name, Data: append([]byte(Mark), blocks...), Perm: perm, Known: HasMark}
 }
+
+// HasMark knows a file of PEM.
+func HasMark(have []byte) bool { return bytes.HasPrefix(have, []byte(Mark)) }
 
 // Remove takes a regular file away. One that is not there is no error.
 func Remove(dir, name string) error {

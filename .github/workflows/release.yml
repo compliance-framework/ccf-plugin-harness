@@ -1,0 +1,25 @@
+# Publishes a release: the programs as archives on the GitHub release, and the image
+# ghcr.io/compliance-framework/ccf-plugin-harness for amd64 and arm64 as X.Y.Z, X.Y, X and latest. A release candidate is
+# X.Y.Z-rcN only.
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  archives:
+    uses: compliance-framework/workflows/.github/workflows/release-go-lib.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      contents: write
+      packages: write # its last step removes old previews
+    secrets: inherit
+
+  image:
+    uses: compliance-framework/workflows/.github/workflows/release-go-image.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      contents: read
+      packages: write
+    secrets: inherit

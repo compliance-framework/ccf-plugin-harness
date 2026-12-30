@@ -109,7 +109,7 @@ func TestLaterPages(t *testing.T) {
 	c := newCodec(t, folder(t))
 	op := &operation{ScopeOperation: contract.ScopeOperation{ID: "a", Pagination: contract.PaginationLink}}
 	for _, query := range []string{"", "page=1", "page=0", "cursor=", "offset=0", "other=2"} {
-		if c.nextPage(op, query) {
+		if c.page(op, &codec.Request{RawQuery: query}).At != "" {
 			t.Errorf("%q asks for a later page", query)
 		}
 	}
@@ -139,5 +139,54 @@ func TestTheFirstPage(t *testing.T) {
 		if next := c.Identify(request(list+"?page=1", "")).NextPage; next != (tc.want == 0) {
 			t.Errorf("%s: page 1 is one after the first: %v", name, next)
 		}
+	}
+}
+
+// Two lists of one operation are told from each other by all that does not lead to a page, and two pages of one by what does.
+func TestWhichListAPageIsOf(t *testing.T) {
+	f, err := contract.Open(refemu.Contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Config.Pages = nil
+	c := newCodec(t, f)
+	page := func(path, query, body string) codec.Page {
+		m := c.Identify(&codec.Request{Method: "GET", Path: path, RawQuery: query, Body: []byte(body)})
+		if len(m.Pages) != 1 || m.Pages[0].List != "teams/list" || m.NextPage != (m.Pages[0].At != "") {
+			t.Fatalf("%s?%s: got %+v", path, query, m)
+		}
+		return m.Pages[0]
+	}
+	first := page("/orgs/a/teams", "team_type=x&per_page=2", `{"a": 1, "b": 2}`)
+	for name, tc := range map[string]struct {
+		page        codec.Page
+		same, later bool
+	}{
+		"the next":             {page("/orgs/a/teams", "page=2&per_page=2&team_type=x", `{"b": 2, "a": 1}`), true, true},
+		"another size":         {page("/orgs/a/teams", "page=2&per_page=9&team_type=x", `{"a": 1, "b": 2}`), true, true},
+		"the first, by number": {page("/orgs/a/teams", "page=1&team_type=x", `{"a": 1, "b": 2}`), true, false},
+		"of another path":      {page("/orgs/b/teams", "page=2&team_type=x", `{"a": 1, "b": 2}`), false, true},
+		"another filter":       {page("/orgs/a/teams", "page=2&team_type=y", `{"a": 1, "b": 2}`), false, true},
+		"no filter":            {page("/orgs/a/teams", "page=2", `{"a": 1, "b": 2}`), false, true},
+		"another body":         {page("/orgs/a/teams", "page=2&team_type=x", `{"a": 1}`), false, true},
+	} {
+		if (tc.page.Of == first.Of) != tc.same || (tc.page.At != "") != tc.later {
+			t.Errorf("%s: got %+v beside %+v", name, tc.page, first)
+		}
+		if tc.page.Continues(first.Of) {
+			t.Errorf("%s: a page by its number says all of its list", name)
+		}
+	}
+	if a, b := page("/orgs/a/teams", "page=2", ""), page("/orgs/a/teams", "page=3", ""); a.At == b.At || a.Of != b.Of {
+		t.Errorf("two pages of one list: %+v and %+v", a, b)
+	}
+	first = page("/orgs/a/teams", "team_type=x&q=1", `{"a": 1}`)
+	for query, want := range map[string]bool{"cursor=c": true, "cursor=c&q=1": true, "cursor=c&q=1&team_type=x": true, "cursor=c&q=2": false, "cursor=c&other=1": false, "cursor=c&page=2": false, "marker=c": false} {
+		if got := page("/orgs/a/teams", query, "").Continues(first.Of); got != want {
+			t.Errorf("%s: continues %v", query, got)
+		}
+	}
+	if page("/orgs/b/teams", "cursor=c", "").Continues(first.Of) || page("/orgs/a/teams", "cursor=c", `{"a": 2}`).Continues(first.Of) {
+		t.Error("a cursor goes on with a list of another path, or with another body")
 	}
 }

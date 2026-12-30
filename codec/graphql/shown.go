@@ -1,6 +1,7 @@
 package graphql
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"net/http"
@@ -44,7 +45,11 @@ func (c *Codec) Shown(req *codec.Request, m codec.Match, resp *codec.Response) c
 			continue
 		}
 		j.shown = map[string]bool{root + "." + field.Name: true} // the scope can list it too
-		j.has, j.more, j.turns, j.from = map[string]bool{}, map[string]bool{}, &turns{}, id
+		j.has, j.seen, j.turns, j.from = map[string]bool{}, map[codec.ShownPage]bool{}, &turns{}, id
+		j.at = within{}.field(around(j.call, field.All[0]))
+		if j.text == "" {
+			j.text = textOf(j.call)
+		}
 		j.value(def.Type, field, data[field.Key], "/data/"+field.Key)
 		if !slices.Contains(out.Ops, id) {
 			out.Ops = append(out.Ops, id)
@@ -59,15 +64,18 @@ func (c *Codec) Shown(req *codec.Request, m codec.Match, resp *codec.Response) c
 				out.Has = append(out.Has, one)
 			}
 		}
-		for _, list := range slices.Sorted(maps.Keys(j.more)) {
-			if one := (codec.ShownField{Op: id, Field: list}); op.Pagination != contract.PaginationNone {
-				out.More = append(out.More, one)
+		if op.Pagination != contract.PaginationNone {
+			for _, page := range slices.SortedFunc(maps.Keys(j.seen), func(a, b codec.ShownPage) int {
+				return cmp.Or(comparePages(a.Page, b.Page), cmp.Compare(a.Place, b.Place))
+			}) {
+				page.Op = id
+				out.Pages = append(out.Pages, page)
 			}
 		}
 		if op.Pagination != contract.PaginationNone && j.turns.lists && !j.turns.told {
 			out.Silent = append(out.Silent, id)
 		}
-		w := walk{Codec: c, call: j.call, scoped: map[string]bool{}, fields: map[string]bool{}, visited: map[string]bool{}, asked: map[string]bool{}}
+		w := walk{Codec: c, call: j.call, scoped: map[string]bool{}, fields: map[string]bool{}, visited: map[string]bool{}, asked: map[codec.Page]bool{}}
 		for _, one := range field.All {
 			w.pages(id, base(c.index.Fields[root+"."+field.Name]), one)
 			w.selection(base(c.index.Fields[root+"."+field.Name]), one.SelectionSet, false)

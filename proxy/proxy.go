@@ -21,6 +21,7 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/admin"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/google"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
@@ -42,8 +43,11 @@ type Options struct {
 	Roots        []byte       // the PEM of the roots that go before the run's own authority in CAFile
 	Credentials  *Credentials // the emulator's; without them no JWT is accepted
 	Authority    *Authority   // of the process; nil: the run has its own
+	Names        []string     // of the endpoint, beside localhost, that its certificate has: words without a dot, such as the name of a service in compose
+	OwnAddresses bool         // the certificate also has the private addresses of the machine, for clients on a network without names
 	PublicURL    string       // how clients reach it, when that is not the address that they send
 	OtherScope   bool         // the scope is not the folder's own, so it is not compared with the emulator's
+	Run          string       // the name of this run, for contract.RunHeader; empty: there is none
 	Log          func(string)
 	Watch        Watcher // nil: nobody does
 
@@ -95,7 +99,7 @@ type Proxy struct {
 // Start listens and serves until Close.
 func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if o.dial == nil {
-		o.dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+		o.dial = dialer()
 	}
 	if o.Mode == "" {
 		o.Mode = ModeEndpoint
@@ -105,6 +109,12 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	if o.Mode == ModeForward && o.Authority != nil {
 		return nil, fmt.Errorf("the authority of a process signs for no host of a vendor, so the mode forward needs one of the run")
+	}
+	if o.Authority != nil && (len(o.Names) > 0 || o.OwnAddresses) {
+		return nil, fmt.Errorf("the authority of a process signs for this machine only, so a proxy with other names needs one of the run")
+	}
+	if err := checkNames(o.Names); err != nil {
+		return nil, err
 	}
 	if o.Log == nil {
 		o.Log = func(string) {}
@@ -137,7 +147,13 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		p.public.Path = ""
 	}
 	if p.authority = o.Authority; p.authority == nil {
-		if p.authority, err = newAuthority(p.routes.Hosts()); err != nil {
+		var own []net.IP
+		if o.OwnAddresses {
+			if own, err = privateAddresses(); err != nil {
+				return nil, err
+			}
+		}
+		if p.authority, err = authorityOf(p.routes.Hosts(), o.Names, own); err != nil {
 			return nil, err
 		}
 	}
@@ -352,6 +368,7 @@ func (p *Proxy) serveExchange(w http.ResponseWriter, r *http.Request, host strin
 	}
 	e.Duration = time.Since(e.Time)
 	e.Auth = recordedAuth(e.Request, e.Match.Op, p.options.Credentials, p.options.Folder)
+	p.options.Credentials.see(&e, p.options.Folder.SignIn)
 	p.reported(p.options.Report.Add(e)) // before the client goes on, so that it finds its record
 	if p.options.Watch != nil {
 		p.options.Watch.Answered(e, status)
@@ -486,7 +503,9 @@ func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Ro
 	if scoped && e.Verdict == contract.OK {
 		if pager, ok := route.Codec.(codec.Pager); ok {
 			more, told := pager.More(e.Match.Op, e.Request, resp)
-			e.More, e.Silent = more, !told
+			if e.More, e.Silent = more, !told; more {
+				e.Next = pager.Next(e.Match.Op, e.Request, resp)
+			}
 		}
 		if teller, ok := route.Codec.(codec.Teller); ok {
 			e.Has, e.Lacks = teller.Fields(e.Match.Op, resp)
@@ -597,8 +616,21 @@ func (e *OtherContractError) Error() string {
 }
 
 // Info asks the emulator what it is.
-func (p *Proxy) Info(ctx context.Context) (*contract.Info, error) {
-	resp, err := p.upstream.send(ctx, &codec.Request{Method: http.MethodGet, Path: contract.InfoPath}, http.Header{})
+func (p *Proxy) Info(ctx context.Context) (*contract.Info, error) { return p.upstream.info(ctx) }
+
+// Asker gives a function that asks the emulator at an address what it is, for whoever has no proxy yet.
+func Asker(ctx context.Context, address string, allowPrivate bool) (func(context.Context) (*contract.Info, error), error) {
+	u, err := newUpstream(ctx, address, allowPrivate, dialer())
+	if err != nil {
+		return nil, err
+	}
+	return u.info, nil
+}
+
+func dialer() dialFunc { return (&net.Dialer{Timeout: 10 * time.Second}).DialContext }
+
+func (u *upstream) info(ctx context.Context) (*contract.Info, error) {
+	resp, err := u.ask(ctx, http.MethodGet, contract.InfoPath, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -616,9 +648,24 @@ func (p *Proxy) Info(ctx context.Context) (*contract.Info, error) {
 	return &info, nil
 }
 
+// Load puts the emulator back into its baseline, and changes it by a scenario; nil changes nothing.
+func (p *Proxy) Load(ctx context.Context, s *contract.Scenario) error {
+	emulator := admin.Client{Send: func(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+		resp, err := p.upstream.ask(ctx, method, path, body)
+		if err != nil {
+			return 0, nil, err
+		}
+		return resp.Status, resp.Body, nil
+	}}
+	if err := emulator.Reset(ctx); err != nil || s == nil {
+		return err
+	}
+	return emulator.Seed(ctx, s)
+}
+
 // NeverHit asks the emulator which of the faults that it has hit no call.
 func (p *Proxy) NeverHit(ctx context.Context) ([]contract.Fault, error) {
-	resp, err := p.upstream.send(ctx, &codec.Request{Method: http.MethodGet, Path: contract.FaultsPath}, http.Header{})
+	resp, err := p.upstream.ask(ctx, http.MethodGet, contract.FaultsPath, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -681,6 +728,9 @@ func (p *Proxy) serveReady(w http.ResponseWriter, r *http.Request) {
 		status, state = http.StatusServiceUnavailable, map[string]string{"state": "not-ready", "reason": err.Error()}
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if p.options.Run != "" {
+		w.Header().Set(contract.RunHeader, p.options.Run)
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(state)
 }

@@ -162,5 +162,8 @@ func hasMore(c *Codec, op string, resp *codec.Response) bool {
 	if !told {
 		panic("nobody tells whether " + op + " has a next page")
 	}
+	if next := c.Next(op, nil, resp); len(next) == 1 != more {
+		panic(op + " does not give what leads to its next page")
+	}
 	return more
 }

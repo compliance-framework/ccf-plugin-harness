@@ -1,0 +1,14 @@
+# Cuts the next release candidate (vX.Y.Z-rcN) of the version that the open release pull request proposes. By hand.
+name: cut-prerelease
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  cut:
+    uses: compliance-framework/workflows/.github/workflows/cut-prerelease.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      contents: read
+    secrets: inherit

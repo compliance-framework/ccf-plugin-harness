@@ -51,15 +51,26 @@ func runScopeProject(e env, args []string) error {
 	flags := flag.NewFlagSet("scope project", flag.ContinueOnError)
 	manifest := flags.String("manifest", "", "the plugin's scope.yaml")
 	commit := flags.String("commit", "", "the commit that scope.yaml was read at")
-	out := flags.String("out", "", "the scope.json to write")
+	out := flags.String("out", "", "the scope.json to write, or with --policies the checks.json")
+	policies := flags.String("policies", "", "a policy repo of the plan: write its checks.json, which harness policy check takes in the place of the plan")
 	var operations operationList
 	flags.Var(&operations, "operations", "only these operations of the plan, separated by commas; the others of --out stay (default: the whole plan)")
 	if err := e.parse(flags, args, "manifest", "commit", "out"); err != nil {
 		return err
 	}
+	if given(flags, "policies") && (*policies == "" || operations.ids != nil) {
+		return usagef("scope project: --policies names a policy repo, and does not go with --operations")
+	}
 	plan, err := readPlan(*manifest, *commit)
 	if err != nil {
 		return err
+	}
+	if *policies != "" {
+		checks, err := specs.ProjectChecks(plan, *policies)
+		if err != nil {
+			return err
+		}
+		return writeProjection(*out, checks)
 	}
 	have, err := readFile(*out, contract.ParseScope)
 	if errors.Is(err, fs.ErrNotExist) || operations.ids == nil {
@@ -72,26 +83,45 @@ func runScopeProject(e env, args []string) error {
 	if err != nil {
 		return err
 	}
-	data, err := contract.JSON(scope)
+	return writeProjection(*out, scope)
+}
+
+// writeProjection writes what a plan gives, in a folder that may not be there yet.
+func writeProjection(file string, v any) error {
+	data, err := contract.JSON(v)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	return files.Write(filepath.Dir(*out), filepath.Base(*out), data, 0o644)
+	return files.Write(filepath.Dir(file), filepath.Base(file), data, 0o644)
+}
+
+// given tells whether a flag is there, also when it is empty, as with a variable of a script that is not set.
+func given(flags *flag.FlagSet, name string) (there bool) {
+	flags.Visit(func(f *flag.Flag) { there = there || f.Name == name })
+	return there
 }
 
 func runScopeCheck(e env, args []string) error {
 	flags := flag.NewFlagSet("scope check", flag.ContinueOnError)
 	dir := flags.String("dir", "", "the emulator's folder; alone, its scope is checked against its own files, without the network")
 	manifest := flags.String("manifest", "", "the plugin's scope.yaml; alone, it is checked against the specifications that it names, which are downloaded")
+	policies := flags.String("policies", "", "with --manifest and --checks: the policy repo that the file is of")
+	checks := flags.String("checks", "", "with --manifest and --policies: the checks.json, which has to be what the plan gives")
 	var operations operationList
 	texts := licenceTexts{}
 	flags.Var(texts, "licence-text", "with --manifest alone: as for harness init emulator, which will need it too")
 	flags.Var(&operations, "operations", "with both: only these operations have to be as the plan has them (default: all, and the pins too)")
 	if err := e.parse(flags, args); err != nil {
 		return err
+	}
+	if given(flags, "policies") || given(flags, "checks") {
+		if *policies == "" || *checks == "" || *manifest == "" || *dir != "" || operations.ids != nil || len(texts) > 0 {
+			return usagef("scope check: --policies and --checks go together, with --manifest and nothing else")
+		}
+		return checkChecks(*manifest, *policies, *checks)
 	}
 	if *dir == "" && *manifest == "" || operations.ids != nil && (*dir == "" || *manifest == "") {
 		return usagef("scope check: give --dir, --manifest or both; --operations needs both")
@@ -128,6 +158,19 @@ func runScopeCheck(e env, args []string) error {
 		return nil
 	}
 	return disagreed(specs.CheckProjection(folder, plan, operations.ids, func(text string) { fmt.Fprintln(e.stderr, "harness: warning:", text) }))
+}
+
+// checkChecks compares the checks.json of a policy repo with the plan.
+func checkChecks(manifest, repo, file string) error {
+	plan, err := readPlan(manifest, strings.Repeat("0", 40)) // the comparison does not look at the commit
+	if err != nil {
+		return err
+	}
+	have, err := readFile(file, contract.ParsePolicyChecks)
+	if err != nil {
+		return err
+	}
+	return disagreed(specs.CheckChecks(have, plan, repo))
 }
 
 // checkPlan compares a plan with its specifications, and then tries to build it. Whatever keeps it from being built

@@ -269,7 +269,7 @@ func (o *outcome) compareEach(want []any, keys []string, items []any, beside eac
 		}
 		for _, key := range slices.Sorted(maps.Keys(of)) {
 			if !slices.Contains(keys, key) {
-				return fmt.Sprintf("expect: %s under fields has a value for %s, which is no object of the answer", name, said.Value(key))
+				return fmt.Sprintf("expect: %s under fields has a value for %s, which is no object of the answer. A key is written as in a scenario: that of an object with a parent has the parent's before it, as PARENT/KEY", name, said.Value(key))
 			}
 		}
 		values[name] = of

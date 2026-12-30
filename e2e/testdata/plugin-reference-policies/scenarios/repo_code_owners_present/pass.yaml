@@ -1,0 +1,7 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: repo-code-owners-present-pass, description: "A repository with a CODEOWNERS file" }
+extends: baseline
+state:
+  content: [{ key: example-org/example-app/.github/CODEOWNERS, merge: { size: 11 } }]
+check: { id: repo_code_owners_present, outcome: pass, subject: { organization: example-org, repository: example-app } }

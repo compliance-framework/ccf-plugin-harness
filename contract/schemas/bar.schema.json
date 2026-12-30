@@ -6,8 +6,8 @@
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "version", "verdicts", "findings"],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["FidelityBar"]},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["FidelityBar"]},
     "version": {"description": "Goes up with every change of a value", "type": "integer", "minimum": 1},
     "verdicts": {
       "description": "The verdicts that fail a run",
@@ -16,6 +16,7 @@
       "required": ["fail"],
       "properties": {
         "fail": {
+          "description": "Each of these fails a run. Only ok is not among them",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,

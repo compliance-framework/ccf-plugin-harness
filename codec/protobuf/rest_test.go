@@ -64,6 +64,14 @@ func TestCheckRESTRequest(t *testing.T) {
 			t.Errorf("%s: got %+v", call, m)
 		}
 	}
+	// Which list it is of is all that the request says beside the page and its size.
+	page := func(call string) codec.Page { return c.Identify(rest(call, "")).Pages[0] }
+	first := page(north)
+	for call, same := range map[string]bool{north + "?pageToken=x": true, north + "?page_token=x&pageSize=2": true, strings.Replace(north, "north", "south", 1) + "?pageToken=x": false} {
+		if got := page(call); got.List != list || got.At != "x" || (got.Of == first.Of) != same || got.Loose {
+			t.Errorf("%s: got %+v beside %+v", call, got, first)
+		}
+	}
 }
 
 func TestRESTBodies(t *testing.T) {

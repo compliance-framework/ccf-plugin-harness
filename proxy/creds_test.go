@@ -23,6 +23,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/secret"
+	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
 
 func newKey(t *testing.T) *rsa.PrivateKey {
@@ -63,6 +64,155 @@ func writeCreds(t *testing.T, key *rsa.PrivateKey) string {
 		}
 	}
 	return filepath.Join(dir, "creds.json")
+}
+
+// Wherever the token of an actor stands, its call is one of the actor.
+func TestWhichActorsSignedIn(t *testing.T) {
+	const actor = "emu_ActorActorActorActorAc03"
+	basic := func(s string) string { return "Basic " + base64.StdEncoding.EncodeToString([]byte(s)) }
+	for name, tc := range map[string]struct {
+		r    codec.Request
+		want bool
+	}{
+		"a token":            {codec.Request{Header: http.Header{"Authorization": {"Bearer " + actor}}}, true},
+		"a key":              {codec.Request{Header: http.Header{"X-Key": {actor}}}, true},
+		"a key in the query": {codec.Request{RawQuery: "a=b&key=" + actor}, true},
+		"a password":         {codec.Request{Header: http.Header{"Authorization": {basic("user:" + actor)}}}, true},
+		"a user":             {codec.Request{Header: http.Header{"Authorization": {basic(actor + ":X")}}}, true},
+		"a client's secret":  {codec.Request{Body: []byte("grant_type=client_credentials&client_secret=" + actor)}, true},
+		"another token":      {codec.Request{Header: http.Header{"Authorization": {"Bearer " + token}}}, false},
+		"nothing":            {codec.Request{}, false},
+	} {
+		creds, err := ReadCredentials(writeCreds(t, newKey(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if creds.see(&report.Exchange{Request: &tc.r}, contract.SignIn{}); creds.Used("limited") != tc.want || creds.Used("other") {
+			t.Errorf("%s: got %v", name, creds.used)
+		}
+	}
+	var none *Credentials
+	none.see(&report.Exchange{Request: &codec.Request{}}, contract.SignIn{})
+}
+
+// What counts as refused is what the emulator may not give to this credential, and not what a fault plays or what is not there.
+func TestWhatIsRefusedToAnActor(t *testing.T) {
+	const actor, issued = "emu_ActorActorActorActorAc03", "emu_IssuedIssuedIssuedIssued05"
+	signIn := contract.SignIn{Token: &contract.TokenCall{Op: "oauth2/token"}}
+	call := func(op, token string, status int, more ...string) *report.Exchange {
+		e := &report.Exchange{Match: codec.Match{Op: op}, Verdict: contract.OK, Request: &codec.Request{Header: http.Header{"Authorization": {"Bearer " + token}}}, Response: &codec.Response{Status: status, Header: http.Header{}}}
+		for _, kind := range more {
+			e.Response.Header.Set(contract.FaultHeader, kind)
+		}
+		return e
+	}
+	withErrors := func(e *report.Exchange, n int) *report.Exchange { e.Shown = &codec.Shown{Errors: n}; return e }
+	got := call("oauth2/token", actor, 200)
+	got.Response.Body = []byte(`{"access_token": "` + issued + `"}`)
+	wrong := withErrors(call("a", actor, 200), 1)
+	wrong.Verdict = contract.RequestViolation
+	inGRPC := call("a", actor, 200)
+	inGRPC.Request.Header.Set("Content-Type", "application/grpc")
+	inGRPC.Response.Header.Set("Grpc-Status", "7")
+	for name, tc := range map[string]struct {
+		calls []*report.Exchange
+		want  bool
+	}{
+		"403":                            {[]*report.Exchange{call("a", actor, 200), call("a", actor, 403), call("a", actor, 200)}, true},
+		"401":                            {[]*report.Exchange{call("a", actor, 401)}, true},
+		"an error of GraphQL":            {[]*report.Exchange{withErrors(call("a", actor, 200), 1)}, true},
+		"PERMISSION_DENIED":              {[]*report.Exchange{inGRPC}, true},
+		"a token that the actor got":     {[]*report.Exchange{got, call("a", issued, 403)}, true},
+		"the same without its exchange":  {[]*report.Exchange{call("a", actor, 200), call("a", issued, 403)}, false},
+		"a good answer":                  {[]*report.Exchange{withErrors(call("a", actor, 200), 0)}, false},
+		"404":                            {[]*report.Exchange{call("a", actor, 404)}, false},
+		"a fault":                        {[]*report.Exchange{call("a", actor, 403, "status")}, false},
+		"a query that is wrong":          {[]*report.Exchange{wrong}, false},
+		"the one that may do everything": {[]*report.Exchange{call("a", actor, 200), call("a", token, 403)}, false},
+		"no answer":                      {[]*report.Exchange{{Request: call("a", actor, 1).Request}}, false},
+	} {
+		creds, err := ReadCredentials(writeCreds(t, newKey(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range tc.calls {
+			creds.see(e, signIn)
+		}
+		if creds.Refused("limited") != tc.want || !creds.Used("limited") {
+			t.Errorf("%s: refused %v, used %v", name, creds.refused, creds.used)
+		}
+	}
+}
+
+// A client can have two ways to sign in, and take the other one for some of its calls.
+func TestCallsWithAnotherCredential(t *testing.T) {
+	const actor, issued = "emu_ActorActorActorActorAc03", "emu_IssuedIssuedIssuedIssued05"
+	key := newKey(t)
+	s := start(t, func(o *Options) {
+		creds, err := ReadCredentials(writeCreds(t, key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Credentials = creds
+	})
+	creds := s.options.Credentials
+	const members = "GET /orgs/a/members"
+	for _, tc := range []struct{ line, value, want string }{
+		{members, "Bearer " + actor, ""},
+		{members, "Bearer a-Token-From-Elsewhere-0123456789", ""},
+		{members, "Bearer " + token, "orgs/list-members"},
+		{members, "token emu_Issued", "orgs/list-members"},
+		{"POST /app/installations/1/access_tokens", "Bearer " + signedBy(t, key), "apps/create-installation-access-token"},
+	} {
+		creds.full = nil
+		creds.used = nil
+		s.call(t, tc.line, "Authorization: "+tc.value)
+		if got := strings.Join(creds.Unlimited(), " "); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.line, got, tc.want)
+		}
+	}
+	// The key of an App beside the key of an actor may do everything all the same.
+	creds.used, creds.full = nil, nil
+	if s.call(t, members, "Authorization: token emu_Issued", "X-Key: "+actor); len(creds.Unlimited()) != 1 || !creds.Used("limited") {
+		t.Errorf("got %q and %v", creds.Unlimited(), creds.used)
+	}
+	// A token that an actor got for its secret is not of the kind that may do everything.
+	creds.used, creds.full = nil, nil
+	signIn := contract.SignIn{Token: &contract.TokenCall{Op: "oauth2/token"}}
+	for _, one := range []struct{ op, token string }{{"oauth2/token", actor}, {"a", issued}} {
+		creds.see(&report.Exchange{Match: codec.Match{Op: one.op}, Auth: contract.RecordedAuth{Kind: contract.AuthOAuth2}, Request: &codec.Request{Header: http.Header{"Authorization": {"Bearer " + one.token}}},
+			Response: &codec.Response{Status: 200, Header: http.Header{}, Body: []byte(`{"access_token": "` + issued + `"}`)}}, signIn)
+	}
+	if got := creds.Unlimited(); len(got) > 0 {
+		t.Errorf("a token of an actor counts as one that may do everything: %q", got)
+	}
+}
+
+// An emulator writes its actors anew when a scenario is loaded.
+func TestActorsThatComeWithAScenario(t *testing.T) {
+	file := writeCreds(t, newKey(t))
+	creds, err := ReadCredentials(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const later = "emu_LaterLaterLaterLaterLa04"
+	if err := os.WriteFile(file, []byte(strings.Replace(string(data), `"limited": "emu_ActorActorActorActorAc03"`, `"later": "`+later+`"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := creds.Renew(file); err != nil {
+		t.Fatal(err)
+	}
+	creds.see(&report.Exchange{Request: &codec.Request{Header: http.Header{"Authorization": {"Bearer " + later}}}}, contract.SignIn{})
+	if !creds.Used("later") || creds.Actors["limited"] != "" {
+		t.Errorf("got %v of %v", creds.used, creds.Actors)
+	}
+	if creds.Renew(file+".none") == nil {
+		t.Error("a file that is not there is no error")
+	}
 }
 
 func TestCredentials(t *testing.T) {

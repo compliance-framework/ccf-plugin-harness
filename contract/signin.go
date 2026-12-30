@@ -59,6 +59,12 @@ func (s SignIn) isPending() bool { return len(s.Kinds) == 0 && !s.None }
 // TakesApp tells whether an App can sign in, or a scope that has no kind yet may get one.
 func (s SignIn) TakesApp() bool { return s.isPending() || s.Has(AuthGitHubApp) }
 
+// TakesActors tells whether a credential that may do less can sign in: its token stands in the place of a fixed token, of a key,
+// of a password or of a client's secret. An App and a client with a private key sign with a key that may do everything.
+func (s SignIn) TakesActors() bool {
+	return !s.None && (s.TakesFixedTokens() || s.Has(AuthAPIKey) || s.Has(AuthBasic) || s.Has(AuthOAuth2))
+}
+
 // TakesParam tells whether a request to an operation can have a key in a parameter of the query. A server that wants no
 // credential has parameters for it all the same.
 func (s SignIn) TakesParam(op, param string) bool {

@@ -173,7 +173,7 @@ func TestObjectsOfAStreamThatLookAlike(t *testing.T) {
 	if got := o.compareEach(alike, []string{"a", "b"}, alike, at("2", "1"), fields, nil, false); got != "" {
 		t.Errorf("the right ones in another order: %s", got)
 	}
-	if want := []string{"/*.gate: beside the list, and not compared; fields of expect can give the value"}; len(o.wary) == 0 || said.Show(o.wary[0], true) != want[0] {
+	if want := []string{"/*.gate: beside the list, and not compared; fields of expect can give the value for each object by its key: fields: { \"*.gate\": { KEY: VALUE } }"}; len(o.wary) == 0 || said.Show(o.wary[0], true) != want[0] {
 		t.Errorf("what nobody looked at: %q", o.wary)
 	}
 	fields["*.time"] = map[string]any{"a": "1", "b": "1"}

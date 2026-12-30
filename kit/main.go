@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/internal/said"
+	"github.com/compliance-framework/ccf-plugin-harness/kit/auth"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
 
@@ -71,6 +72,9 @@ func run(ctx context.Context, flags *flag.FlagSet, args []string, contractFiles 
 		register(s)
 		_, _ = fmt.Fprintf(stderr, "emulator: the contract files of %s are right\n", s.world.folder.Scope.Plugin)
 		return 0
+	}
+	if err := auth.RemoveOld(*creds); err != nil {
+		return fail(2, err)
 	}
 	options = append(options, WithCredsFile(*creds))
 	if err := os.MkdirAll(filepath.Dir(*creds), 0o700); err != nil {

@@ -140,17 +140,18 @@ func kitVersion() string {
 }
 
 func (s *Server) adminReset(body []byte, _ *http.Request) (any, error) {
-	name := s.scenario
+	name, split := s.scenario, false
 	if len(bytes.TrimSpace(body)) > 0 {
 		request, err := contract.ParseResetRequest(document("reset", body), body)
 		if err != nil {
 			return nil, err
 		}
+		split = request.SplitPages
 		if request.Scenario != "" {
 			name = request.Scenario
 		}
 	}
-	err := s.reset(name)
+	err := s.reset(name, split)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, &InvalidObjectError{At: "scenario", Rule: "the emulator has no scenario " + name}
 	}

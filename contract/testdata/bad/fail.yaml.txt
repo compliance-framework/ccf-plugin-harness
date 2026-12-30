@@ -19,3 +19,28 @@ state:
 tokenLife: 500ms
 state:
 ? tokenLife: must be whole seconds, such as 5s
+-- a day in the place of a time
+at: "2026-01-17T09:00:00Z"
+=>
+at: "2026-01-17"
+? check.at: must be a time such as 2026-01-15T12:00:00Z
+-- a time that no policy can have
+at: "2026-01-17T09:00:00Z"
+=>
+at: "2262-04-12T00:00:00Z"
+? check.at: is a time that a policy cannot have
+-- the time that means none
+at: "2026-01-17T09:00:00Z"
+=>
+at: "0001-01-01T00:00:00Z"
+? check.at: is a time that a policy cannot have
+-- a check for every subject
+subject: { organization: example-org }
+=>
+subject: {}
+? check.subject: names no label
+-- a label without a value
+subject: { organization: example-org }
+=>
+subject: { organization: "" }
+? check.subject.organization: must be one line of text

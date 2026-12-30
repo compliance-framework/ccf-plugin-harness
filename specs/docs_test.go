@@ -2,17 +2,26 @@ package specs
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
 
-// Somebody copies the plans of the README, so each of them has to be one.
-func TestThePlansOfTheReadme(t *testing.T) {
-	text, err := os.ReadFile("../README.md")
+// Somebody copies the plans of the docs, so each of them has to be one.
+func TestThePlansOfTheDocs(t *testing.T) {
+	pages, err := filepath.Glob("../docs/*.md")
 	if err != nil {
 		t.Fatal(err)
+	}
+	var text []byte
+	for _, page := range pages {
+		data, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text = append(append(text, data...), '\n')
 	}
 	plans := 0
 	for _, block := range regexp.MustCompile("(?s)```yaml\n(.*?)```").FindAllSubmatch(text, -1) {
@@ -30,6 +39,6 @@ func TestThePlansOfTheReadme(t *testing.T) {
 		}
 	}
 	if plans == 0 {
-		t.Error("the README has no plan")
+		t.Error("the docs have no plan")
 	}
 }

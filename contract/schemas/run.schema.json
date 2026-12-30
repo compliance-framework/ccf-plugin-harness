@@ -8,15 +8,19 @@
   "properties": {
     "command": {"description": "The program's name, without its arguments", "type": "string"},
     "exitCode": {"description": "The command's own", "type": "integer"},
-    "gate": {"type": "string", "enum": ["passed", "failed", "not-judged"]},
+    "gate": {
+      "description": "What the harness makes of the calls, whatever the command says of itself",
+      "type": "string",
+      "enum": ["passed", "failed", "not-judged"]
+    },
     "reasons": {"description": "Why the gate did not pass", "type": "array", "items": {"type": "string"}},
-    "failOn": {"type": "string"},
+    "failOn": {"description": "What the run had to pass: bar, none, or a list of verdicts and kinds of finding", "type": "string"},
     "coverage": {
       "description": "Which operations of the scope had to be exercised, with every list read to its end",
       "type": "string",
       "enum": ["read", "all", "none"]
     },
-    "started": {"type": "string", "format": "date-time"},
-    "finished": {"type": "string", "format": "date-time"}
+    "started": {"description": "When the command started", "type": "string", "format": "date-time"},
+    "finished": {"description": "When it had ended", "type": "string", "format": "date-time"}
   }
 }

@@ -107,16 +107,23 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 func (c *Codec) Identify(req *codec.Request) codec.Match {
 	if entry, ok := c.index.Operation(strings.TrimPrefix(req.Path, "/")); ok && entry.Path == req.Path {
 		m := c.match(entry, entry.Path, nil)
-		m.NextPage = c.nextPage(m.Op, req)
-		return m
+		return c.paged(m, req)
 	}
 	if call, vars := c.find(req); call != nil {
 		entry, _ := c.index.Operation(call.op)
 		m := c.match(entry, call.Path, vars)
-		m.NextPage = c.nextPage(m.Op, req)
-		return m
+		return c.paged(m, req)
 	}
 	return codec.Match{}
+}
+
+func (c *Codec) paged(m codec.Match, req *codec.Request) codec.Match {
+	page := c.page(m.Op, req)
+	m.NextPage, m.Pages = page.At != "", []codec.Page{page}
+	if m.NextPage {
+		m.Leads = []string{page.At}
+	}
+	return m
 }
 
 func (c *Codec) match(entry contract.IndexOperation, path string, vars map[string]string) codec.Match {

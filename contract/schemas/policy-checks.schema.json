@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/policy-checks.schema.json",
+  "title": "What harness policy check has to know of the plan, scenarios/checks.json of a policy repo",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "plugin", "repo", "subjects", "checks"],
+  "properties": {
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["PolicyChecks"]},
+    "plugin": {
+      "description": "The plugin that gives the policies their input",
+      "type": "string",
+      "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*$",
+      "not": {"pattern": "-policies$"},
+      "maxLength": 80
+    },
+    "repo": {
+      "description": "The repo of the policies",
+      "type": "string",
+      "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*-policies$",
+      "maxLength": 100
+    },
+    "manifest": {
+      "description": "The plan this was projected from. A file that is written by hand has none, and is judged more strictly for it",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "sha256"],
+      "properties": {
+        "commit": {"description": "Of the repo with the plan", "type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "sha256": {"description": "Of the scope.yaml", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "subjects": {
+      "description": "Every subject type that the plugin registers, also those that no policy here is for. Without one of them its evidence could count for another subject",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "identityLabels"],
+        "properties": {
+          "type": {
+            "description": "Its name, for checks[].subject",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "identityLabels": {
+            "description": "The labels that tell one subject of the type from all others, as the plugin's subject template has them",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63}
+          },
+          "labels": {
+            "description": "Only in a file that is written by hand: the other labels that evidence of the type has, such as provider, which tell no subject from another",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63}
+          }
+        }
+      }
+    },
+    "checks": {
+      "description": "The policies of the repo",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "package", "subject", "violations"],
+        "properties": {
+          "id": {
+            "description": "The id of the check, as check.id of a scenario has it",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "package": {
+            "description": "The Rego package of the policy",
+            "type": "string",
+            "pattern": "^compliance_framework(\\.[a-z][a-z0-9_]*)+$"
+          },
+          "subject": {
+            "description": "The subject type that the policy is for",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "violations": {
+            "description": "The ids of its violations. A scenario with the outcome fail needs one of them",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63}
+          }
+        }
+      }
+    }
+  }
+}

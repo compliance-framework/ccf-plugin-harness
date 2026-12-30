@@ -3,6 +3,7 @@ package contract
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -216,5 +217,38 @@ func TestAnEmptyAuthThatMeansLater(t *testing.T) {
 		if notes := strings.Join(f.SignIn.Notes, ""); strings.Contains(notes, again) != tc.told || strings.Contains(notes, "apps/token") != tc.told {
 			t.Errorf("%s: %q", name, notes)
 		}
+	}
+}
+
+// The token of an actor stands in each place that takes one, and nothing else changes.
+func TestTheCredentialsOfAnActor(t *testing.T) {
+	all := Creds{Token: "t", Bearer: "b", App: CredsApp{ID: 1, KeyFile: "app"}, Basic: &CredsBasic{User: "u", Password: "p"}, OAuth2: &CredsOAuth2{ClientID: "c", ClientSecret: "s"},
+		JWT: &CredsJWT{ClientID: "j", KeyFile: "key"}, Keys: map[string]string{"X-Key": "k", "X-Id": "i"}, Params: map[string]string{"key": "q"}, Actors: map[string]string{"limited": "l"}}
+	before, _ := JSON(all)
+	got := all.As("limited", SignIn{Kinds: []string{AuthBasic}})
+	want := all
+	want.Token, want.Bearer, want.Basic, want.OAuth2 = "l", "l", &CredsBasic{User: "u", Password: "l"}, &CredsOAuth2{ClientID: "c", ClientSecret: "l"}
+	want.Keys, want.Params = map[string]string{"X-Key": "l", "X-Id": "l"}, map[string]string{"key": "l"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if after, _ := JSON(all); string(after) != string(before) {
+		t.Errorf("the credentials that may do everything are now %s", after)
+	}
+	for name, basic := range map[string]BasicAuth{"the key as the user": {KeyAs: "user"}, "a signed request": {User: "key", Password: "signed"}} {
+		if got := all.As("limited", SignIn{Basic: basic}).Basic; got.User != "l" || got.Password != "p" {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+	if got := (Creds{Bearer: "b", Actors: all.Actors}).As("limited", SignIn{}); got.Token != "" || got.Bearer != "l" || got.OAuth2 != nil || got.Keys != nil {
+		t.Errorf("it has more than before: %+v", got)
+	}
+	for kind, want := range map[string]bool{AuthPAT: true, AuthBearer: true, AuthGitHubApp: true, AuthAPIKey: true, AuthBasic: true, AuthOAuth2: true, AuthJWTBearer: false} {
+		if got := (SignIn{Kinds: []string{kind}}).TakesActors(); got != want {
+			t.Errorf("%s: got %v", kind, got)
+		}
+	}
+	if (SignIn{None: true}).TakesActors() || !(SignIn{}).TakesActors() {
+		t.Error("a server without sign-in, or a plan that has no kind yet")
 	}
 }

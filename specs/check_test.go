@@ -159,11 +159,11 @@ func TestCheckProjection(t *testing.T) {
 	isMismatch(t, "the whole plan at another commit", CheckProjection(whole, other, nil, ignore), "")
 
 	whole.Scope.Operations[1].Errors = []int{401}
-	isMismatch(t, "a list of errors that was cut", CheckProjection(whole, p, nil, ignore), "orgs/list-members is not as the plan has it")
+	isMismatch(t, "a list of errors that was cut", CheckProjection(whole, p, nil, ignore), "orgs/list-members is not as the plan has it: errors is 401, 403, 404, 422 in the plan and 401 in scope.json\nwrite scope.json anew: harness scope project --manifest FILE")
 	isMismatch(t, "the same, and no issue names it", CheckProjection(whole, p, named, ignore), "")
 	whole = saved(project(t, p, nil, nil))
 	whole.Scope.Faults = []string{}
-	isMismatch(t, "faults that were dropped", CheckProjection(whole, p, named, ignore), "faults is not as the plan gives it")
+	isMismatch(t, "faults that were dropped", CheckProjection(whole, p, named, ignore), "faults is not as the plan gives it: it is ")
 	whole = saved(project(t, p, nil, nil))
 	slices.Reverse(whole.Scope.Operations)
 	isMismatch(t, "another order", CheckProjection(whole, p, nil, ignore), "the operations are not in the plan's order")
@@ -198,12 +198,16 @@ func TestCheckProjectionComparesEveryPart(t *testing.T) {
 			f.Written.Requests = contract.ScopeRequests{TokenExchange: map[string]string{"app": "orgs/get"}}
 		}, "scope.json: requests is not as the plan gives it"},
 		"faults":       {func(f *contract.Folder) { f.Written.Faults = []string{} }, "scope.json: faults is not as the plan gives it"},
-		"an operation": {func(f *contract.Folder) { f.Written.Operations[0].Docs = "https://example.com" }, "scope.json: orgs/get is not as the plan has it"},
-		"url":          {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "x" }, "spec.lock: rest is not pinned as the plan has it: the address is https://example.com/orgs.yamlx, and the plan has https://example.com/orgs.yaml; run harness spec pin"},
-		"query":        {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "?ref=x" }, "the address is https://example.com/orgs.yaml?..., and the plan has"},
-		"sha256":       {func(f *contract.Folder) { f.Lock.Specs[0].Source.SHA256 = contract.Sum(nil) }, "spec.lock: rest is not pinned as the plan has it"},
-		"version":      {func(f *contract.Folder) { f.Lock.Specs[0].Version = "next" }, "the version is next, and the plan has "},
-		"licence":      {func(f *contract.Folder) { f.Lock.Specs[0].Licence.SPDX = "ISC" }, "the licence is ISC, and the plan has MIT"},
+		"an operation": {func(f *contract.Folder) { f.Written.Operations[0].Docs = "https://example.com" }, "scope.json: orgs/get is not as the plan has it: docs is "},
+		"a stop": {func(f *contract.Folder) {
+			op := &f.Written.Operations[0]
+			op.StopsEarly, op.Pagination = "newest first", contract.PaginationCursor
+		}, `scope.json: orgs/get is not as the plan has it: pagination is none in the plan and cursor-param in scope.json; stopsEarly is none in the plan and "newest first" in scope.json`},
+		"url":     {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "x" }, "spec.lock: rest is not pinned as the plan has it: the address is https://example.com/orgs.yamlx, and the plan has https://example.com/orgs.yaml; run harness spec pin"},
+		"query":   {func(f *contract.Folder) { f.Lock.Specs[0].Source.URL += "?ref=x" }, "the address is https://example.com/orgs.yaml?..., and the plan has"},
+		"sha256":  {func(f *contract.Folder) { f.Lock.Specs[0].Source.SHA256 = contract.Sum(nil) }, "spec.lock: rest is not pinned as the plan has it"},
+		"version": {func(f *contract.Folder) { f.Lock.Specs[0].Version = "next" }, "the version is next, and the plan has "},
+		"licence": {func(f *contract.Folder) { f.Lock.Specs[0].Licence.SPDX = "ISC" }, "the licence is ISC, and the plan has MIT"},
 	} {
 		spec := p.Vendor.Specs[0]
 		f := &contract.Folder{Written: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version,
@@ -339,3 +343,51 @@ func TestASpecificationIsAskedForTwice(t *testing.T) {
 type answering func(*http.Request) *http.Response
 
 func (f answering) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// Of a plan that differs only in what changes neither the emulator nor a gate nothing is told, and of any other what it is.
+func TestDiffer(t *testing.T) {
+	p := checkable(t)
+	reversed := func(list []int) []int { out := slices.Clone(list); slices.Reverse(out); return out }
+	for name, tc := range map[string]struct {
+		change func(*contract.Folder)
+		want   string
+	}{
+		"nothing":    {func(*contract.Folder) {}, ""},
+		"an address": {func(f *contract.Folder) { f.Written.Operations[0].Docs = "https://example.com" }, ""},
+		"order": {func(f *contract.Folder) {
+			slices.Reverse(f.Written.Operations)
+			f.Written.Operations[0].Errors = reversed(f.Written.Operations[0].Errors)
+			slices.Reverse(f.Written.Faults)
+		}, ""},
+		"a licence": {func(f *contract.Folder) {
+			f.Lock.Specs[0].Licence.SPDX, f.Lock.Specs[0].Version, f.Lock.Specs[0].Vendored = "ISC", "next", false
+		}, ""},
+		"errors":      {func(f *contract.Folder) { f.Written.Operations[0].Errors = []int{503} }, "orgs/get: errors is 401, 403, 404 in the plan and 503 in the emulator"},
+		"pagination":  {func(f *contract.Folder) { f.Written.Operations[0].Pagination = "page-param" }, "orgs/get: pagination is none in the plan and page-param in the emulator"},
+		"use":         {func(f *contract.Folder) { f.Written.Operations[0].Use = contract.UseSeed }, "orgs/get: use is read in the plan and seed in the emulator"},
+		"fields":      {func(f *contract.Folder) { f.Written.Operations[0].Fields = []string{"A.b"} }, "orgs/get: fields is none in the plan and A.b in the emulator"},
+		"stops early": {func(f *contract.Folder) { f.Written.Operations[0].StopsEarly = "why" }, "orgs/get: stopsEarly is in the emulator and not in the plan"},
+		"one less":    {func(f *contract.Folder) { f.Written.Operations = f.Written.Operations[1:] }, "orgs/get is in the plan and not in the emulator"},
+		"one more": {func(f *contract.Folder) {
+			f.Written.Operations = append(f.Written.Operations, contract.ScopeOperation{ID: "x/y"})
+		}, "x/y is in the emulator and not in the plan"},
+		"auth":            {func(f *contract.Folder) { f.Written.Auth = []string{"app"} }, "scope.json: auth is "},
+		"authPending":     {func(f *contract.Folder) { f.Written.AuthPending = []string{"github-app"} }, "scope.json: authPending is none in the plan and github-app in the emulator"},
+		"faults":          {func(f *contract.Folder) { f.Written.Faults = []string{} }, "scope.json: faults is rate-limit"},
+		"the exchange":    {func(f *contract.Folder) { f.Written.Requests.TokenExchange = map[string]string{"app": "orgs/get"} }, "scope.json: requests.tokenExchange is github-app by apps/create-installation-access-token in the plan and app by orgs/get in the emulator"},
+		"a specification": {func(f *contract.Folder) { f.Lock.Specs[0].Source.SHA256 = contract.Sum(nil) }, "spec.lock: the SHA-256 of rest is "},
+	} {
+		spec := p.Vendor.Specs[0]
+		f := &contract.Folder{Written: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version,
+			Source: contract.SpecSource{URL: spec.URL, SHA256: spec.SHA256}, Vendored: true, Licence: contract.Licence{SPDX: spec.Licence}}}}}
+		f.Written.Faults = slices.Clone(f.Written.Faults)
+		tc.change(f)
+		got, err := Differ(f, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.want == "" && got != nil || tc.want != "" && (len(got) != 1 || !strings.HasPrefix(got[0], tc.want)) {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}

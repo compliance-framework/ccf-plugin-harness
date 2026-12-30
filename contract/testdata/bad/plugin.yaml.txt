@@ -8,3 +8,8 @@ name: app
 =>
 name: token
 ? runs[1].name: token is there twice
+-- a bundle that is evaluated twice for a subject
+[team]
+=>
+[team, team]
+? runs[0].policyBehavior.plugin-x-team-policies[1]: is there twice

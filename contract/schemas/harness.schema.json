@@ -6,8 +6,8 @@
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "routes", "requiredResponseHeaders", "undeclaredParams"],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["HarnessConfig"]},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["HarnessConfig"]},
     "routes": {
       "description": "The host map: which specification answers for which address. Empty while the scope has no operation",
       "type": "array",
@@ -16,8 +16,14 @@
         "additionalProperties": false,
         "required": ["spec", "hosts"],
         "properties": {
-          "spec": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
+          "spec": {
+            "description": "The id of a specification in spec.lock",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 63
+          },
           "hosts": {
+            "description": "The vendor's hosts that the specification describes. Forward mode answers for them",
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
@@ -85,7 +91,7 @@
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000
           },
-          "template": {},
+          "template": {"description": "As for errorEnvelope"},
           "none": {
             "description": "The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema",
             "type": "boolean"
@@ -100,25 +106,67 @@
       "required": ["headers", "status"],
       "properties": {
         "headers": {
+          "description": "The names of the headers with the budget of a client. The kit writes them",
           "type": "object",
           "additionalProperties": false,
           "required": ["limit", "remaining", "reset"],
           "properties": {
-            "limit": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
-            "remaining": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
-            "reset": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
-            "used": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100},
-            "resource": {"type": "string", "pattern": "^[A-Za-z0-9-]+$", "maxLength": 100}
+            "limit": {
+              "description": "The name of the header with how many calls a client has for each window",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "maxLength": 100
+            },
+            "remaining": {
+              "description": "The header with how many of them are left",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "maxLength": 100
+            },
+            "reset": {
+              "description": "The header with when the window ends, in seconds since 1970",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "maxLength": 100
+            },
+            "used": {
+              "description": "The header with how many calls were made, when the vendor has one",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "maxLength": 100
+            },
+            "resource": {
+              "description": "The header with the name of the budget, when the vendor has several. The kit says core",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+$",
+              "maxLength": 100
+            }
           }
         },
-        "status": {"type": "integer", "minimum": 400, "maximum": 599},
+        "status": {
+          "description": "The status of an answer to a client that has used up its budget",
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
         "secondary": {
+          "description": "A second limit without a budget, for a vendor that has one. The fault secondary-rate-limit needs it",
           "type": "object",
           "additionalProperties": false,
           "required": ["status", "documentationUrlSuffix"],
           "properties": {
-            "status": {"type": "integer", "minimum": 400, "maximum": 599},
-            "documentationUrlSuffix": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}
+            "status": {
+              "description": "The status of such an answer, which comes with Retry-After",
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 599
+            },
+            "documentationUrlSuffix": {
+              "description": "The part behind # in the documentation address of such an error, by which a client can tell it from the other limit",
+              "type": "string",
+              "pattern": "^[^\\n\\r]+$",
+              "maxLength": 1000
+            }
           }
         }
       }
@@ -137,8 +185,13 @@
         "additionalProperties": false,
         "required": ["op", "name", "docs"],
         "properties": {
-          "op": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$", "maxLength": 300},
-          "name": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "op": {
+            "description": "The operation that takes it",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$",
+            "maxLength": 300
+          },
+          "name": {"description": "The name of the parameter", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
           "docs": {
             "description": "Where the vendor documents it",
             "type": "string",
@@ -260,7 +313,12 @@
         "additionalProperties": false,
         "required": ["name", "key"],
         "properties": {
-          "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+          "name": {
+            "description": "How scenarios, cases and handlers call it, such as team",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "maxLength": 63
+          },
           "schema": {
             "description": "The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none",
             "type": "string",

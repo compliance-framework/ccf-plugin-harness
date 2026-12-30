@@ -3,6 +3,8 @@ kind: PluginE2E
 runs:
   - name: token
     config: { organization: example-org, base_url: "${EMU_URL}", token: "${EMU_TOKEN}" }
+    policyData: { max_age_days: 90, allowed_ports: [443] }
+    policyBehavior: { plugin-x-team-policies: [team] }
   - name: app
     rounds: first
     config: { base_url: "${EMU_URL}", app_id: "${EMU_APP_ID}", private_key_file: "${EMU_APP_KEY_FILE}" }

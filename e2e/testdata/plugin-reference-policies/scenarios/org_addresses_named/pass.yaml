@@ -1,0 +1,7 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: org-addresses-named-pass, description: "Allowed addresses with names" }
+extends: baseline
+state:
+  allowed: [{ key: example-org/192.0.2.3, merge: { name: Office } }]
+check: { id: org_addresses_named, outcome: pass, subject: { organization: example-org } }

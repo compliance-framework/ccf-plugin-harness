@@ -39,7 +39,7 @@ type Shown struct {
 	Fields []ShownField
 	Has    []ShownField // the places of what it has, where Field is one as Teller has it, with the names of the schema
 	Paged  []string     // those of Ops that were asked for a page after the first
-	More   []ShownField // the connections of which it says that there is a next page, as Type.field, or the id of the operation
+	Pages  []ShownPage  // the pages of connections of which it says whether there is a next one, each as often as it has it
 	Silent []string     // those of Ops with connections of which it says of none whether there is a next page
 	Errors int          // how many it has beside its data, or in the place of it
 }
@@ -47,12 +47,41 @@ type Shown struct {
 // ShownField is a coordinate, or a place, of an operation of the scope that an answer had.
 type ShownField struct{ Op, Field string }
 
+// ShownPage is a page of a connection that an answer to an operation of the scope had.
+type ShownPage struct {
+	Op string
+	Page
+	Place string // In, and which of the objects there it belongs to
+	Query string // what tells the text of its query from another, whatever its values, its cursors and its aliases are
+	More  bool   // there is a page after it
+	Next  string // the At of that page, when the answer gives a cursor
+}
+
+// Page is a page of a list. Of and At can hold values, so no report has them: they tell lists and pages from each other.
+type Page struct {
+	List string // as a report names it: the id of the operation, or of GraphQL the connection as Type.field, or its operation
+	Of   string // which of the lists with that name it is: what a request says beside the page, such as the path and a filter
+	At   string // which page; empty for the first
+	In   string // of GraphQL, the fields around it with their arguments
+	// Loose tells that the request can have left out a part of Of: some cursors hold what the first request asked for.
+	Loose bool
+	// Filter is what Of says beside the path, with its values, and Names are the names in it, which a report can have.
+	Filter, Names string
+}
+
 // Pager is a codec that can tell whether a good answer says that there is a page after it. told is false when the answer does
 // not say it where the codec looks. An operation whose pagination is none in the scope has no page after an answer. A Shower
 // tells it itself.
 type Pager interface {
 	More(op string, req *Request, resp *Response) (more, told bool)
+	// Next is what an answer gives to go on with its list: the address of the next page, or a cursor. A request that has one of
+	// them has it among the Leads of its Match, whatever else it says. What begins with Told is a value beside the items: a
+	// client that counts the pages itself can have to send it along.
+	Next(op string, req *Request, resp *Response) []string
 }
+
+// Told begins what Pager.Next gives of values that lead nowhere by themselves, such as the id of a snapshot.
+const Told = "told "
 
 // Explainer is a codec that can tell why it knows no operation of a request. The text holds no value.
 type Explainer interface{ WhyUnknown(*Request) string }
@@ -162,10 +191,11 @@ type Match struct {
 	Params   map[string]string // path parameters, unescaped
 	Status   MatchStatus
 	NextPage bool // the request asks for a page after the first
-	// Lists are the connections of a GraphQL document that it asks for such a page of, each as Shown.More names it. In any
-	// other format an operation has one list.
-	Lists  []string
-	Stream string // who sends more than one message, as contract.StreamServer and the others; empty when nobody does
+	// Pages are the pages that the request asks for. Of GraphQL they are those after the first, and in any other format there
+	// is one.
+	Pages  []Page
+	Leads  []string // what an answer can have given for this request, the surest first, as Pager.Next has it
+	Stream string   // who sends more than one message, as contract.StreamServer and the others; empty when nobody does
 }
 
 // Finding is one thing that breaks the specification. It says where and which rule, and never holds

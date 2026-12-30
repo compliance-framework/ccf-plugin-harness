@@ -146,7 +146,11 @@ func (c *Codec) Identify(req *codec.Request) codec.Match {
 	}
 	m := codec.Match{Op: id, Path: c.paths[id], Params: params, Status: codec.Unscoped}
 	if op := c.operations[id]; op != nil {
-		m.Status, m.NextPage = codec.Scoped, c.nextPage(op, req.RawQuery)
+		page := c.page(op, req)
+		m.Status, m.NextPage, m.Pages = codec.Scoped, page.At != "", []codec.Page{page}
+		if op.Pagination != contract.PaginationNone {
+			m.Leads = c.leads(op, req.Path, req.RawQuery)
+		}
 	}
 	return m
 }

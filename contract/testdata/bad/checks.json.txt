@@ -1,0 +1,71 @@
+-- a check twice
+"id": "gh_org_public_repos"
+=>
+"id": "gh_org_mfa_enabled"
+? checks[1].id: gh_org_mfa_enabled is there twice
+-- a check for a subject type that is not there
+"subject": "organization",
+      "violations": [
+        "public_repos_present"
+=>
+"subject": "repository",
+      "violations": [
+        "public_repos_present"
+? checks.json: checks[1].subject: repository is not in subjects
+-- a policy without a violation that has an id
+[
+        "public_repos_present"
+      ]
+=>
+[]
+? checks[1].violations
+-- a violation twice
+"mfa_setting_not_visible"
+=>
+"mfa_not_enforced"
+? checks[0].violations
+-- a package that no agent evaluates
+"compliance_framework.public_repos"
+=>
+"policies.public_repos"
+? checks[1].package: must be a package below compliance_framework
+-- no package
+      "package": "compliance_framework.public_repos",
+
+=>
+? checks[1].package: is missing
+-- the plugin as the policy repo
+"repo": "plugin-github-settings-policies"
+=>
+"repo": "plugin-github-settings"
+? repo: must be a policy repo's name
+-- no identity label
+"identityLabels": [
+        "organization"
+      ]
+=>
+"identityLabels": []
+? subjects[0].identityLabels
+-- a text of the plan
+"id": "gh_org_public_repos",
+=>
+"id": "gh_org_public_repos", "title": "x",
+? checks[1].title: is not a key of this format
+-- a subject type twice
+    {
+      "type": "organization",
+=>
+    { "type": "organization", "identityLabels": ["organization", "team"] },
+    {
+      "type": "organization",
+? subjects[1].type: organization is there twice
+-- labels beside a plan
+      "type": "organization",
+=>
+      "type": "organization", "labels": ["provider"],
+? subjects[0].labels: is for a file that is written by hand
+-- no commit of the plan
+"commit": "3333333333333333333333333333333333333333"
+=>
+"commit": "main"
+? manifest.commit: must be a commit

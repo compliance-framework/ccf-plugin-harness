@@ -1,0 +1,28 @@
+{
+  "result": "failed",
+  "agent": "v0.10.0",
+  "library": "v0.9.3",
+  "evaluator": "v0.23.0",
+  "coverage": "none",
+  "reasons": [],
+  "scenarios": [
+    {
+      "scenario": "scenarios/late_alert/saturday.yaml",
+      "check": "late_alert",
+      "package": "compliance_framework.late_alert",
+      "subject": { "repository": "app" },
+      "at": "2026-01-17T09:00:00Z",
+      "sent": "not-satisfied",
+      "expected": "satisfied",
+      "got": "not-satisfied",
+      "violations": ["alert_past_deadline"],
+      "result": "other-outcome",
+      "reason": "",
+      "notes": ["the policy can have taken the zone Local, which was UTC+01:00 here"],
+      "evidence": 1,
+      "compared": true,
+      "gate": "passed",
+      "reports": "01-late-alert-saturday"
+    }
+  ]
+}

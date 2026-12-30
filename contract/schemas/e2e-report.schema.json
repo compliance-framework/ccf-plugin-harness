@@ -4,115 +4,191 @@
   "title": "The result of an end-to-end run, e2e-report.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["result", "phase", "versions", "rounds", "checks", "assertions", "failures", "items"],
+  "required": ["result", "phase", "versions", "mode", "rounds", "checks", "assertions", "failures", "items"],
   "properties": {
-    "result": {"type": "string", "enum": ["passed", "failed"]},
-    "phase": {"type": "string", "enum": ["build", "assert"]},
+    "result": {
+      "description": "passed when every assertion passed and every check is right",
+      "type": "string",
+      "enum": ["passed", "failed"]
+    },
+    "phase": {
+      "description": "Where the run ended: build when a repo did not build, and assert when everything was judged",
+      "type": "string",
+      "enum": ["build", "assert"]
+    },
     "versions": {
+      "description": "What ran",
       "type": "object",
       "additionalProperties": false,
       "required": ["plugin", "policies", "emulator", "harness", "api", "agent"],
       "properties": {
-        "plugin": {"type": "string"},
-        "policies": {"type": "object", "additionalProperties": {"type": "string"}},
-        "emulator": {"type": "string"},
-        "harness": {"type": "string"},
-        "api": {"type": "string"},
-        "agent": {"type": "string"}
+        "plugin": {
+          "description": "The commit of the plugin's checkout, followed by the words with changes when it has some that are not committed; unknown when it is no git checkout. Files that git ignores are not built",
+          "type": "string"
+        },
+        "policies": {
+          "description": "The same for each policy repo, by its name",
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        },
+        "emulator": {
+          "description": "The tag of the emulator's image, or the words a folder when it was built from one",
+          "type": "string"
+        },
+        "harness": {"description": "The release of the harness, or unreleased", "type": "string"},
+        "api": {"description": "The release of the CCF API", "type": "string"},
+        "agent": {"description": "The release of the agent", "type": "string"}
       }
     },
+    "mode": {
+      "description": "How the plugin found the vendor: endpoint at the address of the proxy, with every other one an escape, and forward at the vendor's own, for a plugin whose address is fixed",
+      "type": "string",
+      "enum": ["endpoint", "forward"]
+    },
     "rounds": {
+      "description": "One for each time that the agent ran",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["n", "run", "scenarios", "reports"],
         "properties": {
-          "n": {"type": "integer", "minimum": 1},
-          "run": {"type": "string"},
-          "scenarios": {"type": "array", "items": {"type": "string"}},
-          "reports": {"type": "string"}
+          "n": {"description": "The round", "type": "integer", "minimum": 1},
+          "run": {"description": "The configuration, by its name in e2e/plugin.yaml", "type": "string"},
+          "repeat": {"description": "The first round again, for the ids of the evidence", "type": "boolean"},
+          "scenarios": {
+            "description": "The scenarios that held at the same time, as check/outcome",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "without": {
+            "description": "Those of them that were not judged here, because e2e/plugin.yaml has their checks under without for this configuration",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "reports": {"description": "The folder with the proxy's reports and the agent's log, under --out", "type": "string"}
         }
       }
     },
     "checks": {
+      "description": "How many checks of the plan were right",
       "type": "object",
       "additionalProperties": false,
       "required": ["total", "passed", "failed"],
       "properties": {
-        "total": {"type": "integer", "minimum": 0},
-        "passed": {"description": "Checks with both scenarios right", "type": "integer", "minimum": 0},
-        "failed": {"type": "integer", "minimum": 0}
+        "total": {"description": "The checks of the plan", "type": "integer", "minimum": 0},
+        "passed": {
+          "description": "Checks with both scenarios right, in every round and configuration that judges them, and with no failure that names them, such as risk-missing",
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "description": "The other checks. After a build that failed both numbers are 0",
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "assertions": {
+      "description": "The outcome of each of the six assertions",
       "type": "object",
       "additionalProperties": false,
       "required": ["evidence", "subjects", "risks", "stream-ids", "proxy", "issues"],
       "properties": {
         "evidence": {
+          "description": "Each scenario gave exactly one record of evidence, with the outcome that it wants and for fail with a violation that the plan has for the check, and the agent ended without an error",
           "type": "object",
           "additionalProperties": false,
           "required": ["result", "passed", "failed"],
           "properties": {
-            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
-            "passed": {"type": "integer", "minimum": 0},
-            "failed": {"type": "integer", "minimum": 0}
+            "result": {
+              "description": "fail also when there was nothing to judge; not-run after a build that failed",
+              "type": "string",
+              "enum": ["pass", "fail", "not-run"]
+            },
+            "passed": {"description": "How many things were judged and right", "type": "integer", "minimum": 0},
+            "failed": {"description": "How many failures below belong to it", "type": "integer", "minimum": 0}
           }
         },
         "subjects": {
+          "description": "The API has the template of each subject type with its identity labels, one component for each subject of a scenario, and the evidence of each check belongs to it",
           "type": "object",
           "additionalProperties": false,
           "required": ["result", "passed", "failed"],
           "properties": {
-            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
-            "passed": {"type": "integer", "minimum": 0},
-            "failed": {"type": "integer", "minimum": 0}
+            "result": {
+              "description": "fail also when there was nothing to judge; not-run after a build that failed",
+              "type": "string",
+              "enum": ["pass", "fail", "not-run"]
+            },
+            "passed": {"description": "How many things were judged and right", "type": "integer", "minimum": 0},
+            "failed": {"description": "How many failures below belong to it", "type": "integer", "minimum": 0}
           }
         },
         "risks": {
+          "description": "The API has a risk template for each violation of a check with its CWEs, and a risk for each scenario that failed as it should",
           "type": "object",
           "additionalProperties": false,
           "required": ["result", "passed", "failed"],
           "properties": {
-            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
-            "passed": {"type": "integer", "minimum": 0},
-            "failed": {"type": "integer", "minimum": 0}
+            "result": {
+              "description": "fail also when there was nothing to judge; not-run after a build that failed",
+              "type": "string",
+              "enum": ["pass", "fail", "not-run"]
+            },
+            "passed": {"description": "How many things were judged and right", "type": "integer", "minimum": 0},
+            "failed": {"description": "How many failures below belong to it", "type": "integer", "minimum": 0}
           }
         },
         "stream-ids": {
+          "description": "The first round and its repeat gave evidence in the same streams, for each configuration",
           "type": "object",
           "additionalProperties": false,
           "required": ["result", "passed", "failed"],
           "properties": {
-            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
-            "passed": {"type": "integer", "minimum": 0},
-            "failed": {"type": "integer", "minimum": 0}
+            "result": {
+              "description": "fail also when there was nothing to judge; not-run after a build that failed",
+              "type": "string",
+              "enum": ["pass", "fail", "not-run"]
+            },
+            "passed": {"description": "How many things were judged and right", "type": "integer", "minimum": 0},
+            "failed": {"description": "How many failures below belong to it", "type": "integer", "minimum": 0}
           }
         },
         "proxy": {
+          "description": "The gate on the proxy's reports holds for every round, every operation with use: read was exercised in one of them, and each that has pages beyond the first",
           "type": "object",
           "additionalProperties": false,
           "required": ["result", "passed", "failed"],
           "properties": {
-            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
-            "passed": {"type": "integer", "minimum": 0},
-            "failed": {"type": "integer", "minimum": 0}
+            "result": {
+              "description": "fail also when there was nothing to judge; not-run after a build that failed",
+              "type": "string",
+              "enum": ["pass", "fail", "not-run"]
+            },
+            "passed": {"description": "How many things were judged and right", "type": "integer", "minimum": 0},
+            "failed": {"description": "How many failures below belong to it", "type": "integer", "minimum": 0}
           }
         },
         "issues": {
+          "description": "Every item of the plan was seen",
           "type": "object",
           "additionalProperties": false,
           "required": ["result", "passed", "failed"],
           "properties": {
-            "result": {"type": "string", "enum": ["pass", "fail", "not-run"]},
-            "passed": {"type": "integer", "minimum": 0},
-            "failed": {"type": "integer", "minimum": 0}
+            "result": {
+              "description": "fail also when there was nothing to judge; not-run after a build that failed",
+              "type": "string",
+              "enum": ["pass", "fail", "not-run"]
+            },
+            "passed": {"description": "How many things were judged and right", "type": "integer", "minimum": 0},
+            "failed": {"description": "How many failures below belong to it", "type": "integer", "minimum": 0}
           }
         }
       }
     },
     "failures": {
+      "description": "Everything that was not as expected, in the order of the assertions",
       "type": "array",
       "items": {
         "type": "object",
@@ -120,12 +196,17 @@
         "required": ["kind", "facts"],
         "properties": {
           "kind": {
+            "description": "What went wrong",
             "type": "string",
             "enum": [
               "build-failed",
+              "agent-failed",
               "evidence-missing",
               "evidence-duplicate",
               "evidence-state",
+              "evidence-violation",
+              "evidence-other-subject",
+              "scenario-not-applied",
               "subject-template-missing",
               "component-missing",
               "risk-template-missing",
@@ -135,30 +216,52 @@
               "proxy-verdict",
               "proxy-escape",
               "operation-not-exercised",
+              "page-not-followed",
+              "gate",
               "item-not-seen"
             ]
           },
-          "check": {"type": "string"},
-          "repo": {"type": "string"},
-          "subject": {"type": "object", "additionalProperties": {"type": "string"}},
-          "round": {"type": "integer"},
-          "expected": {"type": "string"},
-          "got": {"type": "string"},
-          "facts": {"description": "What the cause can be worked out from", "type": "object", "additionalProperties": {}}
+          "reason": {
+            "description": "Only for the kind gate: which part of the gate failed",
+            "type": "string",
+            "enum": ["token", "credential", "errors", "coverage"]
+          },
+          "check": {"description": "The check that it is about", "type": "string"},
+          "repo": {"description": "The repo that does not build, or the policy repo of the check", "type": "string"},
+          "subject": {
+            "description": "The identity labels of the subject",
+            "type": "object",
+            "additionalProperties": {"type": "string"}
+          },
+          "round": {
+            "description": "The round in which it was seen first; absent when it is about the whole run",
+            "type": "integer"
+          },
+          "expected": {"description": "What had to be there", "type": "string"},
+          "got": {"description": "What was there", "type": "string"},
+          "facts": {
+            "description": "What the cause can be worked out from. They differ by the kind; for evidence they are the scenario, whether the emulator had what it writes, the worst verdict of each operation that the check decides by, and the last errors of the agent",
+            "type": "object",
+            "additionalProperties": {}
+          }
         }
       }
     },
+    "notes": {"description": "What is no failure and still worth knowing", "type": "array", "items": {"type": "string"}},
     "items": {
-      "description": "Every item of the plan, and whether the run saw it",
+      "description": "Every item of the plan, and whether the run saw it. Operations with use: seed are left out: only a conformance run calls them",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["kind", "id", "seen"],
         "properties": {
-          "kind": {"type": "string", "enum": ["operation", "subject", "check"]},
-          "id": {"type": "string"},
-          "seen": {"type": "boolean"}
+          "kind": {"description": "What the item is in the plan", "type": "string", "enum": ["operation", "subject", "check"]},
+          "id": {"description": "The id of an operation or a check, or the type of a subject", "type": "string"},
+          "seen": {
+            "description": "An operation was answered rightly at least once; a check has evidence; a subject has evidence of one of its checks",
+            "type": "boolean"
+          }
         }
       }
     }

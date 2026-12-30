@@ -1,0 +1,209 @@
+# Every builtin of OPA that this module is built with, and what an evaluation here has to know of it: see builtins.go.
+# A line with a name alone: it depends on its arguments only. Behind another word stands why it is taken all the same.
+eq
+assign
+internal.member_2
+internal.member_3
+gt
+gte
+lt
+lte
+neq
+equal
+plus
+minus
+mul
+div
+ceil
+floor
+round
+abs
+rem
+bits.or
+bits.and
+bits.negate
+bits.xor
+bits.lsh
+bits.rsh
+and
+or
+count
+sum
+product
+max
+min
+any
+all
+array.concat
+array.flatten
+array.slice
+array.reverse
+to_number
+cast_object
+cast_null
+cast_boolean
+cast_string
+cast_set
+cast_array
+regex.is_valid
+regex.match
+re_match
+regex.split
+regex.globs_match
+regex.template_match
+regex.find_n
+regex.find_all_string_submatch_n
+regex.replace
+set_diff
+intersection
+union
+strings.any_prefix_match
+strings.any_suffix_match
+concat
+format_int
+indexof
+indexof_n
+substring
+lower
+upper
+contains
+strings.count
+startswith
+endswith
+split
+strings.split_n
+replace
+strings.replace_n
+trim
+trim_left
+trim_prefix
+trim_right
+trim_suffix
+trim_space
+sprintf
+strings.reverse
+strings.render_template
+internal.template_string
+numbers.range
+numbers.range_step
+rand.intn chance
+json.marshal
+json.marshal_with_options
+json.unmarshal
+json.is_valid
+base64.encode
+base64.decode
+base64.is_valid
+base64url.encode
+base64url.encode_no_pad
+base64url.decode
+urlquery.decode
+urlquery.encode
+urlquery.encode_object
+urlquery.decode_object
+uri.parse
+uri.is_valid
+yaml.marshal
+yaml.unmarshal
+yaml.is_valid
+hex.encode
+hex.decode
+object.union
+object.union_n
+object.remove
+object.filter
+object.get
+object.keys
+object.subset
+json.filter
+json.remove
+json.patch
+json.pointer_escape
+io.jwt.decode
+io.jwt.verify_rs256
+io.jwt.verify_rs384
+io.jwt.verify_rs512
+io.jwt.verify_ps256
+io.jwt.verify_ps384
+io.jwt.verify_ps512
+io.jwt.verify_es256
+io.jwt.verify_es384
+io.jwt.verify_es512
+io.jwt.verify_eddsa
+io.jwt.verify_hs256
+io.jwt.verify_hs384
+io.jwt.verify_hs512
+io.jwt.decode_verify time the evaluation gives it
+io.jwt.encode_sign_raw taken, although some signatures are another one each time: nothing but the text of evidence can have one
+io.jwt.encode_sign taken, although some signatures are another one each time: nothing but the text of evidence can have one
+time.now_ns time the evaluation gives it
+time.parse_ns takes a short name of a zone, such as CET, by the zone of the machine: harness-policy has that of the agent
+time.parse_rfc3339_ns
+time.parse_duration_ns
+time.format zone Local is that of the agent, whose TZ harness-policy gets
+time.date zone Local is that of the agent, whose TZ harness-policy gets
+time.clock zone Local is that of the agent, whose TZ harness-policy gets
+time.weekday zone Local is that of the agent, whose TZ harness-policy gets
+time.add_date zone Local is that of the agent, whose TZ harness-policy gets
+time.diff zone Local is that of the agent, whose TZ harness-policy gets
+crypto.x509.parse_certificates
+crypto.x509.parse_and_verify_certificates clock
+crypto.x509.parse_and_verify_certificates_with_options clock
+crypto.md5
+crypto.sha1
+crypto.sha256
+crypto.x509.parse_certificate_request
+crypto.x509.parse_rsa_private_key
+crypto.x509.parse_keypair
+crypto.parse_private_keys
+crypto.hmac.md5
+crypto.hmac.sha1
+crypto.hmac.sha256
+crypto.hmac.sha512
+crypto.hmac.equal
+walk
+graph.reachable
+graph.reachable_paths
+sort
+is_number
+is_string
+is_boolean
+is_array
+is_set
+is_object
+is_null
+type_name
+http.send outside
+graphql.parse
+graphql.parse_and_verify
+graphql.parse_query
+graphql.parse_schema
+graphql.is_valid
+graphql.schema_is_valid
+json.verify_schema schema
+json.match_schema schema
+providers.aws.sign_req
+rego.parse_module
+rego.metadata.chain
+rego.metadata.rule
+opa.runtime outside
+trace writes to nobody here
+net.cidr_overlap
+net.cidr_intersects
+net.cidr_contains
+net.cidr_contains_matches
+net.cidr_expand
+net.cidr_merge
+net.lookup_ip_addr outside
+net.cidr_is_valid
+glob.match
+glob.quote_meta
+units.parse
+units.parse_bytes
+uuid.rfc4122 taken, although it is another one each time: it is there for the text of evidence, and in the id of a violation the first comparison finds it. A policy that decides by one, as with startswith, goes unseen
+uuid.parse
+semver.is_valid
+semver.compare
+print writes to nobody here
+internal.print writes to nobody here
+internal.test_case

@@ -35,6 +35,8 @@ var formats = map[string]format{
 	"conformance":       {"The result of a conformance run, conformance.json", reflect.TypeFor[ConformanceResult]()},
 	"plugin-e2e":        {"How an end-to-end run configures the plugin, e2e/plugin.yaml", reflect.TypeFor[PluginE2E]()},
 	"expectations":      {"What the rounds of an end-to-end run have to give, expectations.json", reflect.TypeFor[[]Expectation]()},
+	"policy-checks":     {"What harness policy check has to know of the plan, scenarios/checks.json of a policy repo", reflect.TypeFor[PolicyChecks]()},
+	"policy-report":     {"What harness policy check found, policy-report.json", reflect.TypeFor[PolicyReport]()},
 	"e2e-report":        {"The result of an end-to-end run, e2e-report.json", reflect.TypeFor[E2EReport]()},
 }
 

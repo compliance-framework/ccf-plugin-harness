@@ -1,0 +1,19 @@
+# Opens and updates the release pull request from the commits on main, and creates the vX.Y.Z tag and the GitHub release
+# when it is merged. The config is release-please-config.json and .release-please-manifest.json.
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+
+jobs:
+  release-please:
+    uses: compliance-framework/workflows/.github/workflows/release-please.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      contents: read
+    secrets: inherit

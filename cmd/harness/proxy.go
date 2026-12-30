@@ -26,6 +26,8 @@ type proxyFlags struct {
 	mode, listen, forward, caOut, publicURL          string
 	allowPrivate                                     bool
 	level                                            report.Level
+	names                                            []string // of `harness proxy`
+	ownAddresses                                     bool     // the same
 }
 
 // levelFlag adds --log-level.
@@ -72,10 +74,15 @@ type session struct {
 	caFile string
 	level  report.Level
 
+	as string // the actor whose credential the client gets; empty: the ones that may do everything
+
 	forward   bool         // clients have the vendor's own addresses
 	say       func(string) // on the terminal
 	public    string       // how clients reach the proxy, when that is not URL
 	clientDir string       // what clientFile has written; empty: nothing
+
+	askedHits bool             // the emulator said which of its faults hit
+	unhit     []contract.Fault // those that did not
 }
 
 func (e env) startProxy(ctx context.Context, f proxyFlags) (*session, error) {
@@ -107,8 +114,8 @@ func (e env) startProxy(ctx context.Context, f proxyFlags) (*session, error) {
 		return nil, err
 	}
 	say := func(line string) { fmt.Fprintln(e.stderr, "harness:", line) }
-	p, err := proxy.Start(ctx, proxy.Options{Folder: folder, Report: w, Upstream: f.upstream, AllowPrivate: f.allowPrivate,
-		Mode: f.mode, Listen: f.listen, Forward: f.forward, CAFile: f.caOut, Roots: roots.Read(e.getenv), Credentials: creds, PublicURL: f.publicURL, OtherScope: f.manifest != "", Log: say})
+	p, err := proxy.Start(ctx, proxy.Options{Folder: folder, Report: w, Run: filepath.Base(f.out), Upstream: f.upstream, AllowPrivate: f.allowPrivate,
+		Mode: f.mode, Listen: f.listen, Forward: f.forward, CAFile: f.caOut, Roots: roots.Read(e.getenv), Credentials: creds, Names: f.names, OwnAddresses: f.ownAddresses, PublicURL: f.publicURL, OtherScope: f.manifest != "", Log: say})
 	if _, foreign := errors.AsType[*files.ForeignError](err); foreign {
 		err = fmt.Errorf("%w. Give another place with --ca-out, or move the file away", err)
 	}
@@ -159,8 +166,17 @@ func (f *proxyFlags) open() (*contract.Folder, *specs.Plan, error) {
 	return folder, &plan, err
 }
 
-// finish stops the proxy and judges the run. One that was cut short stays incomplete.
+// finish stops the proxy, judges the run and says how much there was to judge.
 func (e env) finish(s *session, cut bool) (*report.Result, error) {
+	result, err := e.endOf(s, cut)
+	if err == nil {
+		e.summarise(result, s.level)
+	}
+	return result, err
+}
+
+// endOf stops the proxy and judges the run. One that was cut short stays incomplete.
+func (e env) endOf(s *session, cut bool) (*report.Result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), proxy.ClosingTime)
 	defer cancel()
 	if err := s.Close(ctx); err != nil {
@@ -175,11 +191,7 @@ func (e env) finish(s *session, cut bool) (*report.Result, error) {
 	if err := end(); err != nil {
 		return nil, &exitError{code: exitInfra, err: err}
 	}
-	result, err := s.gate.Judge(s.out)
-	if err == nil {
-		e.summarise(result, s.level)
-	}
-	return result, err
+	return s.gate.Judge(s.out)
 }
 
 // faultsTime is how long the emulator has to say which of its faults hit.
@@ -197,6 +209,7 @@ func (e env) askOfFaults(s *session) error {
 		}
 		return nil
 	}
+	s.askedHits, s.unhit = true, list
 	if len(list) == 0 {
 		return nil
 	}
@@ -214,6 +227,11 @@ func runProxy(e env, args []string) error {
 	fs := flag.NewFlagSet("proxy", flag.ContinueOnError)
 	var f proxyFlags
 	f.define(fs, "127.0.0.1:18080", "127.0.0.1:18081")
+	fs.Func("name", "a name of this proxy for clients on its network, such as its service in compose. The certificate of --listen has it beside localhost. It is one word without a dot, and the flag can stand more than once", func(name string) error {
+		f.names = append(f.names, name)
+		return nil
+	})
+	fs.BoolVar(&f.ownAddresses, "own-addresses", false, "the certificate of --listen has the private addresses of this machine too, for clients on a network without names")
 	if err := e.parse(fs, args, proxyRequired...); err != nil {
 		return err
 	}

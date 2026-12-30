@@ -3,7 +3,9 @@ package kit
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -170,6 +172,7 @@ func TestCheckScenario(t *testing.T) {
 		"a field that is wrong":  {"state: { organization: [{ key: example-org, merge: { public_repos: many } }] }", "state.organization[0].public_repos: type"},
 		"a field that is new":    {"state: { organization: [{ key: example-org, merge: { two_factor: false } }] }", "state.organization[0].two_factor: is not declared"},
 		"a field that is needed": {"state: { organization: [{ key: example-org, merge: { login: null } }] }", "state.organization[0].login: required"},
+		"a null that is allowed": {"state: { team: [{ key: example-org/team-1, merge: { description: null } }] }", "state.team[0].description: required, and a null in merge takes a field away. To have the null itself, write the whole object"},
 		"another key":            {"state: { organization: [{ key: example-org, merge: { login: x } }] }", "state.organization[0]: a merge cannot change the key"},
 		"no parent":              {"state: { member: [{ parent: other, object: { login: x } }] }", "state.member[0]"},
 		"repeats of one key":     {"state: { team: [{ parent: example-org, repeat: 3, object: { slug: same, " + team + " } }] }", "state.team[0]: two repeats have the key example-org/same; use {{n}} in it"},
@@ -177,8 +180,43 @@ func TestCheckScenario(t *testing.T) {
 		"the wrong key":          {"state: { team: [{ key: example-org/y, parent: example-org, object: { slug: x, " + team + " } }] }", "state.team[0]: the object does not have the key"},
 	} {
 		err := CheckScenario(contract, "test.yaml", []byte(scenario(tc.body)))
+		if name == "a field that is needed" && err != nil && strings.Contains(err.Error(), "null") { // it cannot be null
+			t.Errorf("%s: got %v", name, err)
+		}
 		if tc.at == "" && err != nil || tc.at != "" && (err == nil || !strings.HasPrefix(err.Error(), "test.yaml: "+tc.at)) {
 			t.Errorf("%s: got %v, want %q", name, err, tc.at)
+		}
+	}
+}
+
+// A check can name a credential. It has to be one of the scenario or of the baseline, and of a kind that can sign in.
+func TestTheCredentialOfACheck(t *testing.T) {
+	const own = "auth: [{ token: limited, permissions: { members: none } }]\nstate: {}\n"
+	check := func(as string) string { return "check: { id: x, outcome: pass, subject: { a: b }" + as + " }\n" }
+	baseline, err := os.ReadFile("../internal/refemu/scenarios/baseline.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withOne := map[string]string{"scenarios/baseline.yaml": strings.Replace(string(baseline), "\nstate:", "\nauth: [{ token: reader, permissions: { members: read } }]\nstate:", 1)}
+	for name, tc := range map[string]struct {
+		changed     map[string]string
+		body        string
+		error, note string
+	}{
+		"its own":                              {nil, own + check(", as: limited"), "", ""},
+		"that of the baseline":                 {withOne, "state: {}\n" + check(", as: reader"), "", ""},
+		"another":                              {withOne, own + check(", as: other"), "test.yaml: check.as: auth has no credential other: there is reader, limited", ""},
+		"none":                                 {nil, "state: {}\n" + check(", as: other"), "test.yaml: check.as: auth has no credential other: there is none", ""},
+		"nobody names it":                      {nil, own + check(""), "", "test.yaml: auth has the credential limited, and nothing says that the plugin signs in with it"},
+		"of the baseline, and nobody names it": {withOne, "state: {}\n" + check(""), "", ""},
+		"without a check":                      {nil, own, "", ""},
+	} {
+		notes, err := NotesOnScenario(contractWith(t, tc.changed), "test.yaml", []byte(scenario(tc.body)))
+		if got := fmt.Sprint(err); (err != nil || tc.error != "") && got != tc.error {
+			t.Errorf("%s: got %v, want %q", name, err, tc.error)
+		}
+		if (len(notes) > 0) != (tc.note != "") || tc.note != "" && !strings.HasPrefix(notes[0], tc.note) {
+			t.Errorf("%s: got the notes %q, want %q", name, notes, tc.note)
 		}
 	}
 }

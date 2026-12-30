@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/secret"
+	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
 
 // Credentials are what an emulator made for its clients. Nothing else may be presented to it.
@@ -31,6 +33,117 @@ type Credentials struct {
 	key     *rsa.PublicKey
 	client  *rsa.PublicKey // of the client in JWT
 	given   sync.Map       // the JWTs that the emulator's answers had
+
+	mu      sync.Mutex
+	used    map[string]bool   // the actors whose token a call had
+	refused map[string]bool   // and those of them that the emulator refused something, by itself and not by a fault
+	issued  map[string]string // the actor of each token that one got for its secret
+	full    map[string]bool   // the operations that were called with a credential that may do everything
+}
+
+// Renew reads the actors again: an emulator writes them when a scenario is loaded.
+func (c *Credentials) Renew(name string) error {
+	again, err := ReadCredentials(name)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Actors = again.Actors
+	return nil
+}
+
+// actors gives the token of each actor by name.
+func (c *Credentials) actors() map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Actors
+}
+
+// Used tells whether a call had the token of an actor, wherever it stood.
+func (c *Credentials) Used(actor string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.used[actor]
+}
+
+// Refused tells whether the emulator refused an actor a call, or in GraphQL a part of one. A fault says nothing of the credential,
+// and a 404 is also the answer for what is not there.
+func (c *Credentials) Refused(actor string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.refused[actor]
+}
+
+// Unlimited gives the operations that were called with a credential that may do everything, in a run whose emulator has actors.
+func (c *Credentials) Unlimited() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Sorted(maps.Keys(c.full))
+}
+
+// see remembers of an exchange whose it was, and whether it was refused.
+func (c *Credentials) see(e *report.Exchange, signIn contract.SignIn) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.Actors) == 0 {
+		return
+	}
+	if c.used == nil {
+		c.used, c.refused, c.issued, c.full = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]bool{}
+	}
+	actors := c.actorsOf(e.Request)
+	// No actor has the key of an App or of a client that signs, so such a call is none of its own, whatever else it has.
+	if e.Auth.Kind != "" && len(actors) == 0 || e.Auth.Kind == contract.AuthGitHubApp || e.Auth.Kind == contract.AuthJWTBearer {
+		c.full[cmp.Or(e.Match.Op, "an unknown operation")] = true
+	}
+	for _, name := range actors {
+		c.used[name] = true
+		if e.Response == nil {
+			continue
+		}
+		if token := tokenOf(e, signIn); token != "" {
+			c.issued[token] = name
+		}
+		status := statusOf(e.Request, e.Response)
+		isRefusal := status == http.StatusUnauthorized || status == http.StatusForbidden || e.Verdict == contract.OK && e.Shown != nil && e.Shown.Errors > 0
+		if isRefusal && e.Response.Header.Get(contract.FaultHeader) == "" {
+			c.refused[name] = true
+		}
+	}
+}
+
+// tokenOf gives the token that a call for one got; empty when it is another call, or got none.
+func tokenOf(e *report.Exchange, signIn contract.SignIn) string {
+	var got struct {
+		Token string `json:"access_token"`
+	}
+	if !isTokenCall(e.Match.Op, signIn) || json.Unmarshal(e.Response.Body, &got) != nil {
+		return ""
+	}
+	return got.Token
+}
+
+// actorsOf gives the actors whose token a request has, or a token that one of them got.
+func (c *Credentials) actorsOf(r *codec.Request) (out []string) {
+	text := r.RawQuery + "\n" + string(r.Body)
+	for name, lines := range r.Header {
+		text += "\n" + strings.Join(append(codec.Credentials(http.Header{name: lines}, []string{name}), lines...), "\n")
+	}
+	for name, token := range c.Actors {
+		if strings.Contains(text, token) {
+			out = append(out, name)
+		}
+	}
+	for token, name := range c.issued {
+		if strings.Contains(text, token) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // ReadCredentials reads a creds.json and the key beside it. Its errors never hold what is in them.
@@ -212,7 +325,7 @@ func (c *Credentials) kind(req *codec.Request, op string, folder *contract.Folde
 	case value == c.Bearer:
 		return contract.AuthBearer
 	}
-	for _, token := range c.Actors {
+	for _, token := range c.actors() {
 		if value == token {
 			return contract.AuthPAT
 		}

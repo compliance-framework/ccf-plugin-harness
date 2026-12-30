@@ -192,6 +192,21 @@ func (c Check) PolicyPackage() string {
 	return "compliance_framework." + c.ID
 }
 
+// Names tells whether one of the violations that a policy reported is one that the plan has for the check. When none is, the
+// policy found something else, and a scenario that expects fail has shown nothing of this check.
+func (c Check) Names(reported []string) bool {
+	return slices.ContainsFunc(c.Violations, func(v CheckViolation) bool { return slices.Contains(reported, v.ID) })
+}
+
+// ViolationIDs are the ids of the violations that the plan has for the check, in its order.
+func (c Check) ViolationIDs() []string {
+	ids := make([]string, len(c.Violations))
+	for i, v := range c.Violations {
+		ids[i] = v.ID
+	}
+	return ids
+}
+
 // CheckViolation is one thing a check reports.
 type CheckViolation struct {
 	ID   string   `json:"id" rule:"label"`
@@ -244,6 +259,7 @@ func (m *Manifest) check() []Problem {
 				p.add(at+".id", "%s is there twice", op.ID)
 			}
 			operations[op.ID] = op.Use
+			op.checkStop(&p, at)
 			if !specs[op.Spec] {
 				p.add(at+".spec", "%s is not in vendor.specs", op.Spec)
 			}
@@ -263,7 +279,12 @@ func (m *Manifest) check() []Problem {
 			}
 		}
 	}
+	checks := map[string]bool{}
 	for i, c := range m.Checks {
+		if checks[c.ID] {
+			p.add(indexed("checks", i)+".id", "%s is there twice", c.ID)
+		}
+		checks[c.ID] = true
 		if !slices.ContainsFunc(m.Subjects, func(s Subject) bool { return s.Type == c.Subject }) {
 			p.add(indexed("checks", i)+".subject", "%s is not in subjects", c.Subject)
 		}

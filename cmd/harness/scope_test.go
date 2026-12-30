@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,42 @@ func TestScopeProjectCommand(t *testing.T) {
 	if got := project(0, "", "--commit", commit).Manifest; got != (contract.ScopeSource{Commit: commit, SHA256: contract.Sum(plan)}) {
 		t.Errorf("the scope names %+v", got)
 	}
+}
+
+// The checks.json of a policy repo, from the plan and back.
+func TestScopeOfAPolicyRepo(t *testing.T) {
+	const repo = "plugin-github-settings-policies"
+	out, commit := filepath.Join(t.TempDir(), "scenarios", "checks.json"), strings.Repeat("3", 40)
+	project := []string{"scope", "project", "--manifest", examplePlan, "--commit", commit}
+	check := []string{"scope", "check", "--manifest", examplePlan}
+	do := func(code int, want string, args []string, more ...string) {
+		t.Helper()
+		if got, _, stderr := harness(append(slices.Clone(args), more...)...); got != code || !strings.Contains(stderr, want) {
+			t.Errorf("%v: exit code %d and %q, want %d and %q", more, got, stderr, code, want)
+		}
+	}
+	do(2, "--policies names a policy repo", project, "--out", out, "--policies", "")
+	do(2, "does not go with --operations", project, "--out", out, "--policies", repo, "--operations", "")
+	do(2, "the plan has no policy repo plugin-x-policies", project, "--out", out, "--policies", "plugin-x-policies")
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a command that was refused wrote the file")
+	}
+	do(0, "", project, "--out", out, "--policies", repo)
+	first, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do(0, "", project, "--out", out, "--policies", repo)
+	if again, err := os.ReadFile(out); err != nil || string(again) != string(first) {
+		t.Errorf("made twice it is another file: %v", err)
+	}
+	do(0, "", check, "--policies", repo, "--checks", out)
+	for _, more := range [][]string{{"--checks", out}, {"--policies", repo}, {"--policies", "", "--checks", out}, {"--policies", repo, "--checks", out, "--dir", "."}, {"--policies", repo, "--checks", out, "--operations", ""}} {
+		do(2, "--policies and --checks go together", check, more...)
+	}
+	do(2, "--policies and --checks go together", []string{"scope", "check"}, "--policies", repo, "--checks", out)
+	do(1, "check gh_org_public_repos: violations is public_repos_present in the plan and other in the file", check, "--policies", repo, "--checks", replaced(t, out, "public_repos_present", "other"))
+	do(2, "checks[1].id: gh_org_mfa_enabled is there twice", check, "--policies", repo, "--checks", replaced(t, out, "gh_org_public_repos", "gh_org_mfa_enabled"))
 }
 
 // twoOperations is the example with a second operation.

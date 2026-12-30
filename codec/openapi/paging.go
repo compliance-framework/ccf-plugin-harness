@@ -1,7 +1,9 @@
 package openapi
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -22,23 +24,168 @@ var (
 	idNames     = []string{"starting_after", "marker"} // vendors do not agree on what these hold
 )
 
-// nextPage tells whether a request asks for a page after the first.
-func (c *Codec) nextPage(op *operation, rawQuery string) bool {
+// page tells which page of which list a request asks for. The list is the path, the body and all parameters that do not lead
+// to a page, give its size or sign the client in.
+func (c *Codec) page(op *operation, req *codec.Request) codec.Page {
+	out := codec.Page{List: op.ID}
 	if op.Pagination == contract.PaginationNone {
-		return false
+		return out
 	}
-	query, _ := url.ParseQuery(rawQuery) // what cannot be read is reported by the request's check
+	query, _ := url.ParseQuery(req.RawQuery) // what cannot be read is reported by the request's check
+	list, _ := url.ParseQuery(req.RawQuery)
+	paging, at, others := c.Paging(op.ID), url.Values{}, 0
+	cursors := append([]string{paging.Cursor}, cursorNames...)
+	for _, name := range slices.Concat([]string{paging.Page}, pageNames, cursors, []string{paging.LastID, paging.Offset}, offsetNames, idNames) {
+		value := query.Get(name)
+		first := value == "" || value == "0"
+		if name == paging.Page || slices.Contains(pageNames, name) && name != paging.Offset && name != paging.LastID && name != paging.Cursor {
+			start := 1
+			if name == paging.Page {
+				start = paging.First()
+			}
+			n, err := strconv.Atoi(value)
+			first = err != nil || n <= start
+		}
+		if !first {
+			if at.Set(name, value); !slices.Contains(cursors, name) {
+				others++
+			}
+		}
+		list.Del(name)
+	}
+	for name := range query {
+		if name == paging.Size || codec.TakesParam(c.signIn, op.ID, name) {
+			list.Del(name)
+		}
+	}
+	body := req.Body
+	if v, err := codec.Decode(body); err == nil {
+		body, _ = json.Marshal(v) // the order of its fields says nothing
+	}
+	out.Of, out.Filter = codec.ListOf(req.Path, list, body), codec.ListOf("", list, body)
+	names := slices.Sorted(maps.Keys(list))
+	if len(body) > 0 {
+		names = append(names, "a body")
+	}
+	out.Names = strings.Join(names, ", ")
+	out.At, out.Loose = at.Encode(), len(at) > 0 && others == 0
+	return out
+}
+
+// leads are what an answer can have given for an address: all of it, or the cursor in it, which a client can take out and send
+// with parameters of its own. A number of a page is none: each list has a second page.
+func (c *Codec) leads(op *operation, path, rawQuery string) []string {
+	query, _ := url.ParseQuery(rawQuery)
 	paging := c.Paging(op.ID)
-	for _, name := range append([]string{paging.Page}, pageNames...) {
-		first := 1
-		if name == paging.Page {
-			first = paging.First()
-		}
-		if n, err := strconv.Atoi(query.Get(name)); err == nil && n > first {
-			return true
+	var cursors []string
+	for _, name := range slices.Concat([]string{paging.Cursor, paging.LastID}, cursorNames, idNames) {
+		if value := query.Get(name); value != "" && name != paging.Page && name != paging.Offset {
+			cursors = append(cursors, cursorLead(path, value))
 		}
 	}
-	return slices.ContainsFunc(slices.Concat([]string{paging.Cursor, paging.LastID, paging.Offset}, cursorNames, offsetNames, idNames), func(name string) bool { return query.Get(name) != "" && query.Get(name) != "0" })
+	for name := range query {
+		if name == paging.Size || codec.TakesParam(c.signIn, op.ID, name) {
+			query.Del(name)
+		}
+	}
+	return append([]string{"address " + path + "?" + query.Encode()}, cursors...)
+}
+
+func cursorLead(path, value string) string { return "cursor " + path + "?" + value }
+
+// Next implements codec.Pager.
+func (c *Codec) Next(id string, req *codec.Request, resp *codec.Response) []string {
+	op := c.operations[id]
+	paging := c.Paging(id)
+	if op == nil || paging.Name() == "" {
+		return nil
+	}
+	var out []string
+	address := func(text string) {
+		here, err := url.Parse(req.Base + req.Path)
+		if err != nil {
+			return
+		}
+		next, err := here.Parse(text)
+		if err != nil {
+			return
+		}
+		base, _ := url.Parse(req.Base)
+		out = append(out, c.leads(op, strings.TrimPrefix(next.EscapedPath(), strings.TrimSuffix(base.EscapedPath(), "/")), next.RawQuery)...)
+	}
+	links, _ := parseLinks(resp.Header)
+	if links["next"] != "" {
+		address(links["next"])
+	}
+	body, err := codec.Decode(resp.Body)
+	if err != nil {
+		return out
+	}
+	if name := paging.Name(); name == paging.Page || name == paging.Offset {
+		out = told(out, body)
+	}
+	levels, _ := beside(body)
+	var values []any
+	if paging.Next != "" {
+		values = append(values, at(body, paging.Next))
+	}
+	for _, level := range levels {
+		values = append(values, level.nexts()...)
+	}
+	for _, v := range values {
+		switch v := v.(type) {
+		case json.Number:
+			out = append(out, cursorLead(req.Path, v.String()))
+		case string:
+			if v == "" {
+				continue
+			}
+			out = append(out, cursorLead(req.Path, v))
+			if strings.HasPrefix(v, "/") || strings.HasPrefix(v, "?") || strings.Contains(v, "://") {
+				address(v)
+			}
+		}
+	}
+	if last := lastItem(body, levels); paging.LastID != "" && last != nil {
+		if texts := codec.Texts(last[paging.ID]); len(texts) == 1 {
+			out = append(out, cursorLead(req.Path, texts[0]))
+		}
+	}
+	return out
+}
+
+// told adds the values of an answer that are in no list.
+func told(out []string, v any) []string {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, in := range v {
+			out = told(out, in)
+		}
+	case json.Number:
+		out = append(out, codec.Told+v.String())
+	case string:
+		if v != "" {
+			out = append(out, codec.Told+v)
+		}
+	}
+	return out
+}
+
+// lastItem is that of the list of an answer.
+func lastItem(body any, levels []level) map[string]any {
+	list, _ := body.([]any)
+	for _, level := range levels {
+		for _, name := range sortedKeys(level.fields) {
+			if in, isList := level.fields[name].([]any); isList && list == nil {
+				list = in
+			}
+		}
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	last, _ := list[len(list)-1].(map[string]any)
+	return last
 }
 
 // checkPage checks what one page can show. That a page before the last lacks its link to the next cannot
@@ -64,7 +211,8 @@ func (c *Codec) checkPage(f *findings, op *operation, req *codec.Request, resp *
 	if !there {
 		return
 	}
-	if isList && (items == 0 || hasSize && items < size) || sameQuery(links["last"], req.RawQuery, c.Paging(op.ID)) {
+	short := hasSize && items < size && resp.Header.Get(contract.SplitHeader) == ""
+	if isList && (items == 0 || short) || sameQuery(links["last"], req.RawQuery, c.Paging(op.ID)) {
 		f.add(contract.ResPagination, "header/link", "next on the last page")
 	}
 	target, ok := strings.CutPrefix(next, req.Base)

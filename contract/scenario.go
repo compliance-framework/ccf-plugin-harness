@@ -12,45 +12,55 @@ import (
 // Scenario is a state of the vendor's product: emulator/scenarios/baseline.yaml, or one of the two
 // that a check has in its policy repo.
 type Scenario struct {
-	APIVersion string                  `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
-	Kind       string                  `json:"kind" enum:"Scenario"`
-	Metadata   ScenarioMetadata        `json:"metadata"`
+	APIVersion string                  `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
+	Kind       string                  `json:"kind" enum:"Scenario" doc:"What the file is"`
+	Metadata   ScenarioMetadata        `json:"metadata" doc:"What the scenario is called, and what it is for"`
 	Extends    string                  `json:"extends,omitempty" enum:"baseline" doc:"The scenario this one is applied on"`
 	Clock      *time.Time              `json:"clock,omitempty" doc:"The time that objects are stored at, for a scenario that extends nothing"`
 	Check      *ScenarioCheck          `json:"check,omitempty" doc:"What a check has to say of this state"`
 	Auth       []ScenarioActor         `json:"auth,omitempty" doc:"Credentials beside the ones that may do everything"`
 	TokenLife  string                  `json:"tokenLife,omitempty" rule:"duration" doc:"For the auth oauth2-client-credentials: how long a token is good, in whole seconds such as 5s, in the place of expiresIn in harness.yaml. With a short one a client that never gets another is found"`
 	State      map[string][]StateEntry `json:"state,omitzero" unless:"extends" with:"faults|auth|tokenLife" keys:"label" doc:"By resource, what to change in this order. A scenario that extends another can do without it when it has faults, auth or tokenLife"`
-	Faults     []Fault                 `json:"faults,omitempty"`
+	Faults     []Fault                 `json:"faults,omitempty" doc:"Failures that the emulator plays"`
 }
 
 // ScenarioMetadata names a scenario.
 type ScenarioMetadata struct {
-	Name        string `json:"name" rule:"scenario"`
-	Description string `json:"description" rule:"line"`
+	Name        string `json:"name" rule:"scenario" doc:"What it is called, for a reader. --scenario and POST /_emu/reset take the name of its file"`
+	Description string `json:"description" rule:"line" doc:"The state in one line, for a reader"`
 }
+
+// The values of outcome beside pass and fail, and that of agent. Only harness policy check knows them.
+const (
+	OutcomeSkip    = "skip"
+	OutcomeNotSent = "not-sent"
+	AgentFails     = "fails"
+)
 
 // ScenarioCheck is the result that a check has to have.
 type ScenarioCheck struct {
-	ID      string            `json:"id" rule:"label"`
-	Outcome string            `json:"outcome" enum:"pass|fail"`
+	ID      string            `json:"id" rule:"label" doc:"The check, as the plan calls it"`
+	Outcome string            `json:"outcome" enum:"pass|fail|skip|not-sent" doc:"What its policy has to find for the subject. For harness policy check it can be skip too, when the skip_reason of the policy has to hold, and not-sent, when the plugin may send nothing of the policy, because it could not read the data"`
 	Subject map[string]string `json:"subject" keys:"label" rule:"text" doc:"The identity labels of the subject"`
+	At      *time.Time        `json:"at,omitempty" doc:"The time that the policy takes for the present one. Only the policy gets it, and not the plugin. Without it the outcome is that of the evidence that was sent. It does not go with not-sent"`
+	As      string            `json:"as,omitempty" rule:"label" doc:"For harness policy check: the credential of auth, by its name, that the plugin signs in with in this scenario. It stands in the place of the one that may do everything, in ${EMU_TOKEN} and the other variables with a credential"`
+	Agent   string            `json:"agent,omitempty" enum:"fails" doc:"For harness policy check: the plugin has to end with an error, such as one that sends what it could read, and says at the end what it could not. What it sent is judged as in any other scenario. Without it such a run is not judged"`
 }
 
 // ScenarioActor is a credential that may do less. Its token is in creds.json under the name.
 type ScenarioActor struct {
-	Token       string            `json:"token" rule:"label"`
-	Permissions map[string]string `json:"permissions" keys:"label" enum:"none|read|write|admin"`
+	Token       string            `json:"token" rule:"label" doc:"The name of the credential. creds.json has its value under actors"`
+	Permissions map[string]string `json:"permissions" keys:"label" enum:"none|read|write|admin" doc:"By area of the vendor's product, how much it may do there. An area that is not listed is not limited. Handlers ask for it"`
 }
 
 // StateEntry changes one object, or adds some. It has exactly one of object, merge and remove.
 type StateEntry struct {
 	Key    string         `json:"key,omitempty" rule:"text" doc:"The object's key, with its parent's before it"`
-	Parent string         `json:"parent,omitempty" rule:"text"`
+	Parent string         `json:"parent,omitempty" rule:"text" doc:"The key of the object that a new one belongs to, for a resource with a parent"`
 	Repeat int            `json:"repeat,omitempty" min:"1" max:"1000" doc:"Adds the object this many times; {{n}} counts from 1"`
 	Object map[string]any `json:"object,omitempty" doc:"A whole object; it replaces one that has the key"`
-	Merge  map[string]any `json:"merge,omitempty" doc:"A JSON merge patch on the object that has the key"`
-	Remove bool           `json:"remove,omitempty"`
+	Merge  map[string]any `json:"merge,omitempty" doc:"A JSON merge patch on the object that has the key. A null takes the field away; a field that is required and null needs a whole object"`
+	Remove bool           `json:"remove,omitempty" doc:"Takes the object with the key away"`
 }
 
 // Fault is a failure that the emulator plays.
@@ -113,6 +123,15 @@ func (s *Scenario) check() []Problem {
 	}
 	if s.Extends == "" && s.Check != nil {
 		p.add("check", "belongs in a scenario that extends baseline")
+	}
+	if s.Check != nil && len(s.Check.Subject) == 0 {
+		p.add("check.subject", "names no label, so it would be every subject")
+	}
+	if s.Check != nil && s.Check.At != nil && !PolicyTime(*s.Check.At) {
+		p.add("check.at", "is a time that a policy cannot have: it has to be from 1677-09-21T00:12:44Z to 2262-04-11T23:47:16Z")
+	}
+	if s.Check != nil && s.Check.At != nil && s.Check.Outcome == OutcomeNotSent {
+		p.add("check.at", "does not go with the outcome not-sent: only the policy has this time, and what the plugin sends does not depend on it")
 	}
 	if d, err := time.ParseDuration(s.TokenLife); s.TokenLife != "" && (err != nil || d < time.Second || d%time.Second != 0) {
 		p.add("tokenLife", "must be whole seconds, such as 5s")

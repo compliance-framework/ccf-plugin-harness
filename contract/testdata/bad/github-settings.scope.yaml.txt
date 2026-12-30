@@ -61,3 +61,13 @@ url: https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198
 =>
 url: http://example.com/schema.graphql
 ? vendor.specs[1].url: must be an https URL, or a file below plugins/
+-- a reason to stop early without pages
+#get-an-organization", pagination: none
+=>
+#get-an-organization", pagination: none, stopsEarly: the latest is enough
+? emulator.operations[0].stopsEarly: orgs/get has pagination: none, so nobody looks for a next page
+-- a reason to stop early that is empty
+#list-teams", pagination: link-header
+=>
+#list-teams", pagination: link-header, stopsEarly: ""
+? emulator.operations[2].stopsEarly: 

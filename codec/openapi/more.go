@@ -123,8 +123,8 @@ func (l level) says() (more, told bool) {
 	return false, false
 }
 
-// leads looks for the cursor or the address of the next page. A field that is null or empty says that there is none.
-func (l level) leads() (more, told bool) {
+// nexts are the values of the fields that can have the cursor or the address of the next page.
+func (l level) nexts() (values []any) {
 	look := func(in map[string]any, names ...string) {
 		for _, name := range names {
 			value, there := in[name]
@@ -136,7 +136,9 @@ func (l level) leads() (more, told bool) {
 					}
 				}
 			}
-			more, told = more || leads(value), told || there
+			if there {
+				values = append(values, value)
+			}
 		}
 	}
 	look(l.fields, slices.Concat(nextFields, nextPlaces)...)
@@ -144,6 +146,14 @@ func (l level) leads() (more, told bool) {
 		if in, isObject := l.fields[name].(map[string]any); isObject {
 			look(in, "next")
 		}
+	}
+	return values
+}
+
+// leads looks for the cursor or the address of the next page. A field that is null or empty says that there is none.
+func (l level) leads() (more, told bool) {
+	for _, value := range l.nexts() {
+		more, told = more || leads(value), true
 	}
 	if meta, _ := l.fields["meta"].(map[string]any); more && meta != nil {
 		// The twin of links. Some vendors have an address on the last page too, and say here that it is the last one.

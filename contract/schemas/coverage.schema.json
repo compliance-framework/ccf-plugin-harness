@@ -7,11 +7,12 @@
   "required": ["read", "auth", "seed", "operations"],
   "properties": {
     "read": {
+      "description": "The operations that the plugin calls to collect",
       "type": "object",
       "additionalProperties": false,
       "required": ["scoped", "exercised", "missing"],
       "properties": {
-        "scoped": {"type": "integer", "minimum": 0},
+        "scoped": {"description": "How many operations the scope has for this use", "type": "integer", "minimum": 0},
         "exercised": {
           "description": "Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer",
           "type": "integer",
@@ -21,11 +22,12 @@
       }
     },
     "auth": {
+      "description": "Those that turn a credential into a token",
       "type": "object",
       "additionalProperties": false,
       "required": ["scoped", "exercised", "missing"],
       "properties": {
-        "scoped": {"type": "integer", "minimum": 0},
+        "scoped": {"description": "How many operations the scope has for this use", "type": "integer", "minimum": 0},
         "exercised": {
           "description": "Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer",
           "type": "integer",
@@ -35,11 +37,12 @@
       }
     },
     "seed": {
+      "description": "Those that write, which the plugin never calls",
       "type": "object",
       "additionalProperties": false,
       "required": ["scoped", "exercised", "missing"],
       "properties": {
-        "scoped": {"type": "integer", "minimum": 0},
+        "scoped": {"description": "How many operations the scope has for this use", "type": "integer", "minimum": 0},
         "exercised": {
           "description": "Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer",
           "type": "integer",
@@ -49,14 +52,15 @@
       }
     },
     "operations": {
+      "description": "Every operation of the scope, with what the run did with it",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["op", "use", "ok", "other", "pagesFollowed", "statuses", "fieldsMissing"],
         "properties": {
-          "op": {"type": "string"},
-          "use": {"type": "string", "enum": ["read", "auth", "seed"]},
+          "op": {"description": "The operation", "type": "string"},
+          "use": {"description": "What it is for, as in the scope", "type": "string", "enum": ["read", "auth", "seed"]},
           "ok": {
             "description": "Exchanges with the verdict ok and a status below 400, and for GraphQL with an answer that is neither null nor beside errors; only these exercise the operation",
             "type": "integer",
@@ -69,16 +73,45 @@
             "minimum": 0
           },
           "nextUnasked": {
-            "description": "The lists of which a right answer said that there is a next page, while no call of the run asked for one: of GraphQL the connections, as Type.field, and otherwise the operation itself. Never of one with pagination: none, nor in the run of a conformance suite",
+            "description": "The lists of which a right answer said that there is a next page, while no call of the run asked for it: of GraphQL the connections, as Type.field, and otherwise the operation itself. Never of one with pagination: none, nor in the run of a conformance suite",
             "type": "array",
             "uniqueItems": true,
             "items": {"type": "string"}
+          },
+          "stopsEarly": {
+            "description": "Why the plugin does not read each list of it to the end, as the plan says. Then a next page that nobody asked for is no failure",
+            "type": "string"
+          },
+          "lists": {
+            "description": "The lists of which a right answer had the first page and said whether there is a next one. Those that differ only in the path are one",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["list", "read", "paged"],
+              "properties": {
+                "list": {
+                  "description": "Of GraphQL the connection, as Type.field, and otherwise the operation itself",
+                  "type": "string"
+                },
+                "with": {
+                  "description": "The names of the parameters that a request had beside the page and its size. Never a value",
+                  "type": "string"
+                },
+                "read": {"description": "How many there were with different values", "type": "integer", "minimum": 1},
+                "paged": {
+                  "description": "Of how many of them an answer said that there is a next page",
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
           },
           "nextUntold": {
             "description": "The operation has pages, no right answer said whether there is a next one where the harness looks, and no call of the run asked for one",
             "type": "boolean"
           },
-          "statuses": {"type": "array", "items": {"type": "integer"}},
+          "statuses": {"description": "Every status that an answer had, each once", "type": "array", "items": {"type": "integer"}},
           "fieldsMissing": {
             "description": "GraphQL: scoped fields that no right answer had. A null is none",
             "type": "array",

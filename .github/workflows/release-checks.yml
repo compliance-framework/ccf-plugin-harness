@@ -1,0 +1,15 @@
+# Checks the pull request that release-please opens: final versions of the organization's modules, and a major version
+# only with its label. A file of its own, since a label starts it again and not the whole CI.
+name: release-checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  release-checks:
+    uses: compliance-framework/workflows/.github/workflows/release-checks.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      contents: read

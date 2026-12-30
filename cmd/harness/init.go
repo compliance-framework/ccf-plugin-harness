@@ -564,14 +564,27 @@ func moduleOf(root, plugin string) (string, error) {
 
 const harnessModule = "github.com/compliance-framework/ccf-plugin-harness"
 
+var released = regexp.MustCompile(`^v\d+\.\d+\.\d+[^+]*$`)
+
+// ownVersion is the version of this program. The one in the image is built without a repository, so only
+// the release build says it there.
+func ownVersion(release string, info *debug.BuildInfo) string {
+	if released.MatchString(release) {
+		return release
+	}
+	if info != nil && info.Main.Path == harnessModule {
+		return info.Main.Version
+	}
+	return ""
+}
+
 // harnessOf finds the harness that a new module is built with.
 func harnessOf(wanted string) (scaffold.Harness, error) {
 	if wanted == "" {
-		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Path == harnessModule {
-			wanted = info.Main.Version
-		}
+		info, _ := debug.ReadBuildInfo()
+		wanted = ownVersion(version, info)
 	}
-	if regexp.MustCompile(`^v\d+\.\d+\.\d+`).MatchString(wanted) && !strings.Contains(wanted, "+") {
+	if released.MatchString(wanted) {
 		return scaffold.Harness{Version: wanted}, nil
 	}
 	if wanted == "" || wanted == "(devel)" || strings.Contains(wanted, "+") {

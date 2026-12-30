@@ -1,0 +1,12 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: friday-in-time, description: "Five days to the second, on a Friday" }
+extends: baseline
+check:
+  id: org_settings_reviewed
+  outcome: pass
+  subject: { organization: example-org }
+  at: "2026-01-16T09:00:00Z"                 # the time for the policy; the plugin has the real one
+state:
+  organization:
+    - { key: example-org, merge: { updated_at: "2026-01-11T09:00:00Z" } }

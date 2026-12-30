@@ -1,0 +1,50 @@
+{
+  "protocol": 4,
+  "version": "v1.2.3",
+  "commit": "abc",
+  "evaluator": "v0.23.0",
+  "opa": "v1.23.0",
+  "bundles": {
+    "b": {
+      "packages": {
+        "compliance_framework.a": {
+          "files": 2,
+          "chance": { "builtin": "rand.intn", "file": "a.rego", "row": 3, "why": "chance" },
+          "clock": { "builtin": "crypto.x509.x", "file": "a.rego", "row": 3, "why": "clock" },
+          "zone": { "builtin": "time.date", "file": "a.rego", "row": 3, "why": "zone" },
+          "skip": { "builtin": "time.now_ns", "file": "a.rego", "row": 3, "why": "time" },
+          "labels": { "builtin": "time.now_ns", "file": "a.rego", "row": 3, "why": "time" }
+        }
+      },
+      "literals": ["a"],
+      "problem": {
+        "code": "rego_parse_error",
+        "message": "no",
+        "file": "a.rego",
+        "row": 1
+      }
+    }
+  },
+  "evaluations": [
+    [
+      {
+        "packages": [
+          {
+            "name": "compliance_framework.a",
+            "status": "satisfied",
+            "violations": [],
+            "problem": "a title is missing",
+            "local": "UTC+01:00",
+            "labels": { "window": "open" }
+          }
+        ],
+        "problem": {
+          "code": "sandbox",
+          "message": "calls http.send",
+          "file": "a.rego",
+          "row": 3
+        }
+      }
+    ]
+  ]
+}

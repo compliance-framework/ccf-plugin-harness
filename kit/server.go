@@ -105,7 +105,7 @@ func New(contractFiles fs.FS, options ...Option) (*Server, error) {
 	if call := w.folder.SignIn.JWT; call != nil && call.Op != "" {
 		s.handlers[call.Op] = noHandler // and giveTokenForJWT this one
 	}
-	if err := s.reset(s.scenario); err != nil {
+	if err := s.reset(s.scenario, false); err != nil {
 		return s, err
 	}
 	for _, note := range s.loaded.notes {
@@ -118,7 +118,7 @@ func New(contractFiles fs.FS, options ...Option) (*Server, error) {
 func (s *Server) Creds() contract.Creds { return s.issuer.Creds() }
 
 // reset starts again from a scenario.
-func (s *Server) reset(name string) error {
+func (s *Server) reset(name string, split bool) error {
 	l, err := s.world.load(name, s.now())
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("the emulator has no such scenario: %w. Its scenarios are built into it, so build it again after you write one", err)
@@ -129,7 +129,7 @@ func (s *Server) reset(name string) error {
 	if s.clock != nil {
 		l.clock = *s.clock
 	}
-	l.begin = l.clock
+	l.begin, l.split = l.clock, split
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loaded = l
@@ -384,6 +384,9 @@ func (s *Server) changing(c *call, do Handler) (*Response, error) {
 		return nil, err
 	}
 	s.loaded.state = c.Store.state
+	if c.split {
+		resp.Header.Set(contract.SplitHeader, "true")
+	}
 	return resp, nil
 }
 
@@ -458,7 +461,7 @@ func finished(resp *Response) (*Response, error) {
 	out := &Response{Status: resp.Status, Header: http.Header{}, Body: resp.Body}
 	for _, name := range slices.Sorted(maps.Keys(resp.Header)) { // in whatever letters
 		canonical := http.CanonicalHeaderKey(name)
-		if !slices.Contains([]string{contract.GapHeader, contract.FaultHeader, contract.ErrorHeader}, canonical) {
+		if !slices.Contains(contract.EmulatorHeaders(), canonical) {
 			out.Header[canonical] = append(out.Header[canonical], resp.Header[name]...)
 		}
 	}
