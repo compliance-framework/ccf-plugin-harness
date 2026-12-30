@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"os/exec"
@@ -93,13 +95,16 @@ func testClient(what string, args []string) int {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	case "give-up": // the address; a plugin that gets over an answer that does not come
-		c := &http.Client{Timeout: 300 * time.Millisecond}
-		req, err := http.NewRequest(http.MethodGet, os.ExpandEnv(args[0]), nil)
+		// Its patience begins when the request is sent. On a busy machine the TLS before it can take longer than that.
+		ctx, giveUp := context.WithCancel(context.Background())
+		defer giveUp()
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { time.AfterFunc(300*time.Millisecond, giveUp) }})
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, os.ExpandEnv(args[0]), nil)
 		if err != nil {
 			return 9
 		}
 		req.Header.Set("Authorization", "Bearer "+os.Getenv("EMU_TOKEN"))
-		if resp, err := c.Do(req); err == nil {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
 			_ = resp.Body.Close()
 			return 7
 		}
