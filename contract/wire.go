@@ -15,15 +15,17 @@ const (
 	// it proves nothing by itself, because the emulator is what is being judged.
 	FaultHeader = "X-Emulator-Fault"
 	// ErrorHeader says that the emulator itself is broken. Its value is why: panic, error, no-answer, no-json,
-	// raw-body or status, and in which line of its code, such as "panic at handlers/teams.go:42". No verdict is given on
-	// such an answer, and the run is not judged.
+	// raw-body or status, for a protobuf specification also message, stream or details, and in which line of its code, such
+	// as "panic at handlers/teams.go:42". Behind message is the field that does not fit, and never its value:
+	// "message at handlers/teams.go:42: /size/width: is no int32". No verdict is given on such an answer, and the run is not judged.
 	ErrorHeader = "X-Emulator-Error"
 )
 
-// InfoPath answers with an Info. ReadyPath is the proxy's own.
+// InfoPath answers with an Info, and FaultsPath with PlantedFaults. ReadyPath is the proxy's own.
 const (
-	InfoPath  = "/_emu/info"
-	ReadyPath = "/_harness/ready"
+	InfoPath   = "/_emu/info"
+	FaultsPath = "/_emu/faults"
+	ReadyPath  = "/_harness/ready"
 )
 
 // CaseHeader ties a request to a conformance case. Its prefix is the harness's own: no header with it

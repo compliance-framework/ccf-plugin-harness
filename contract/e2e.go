@@ -18,7 +18,7 @@ type PluginE2E struct {
 type PluginRun struct {
 	Name   string            `json:"name" rule:"slug"`
 	Rounds string            `json:"rounds,omitempty" enum:"all|first" doc:"all is the default"`
-	Config map[string]string `json:"config" keys:"label" doc:"${EMU_URL} and the other EMU_ names are filled in"`
+	Config map[string]string `json:"config" keys:"configkey" doc:"By the plugin's own keys. ${EMU_URL} and the other EMU_ names are filled in"`
 }
 
 // ParsePluginE2E reads an e2e/plugin.yaml.
@@ -28,7 +28,8 @@ func ParsePluginE2E(name string, data []byte) (*PluginE2E, error) {
 
 // EmuNames are the variables that tell a command where the emulator is and how to sign in.
 func EmuNames() []string {
-	return []string{"EMU_URL", "EMU_TOKEN", "EMU_APP_ID", "EMU_INSTALLATION_ID", "EMU_APP_KEY_FILE", "EMU_GRAPHQL_URL", "EMU_USER", "EMU_PASSWORD", "EMU_API_KEY", "EMU_CLIENT_ID", "EMU_CLIENT_SECRET", "EMU_TOKEN_URL"}
+	return []string{"EMU_URL", "EMU_TOKEN", "EMU_APP_ID", "EMU_INSTALLATION_ID", "EMU_APP_KEY_FILE", "EMU_GRAPHQL_URL", "EMU_USER", "EMU_PASSWORD", "EMU_API_KEY", "EMU_CLIENT_ID", "EMU_CLIENT_SECRET", "EMU_TOKEN_URL",
+		"EMU_GRPC_ENDPOINT", "EMU_CREDENTIALS_FILE", "EMU_CLIENT_KEY_FILE", "EMU_CLIENT_KEY_ID"}
 }
 
 const emuKey = "EMU_KEY_"
@@ -56,7 +57,12 @@ func (e *PluginE2E) check() []Problem {
 			p.add(at+".name", "%s is there twice", r.Name)
 		}
 		seen[r.Name] = true
+		known := map[string]string{}
 		for _, key := range slices.Sorted(maps.Keys(r.Config)) {
+			if other, there := known[plainKey(key)]; there {
+				p.add(at+".config", "%s", tooAlike(key, other))
+			}
+			known[plainKey(key)] = key
 			for _, m := range variable.FindAllStringSubmatch(r.Config[key], -1) {
 				if !IsEmuName(m[1]) {
 					p.add(at+".config."+key, "only the EMU_ names are filled in")

@@ -14,10 +14,31 @@ type client = struct{}
 
 // newClient makes a client the way the plugin does. Its address is e.URL, every request goes through
 // e.Transport, and e.Auth has the credential: Token, App, User and Password, Keys by their headers, Params by their names in the query,{{if .OAuth2}} or
-// ClientID and ClientSecret for a token from TokenURL,{{end}} as e.Auth.Kind says.
+// ClientID and ClientSecret for a token from TokenURL,{{end}}{{if .Signs}} or
+// CredentialsFile, the file that a client library reads, and without credentialsFile in harness.yaml ClientID, ClientKeyFile,
+// ClientKeyID and TokenURL,{{end}} as e.Auth.Kind says.
+{{- if .GRPC}}
+//
+// A client of gRPC dials e.GRPC, which is host:port. TLS with the system's roots needs nothing more, because this process
+// trusts the emulator; on macOS that takes Go 1.27 or later, and insecure transport credentials do as well. A binding
+// passes its ctx on to every call, and a call outside of a binding, such as one of newClient, has e.Context. The next page
+// of an iterator of Google's libraries is conformance.NextPage(it).
+//
+// A client over REST sends its calls through e.Transport. One of Google's takes no credential beside it, so it signs in by
+// itself, with token as an oauth2.TokenSource:
+//
+//	signedIn := &http.Client{Transport: &oauth2.Transport{Source: token, Base: e.Transport}}
+//	return asset.NewRESTClient(ctx, option.WithEndpoint(e.URL), option.WithHTTPClient(signedIn))
+//
+// go mod tidy is needed after go get of a library.
+{{- end}}
 func newClient(conformance.Endpoint) (client, error) { return client{}, nil }
 
 // bindings call each operation as the plugin does. conformance.HTTP[client] is one without a library.
+{{- if .Fields}}
+// For GraphQL that is conformance.Query[client] with the document that the plugin sends. A client library uses e.GraphQLURL,
+// and in.Value("Organization.teams.first") is the value for that argument, whatever the plugin calls its variable.
+{{- end}}
 var bindings = map[string]conformance.Call[client]{
 {{- range .Bindings}}
 	// {{comment (go .)}}: func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {},

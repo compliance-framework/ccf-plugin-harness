@@ -70,25 +70,14 @@ func conditional(h http.Header) bool {
 }
 
 // expected tells whether a status that the specification does not declare is known anyway: the plan
-// lists it for the operation, or it is that of a fault that the scope lists. The header of a fault comes
-// from the program that is being judged, so it counts only for a kind in the scope, and only with a
-// status that the kind can have.
+// lists it for the operation, or it is that of a fault that the scope lists.
 func (c *Codec) expected(op *operation, resp *codec.Response) bool {
 	for _, status := range op.Errors {
 		if status == resp.Status {
 			return true
 		}
 	}
-	limit := c.config.RateLimit
-	switch resp.Header.Get(contract.FaultHeader) {
-	case "rate-limit":
-		return c.faults[contract.FaultRateLimit] && limit != nil && resp.Status == limit.Status
-	case "secondary-rate-limit":
-		return c.faults[contract.FaultRateLimit] && limit != nil && limit.Secondary != nil && resp.Status == limit.Secondary.Status
-	case "server-error":
-		return c.faults[contract.FaultServerError] && resp.Status >= 500 && resp.Status <= 599
-	}
-	return false
+	return codec.PlannedFault(c.config, c.faults, resp)
 }
 
 func (c *Codec) checkBodyOf(f *findings, declared *openapi3.Response, resp *codec.Response) {
@@ -106,7 +95,7 @@ func (c *Codec) checkBodyOf(f *findings, declared *openapi3.Response, resp *code
 		c.checkEnvelope(f, resp)
 		return
 	}
-	value, err := decode(resp.Body)
+	value, err := codec.Decode(resp.Body)
 	if err != nil {
 		f.add(contract.ResBodyInvalid, "body", "is not JSON")
 		return
@@ -120,7 +109,7 @@ func (c *Codec) checkEnvelope(f *findings, resp *codec.Response) {
 	if c.envelope == nil {
 		return
 	}
-	value, err := decode(resp.Body)
+	value, err := codec.Decode(resp.Body)
 	if err != nil {
 		f.add(contract.ResErrorEnvelope, "body", "is not JSON")
 		return

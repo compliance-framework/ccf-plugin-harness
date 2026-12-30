@@ -463,9 +463,14 @@ func TestAnEmulatorThatFails(t *testing.T) {
 	s.call(t, "GET /orgs/a/members")
 	s.stub.does(reply(200, "[]", contract.ErrorHeader+": no hahaha/x")) // no kit says this
 	s.call(t, "GET /orgs/a/members")
+	s.stub.does(reply(200, "[]", contract.ErrorHeader+": message at handlers/teams.go:42: /teams/0/*: is no value of a.v1.State"))
+	s.call(t, "GET /orgs/a/members")
+	s.stub.does(reply(200, "[]", contract.ErrorHeader+": message at handlers/teams.go:43: hahaha: x")) // nor this
+	s.call(t, "GET /orgs/a/members")
 	got := s.judge(t, "none").NotJudged
-	for i, want := range []string{"orgs/list-members: panic, once, first in record 1.", "orgs/list-members: panic at handlers/teams.go:42, 2 times, first in record 2.", "orgs/list-members: it does not say where, once, first in record 4."} {
-		if len(got) != 3 || !strings.HasPrefix(got[i], "emulator-failed: "+want) {
+	for i, want := range []string{"orgs/list-members: panic, once, first in record 1.", "orgs/list-members: panic at handlers/teams.go:42, 2 times, first in record 2.", "orgs/list-members: it does not say where, once, first in record 4.",
+		"orgs/list-members: message at handlers/teams.go:42: /teams/0/*: is no value of a.v1.State, once, first in record 5.", "orgs/list-members: message at handlers/teams.go:43, once, first in record 6."} {
+		if len(got) != 5 || !strings.HasPrefix(got[i], "emulator-failed: "+want) {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	}

@@ -75,6 +75,25 @@ func testClient(what string, args []string) int {
 		}
 	case "client-credentials": // the addresses of the token and of the API, with variables in them, and the secret
 		return getWithClientCredentials(os.ExpandEnv(args[0]), os.ExpandEnv(args[1]), os.ExpandEnv(args[2]))
+	case "crates": // the address, and how
+		if err := readCrates(os.ExpandEnv(args[0]), args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 7
+		}
+	case "metadata": // as the library asks, with a transport that has no proxy
+		req, err := http.NewRequest(http.MethodGet, "http://"+os.Getenv("GCE_METADATA_HOST")+"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+		if err != nil {
+			return 9
+		}
+		req.Header.Set("Metadata-Flavor", "Google")
+		resp, err := (&http.Transport{}).RoundTrip(req)
+		if err != nil {
+			return 9
+		}
+		_ = resp.Body.Close()
+		fmt.Print(resp.StatusCode)
+	case "signed-jwt": // the use of the JWT, and the address of the API
+		return getWithSignedJWT(args[0], os.ExpandEnv(args[1]))
 	case "send-all": // a file with calls, and how to sign in
 		return sendAll(args[0], args[1])
 	case "env":
@@ -132,12 +151,18 @@ type result struct {
 // harnessRun starts harness run before a stub. flags come before the command.
 func harnessRun(t *testing.T, flags []string, command ...string) result {
 	t.Helper()
+	return harnessRunWithin(t, 0, flags, command...)
+}
+
+// harnessRunWithin has a patience of its own for an emulator that does not answer.
+func harnessRunWithin(t *testing.T, patience time.Duration, flags []string, command ...string) result {
+	t.Helper()
 	address, creds := stubEmulator(t)
 	r := result{out: filepath.Join(t.TempDir(), "out")}
 	args := []string{"run", "--contract", referenceContract, "--upstream", address, "--creds", creds, "--out", r.out}
 	args = append(append(args, flags...), "--")
 	var stdout, stderr output
-	err := run(append(args, command...), env{environ: append(os.Environ(), "MY_API_KEY=x", "OTHER_TOKEN=y", "EMU_URL=old"), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, patience: 300 * time.Millisecond})
+	err := run(append(args, command...), env{environ: append(os.Environ(), "MY_API_KEY=x", "OTHER_TOKEN=y", "EMU_URL=old"), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, patience: patience})
 	if err != nil {
 		_, _ = fmt.Fprint(&stderr, err)
 	}
@@ -170,6 +195,7 @@ func readRun(t *testing.T, r result) contract.Run {
 const vendor, ours = "https://api.github.com/orgs/a/members", "${EMU_URL}orgs/a/members"
 
 func TestRun(t *testing.T) {
+	t.Parallel()
 	foreign := "Token-From-Elsewhere-0123456789"
 	for _, tc := range []struct {
 		name    string
@@ -184,6 +210,8 @@ func TestRun(t *testing.T) {
 		{"clean", nil, client(t, "get", ours, "$EMU_TOKEN"), 0, "200 []", nil, "passed", 0},
 		{"a violation", nil, client(t, "get", ours+"?role=owner", "$EMU_TOKEN"), 1, "200 []", []string{"request-violation: orgs/list-members"}, "failed", 0},
 		{"a violation that is recorded only", []string{"--fail-on", "none"}, client(t, "get", ours+"?role=owner", "$EMU_TOKEN"), 0, "200 []", nil, "passed", 0},
+		{"nothing is asked for, and the coverage is", []string{"--coverage", "all"}, []string{"true"}, 1, "", []string{"coverage: orgs/list-members, with use: read, was never exercised", "coverage: apps/create-installation-access-token, with use: auth"}, "failed", 0},
+		{"a coverage, and a gate that records only", []string{"--coverage", "read", "--fail-on", "none"}, []string{"true"}, 1, "", []string{"coverage: orgs/list-members, with use: read, was never exercised"}, "failed", 0},
 		{"a command that fails", nil, []string{"sh", "-c", "exit 5"}, 4, "", []string{"the gate passed, and sh ended with 5"}, "passed", 5},
 		{"a token from elsewhere", nil, client(t, "get", ours, foreign), 1, "401 ", []string{"req.foreign-credential"}, "failed", 7},
 		{"a client that ignores the endpoint", nil, client(t, "get", vendor, "$EMU_TOKEN"), 1, "Forbidden", []string{"run.escape: api.github.com:443, once"}, "failed", 7},
@@ -193,6 +221,7 @@ func TestRun(t *testing.T) {
 		{"another host in forward mode", []string{"--mode", "forward"}, client(t, "get", "https://example.com/", "x"), 1, "Forbidden", []string{"run.escape: example.com:443", "unknown-operation: CONNECT example.com:443"}, "failed", 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if tc.name == "forward mode" {
 				needsRoots(t)
 			}
@@ -206,6 +235,13 @@ func TestRun(t *testing.T) {
 				}
 			}
 			run := readRun(t, got)
+			coverage := "none"
+			if i := slices.Index(tc.flags, "--coverage"); i >= 0 {
+				coverage = tc.flags[i+1]
+			}
+			if run.Coverage != coverage {
+				t.Errorf("run.json has the coverage %q, want %q", run.Coverage, coverage)
+			}
 			if run.Gate != tc.gate || run.ExitCode != tc.exit || (len(run.Reasons) > 0) != (tc.gate == "failed") || strings.Contains(run.Command, "/") {
 				t.Errorf("run.json has %+v", run)
 			}
@@ -219,6 +255,18 @@ func TestRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A wrong flag is told at once, and not after the wait for an emulator.
+func TestRunWithACoverageThatIsNone(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	for _, coverage := range []string{"some", ""} {
+		code, _, stderr := harness("run", "--contract", referenceContract, "--upstream", "http://127.0.0.1:1", "--creds", filepath.Join(t.TempDir(), "none.json"), "--out", t.TempDir(), "--coverage", coverage, "--", "true")
+		if code != 2 || !strings.Contains(stderr, fmt.Sprintf("%q is no coverage; --coverage takes read, all or none", coverage)) || time.Since(start) > 10*time.Second {
+			t.Errorf("%q: exit code %d after %v with %s", coverage, code, time.Since(start), stderr)
+		}
 	}
 }
 
@@ -256,6 +304,7 @@ func needsRoots(t *testing.T) {
 // A client that does not read SSL_CERT_FILE, such as one that is built with Go 1.26 on macOS, never gets to
 // its request. That is no pass, also when the client gets over it.
 func TestRunWithAClientThatDoesNotTrustTheRun(t *testing.T) {
+	t.Parallel()
 	for end, exit := range map[string]int{"": 7, " || true": 0} {
 		command := append([]string{"sh", "-c", `unset SSL_CERT_FILE GODEBUG; "$0" "$@"` + end}, client(t, "get", vendor, "$EMU_TOKEN")...)
 		got := harnessRun(t, []string{"--mode", "forward"}, command...)
@@ -272,6 +321,7 @@ func TestRunWithAClientThatDoesNotTrustTheRun(t *testing.T) {
 }
 
 func TestRunWithCurl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("there is no curl")
 	}
@@ -290,6 +340,7 @@ func TestRunWithCurl(t *testing.T) {
 }
 
 func TestRunEnvironment(t *testing.T) {
+	t.Parallel()
 	got := harnessRun(t, []string{"--keep-env", "OTHER_TOKEN"}, client(t, "env")...)
 	vars := map[string]string{}
 	for line := range strings.Lines(got.stdout) {
@@ -353,6 +404,7 @@ func TestTwoRunsAtOnce(t *testing.T) {
 }
 
 func TestRunWithAnotherScope(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS(referenceContract)); err != nil {
 		t.Fatal(err)
@@ -377,7 +429,7 @@ func TestRunWithAnotherScope(t *testing.T) {
 
 func TestRunWithoutAnEmulator(t *testing.T) {
 	started := filepath.Join(t.TempDir(), "started")
-	got := harnessRun(t, []string{"--upstream", "http://127.0.0.1:1"}, "touch", started)
+	got := harnessRunWithin(t, 300*time.Millisecond, []string{"--upstream", "http://127.0.0.1:1"}, "touch", started)
 	if got.code != 3 || !strings.Contains(got.stderr, "no emulator answers at http://127.0.0.1:1: emulator-unreachable") {
 		t.Errorf("got %+v", got)
 	}
@@ -390,6 +442,7 @@ func TestRunWithoutAnEmulator(t *testing.T) {
 }
 
 func TestRunWithAnEmulatorOfAnotherContract(t *testing.T) {
+	t.Parallel()
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"contract": 9, "scopeSha256": 1}`)
 	}))
@@ -400,6 +453,7 @@ func TestRunWithAnEmulatorOfAnotherContract(t *testing.T) {
 }
 
 func TestRunRefuses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		flags, command []string
 		want           string
@@ -451,6 +505,7 @@ func TestRunWithoutCredentials(t *testing.T) {
 }
 
 func TestRunOfACommandThatDoesNotStart(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "program")
 	if err := os.WriteFile(file, []byte("\x00 this is no program"), 0o755); err != nil {
 		t.Fatal(err)
@@ -492,21 +547,24 @@ func alive(t *testing.T, pidFile string) bool {
 }
 
 func TestNothingOutlivesARun(t *testing.T) {
+	t.Parallel()
 	for name, script := range map[string]string{
-		"a child that goes on":     `sleep 60 & echo $! > "$PID_FILE"`,
-		"one that ignores SIGTERM": `sh -c 'trap "" TERM; echo $$ > "$PID_FILE"; while :; do sleep 1; done' & while ! [ -s "$PID_FILE" ]; do sleep 0.05; done`,
+		"a child that goes on":     `sleep 60 & echo $! > "$0"`,
+		"one that ignores SIGTERM": `sh -c 'trap "" TERM; echo $$ > "$0"; while :; do sleep 1; done' "$0" & while ! [ -s "$0" ]; do sleep 0.05; done`,
 	} {
-		file := filepath.Join(t.TempDir(), "pid")
-		t.Setenv("PID_FILE", file)
-		if got := harnessRun(t, nil, "sh", "-c", script); got.code != 0 {
-			t.Errorf("%s: got %+v", name, got)
-		}
-		for deadline := time.Now().Add(3 * time.Second); alive(t, file); time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Errorf("%s: it still runs", name)
-				break
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file := filepath.Join(t.TempDir(), "pid")
+			if got := harnessRun(t, nil, "sh", "-c", script, file); got.code != 0 {
+				t.Errorf("%s: got %+v", name, got)
 			}
-		}
+			for deadline := time.Now().Add(3 * time.Second); alive(t, file); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Errorf("%s: it still runs", name)
+					return
+				}
+			}
+		})
 	}
 }
 
@@ -564,14 +622,16 @@ func TestASignalToTheHarness(t *testing.T) {
 // The whole plan judges, and the folder's scope is not read. This plan has operations that the reference
 // contract does not pin, which is a mistake that is named.
 func TestRunWithAManifest(t *testing.T) {
+	t.Parallel()
 	got := harnessRun(t, []string{"--manifest", examplePlan}, "true")
-	if got.code != 2 || !strings.Contains(got.stderr, "code-security/get-default-configurations is not in") && !strings.Contains(got.stderr, "spec.lock does not have the specification graphql") {
+	if got.code != 2 || !strings.Contains(got.stderr, "spec/rest.json: does not have code-security/get-default-configurations, which is in the scope") {
 		t.Errorf("got %+v", got)
 	}
 }
 
 // A plan that fits the contract. That the emulator has another scope is no surprise then, and no warning.
 func TestRunWithAManifestThatFits(t *testing.T) {
+	t.Parallel()
 	text, err := os.ReadFile(examplePlan)
 	if err != nil {
 		t.Fatal(err)

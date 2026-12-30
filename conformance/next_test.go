@@ -11,6 +11,7 @@ import (
 
 // Where a client without a library finds the next page.
 func TestNextOf(t *testing.T) {
+	t.Parallel()
 	page, offset, cursor := openapi.Paging{Page: "page", Size: "size"}, openapi.Paging{Offset: "startAt", Size: "size"}, openapi.Paging{Cursor: "cursor", Size: "size"}
 	zero, named, lastID := page, cursor, openapi.Paging{LastID: "since"}
 	zero.FromZero, named.Next = true, "/meta/page/after"

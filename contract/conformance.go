@@ -19,9 +19,20 @@ type OperationCases struct {
 	Params   map[string]any `json:"params,omitempty" doc:"A valid request. It can be left out for an operation that needs none"`
 	Expect   *CaseExpect    `json:"expect,omitempty" doc:"The seeded objects that the answer has to hold"`
 	NotFound ListOrOne      `json:"notFound,omitempty" list:"nonempty single" doc:"Parameters that name nothing, or a list of such sets. One that changes a single parameter shows that the emulator looks at it"`
-	Paginate *CasePaginate  `json:"paginate,omitempty"`
+	// Answers is for an operation whose status is the answer, such as 204 for yes and 404 for no.
+	Answers  map[string]ListOrOne `json:"answers,omitempty" keys:"status" map:"nonempty" list:"nonempty single" doc:"REST: the parameters that lead to a status, or a list of such sets, for an answer that is right without a body to compare. They are put over params"`
+	Paginate *CasePaginate        `json:"paginate,omitempty"`
 	// Unchecked is an explicit gap. Every parameter that is not listed here needs a case that shows its effect.
 	Unchecked map[string]string `json:"unchecked,omitempty" rule:"text" doc:"Parameters of which no case shows the effect, each with the reason"`
+}
+
+// Has tells whether one of the right requests has a parameter.
+func (o OperationCases) Has(param string) bool {
+	_, there := o.Params[param]
+	for _, list := range o.Answers {
+		there = there || slices.ContainsFunc(list, func(one map[string]any) bool { _, has := one[param]; return has })
+	}
+	return there
 }
 
 // ListOrOne is a list of parameters, and a single set stands for a list with it.
@@ -45,8 +56,10 @@ type CaseExpect struct {
 	Parent   string         `json:"parent,omitempty" rule:"text"`
 	At       string         `json:"at,omitempty" rule:"pointer" doc:"Where the answer has the object or the list, as a JSON pointer such as /data, when the specification does not show it"`
 	Where    map[string]any `json:"where,omitempty" doc:"Only the objects with these values. A field in an object has a path, such as attributes.status"`
-	Empty    bool           `json:"empty,omitempty" doc:"The right answer has no object, such as that of a filter which nothing fits. Another case of the operation has to have objects"`
-	Fields   map[string]any `json:"fields,omitempty" doc:"The values of fields beside the list, such as a count, by their name or their path"`
+	// As is for an answer that has a field under another name than the store.
+	As     map[string]string `json:"as,omitempty" doc:"GraphQL: the stored name of a field that the answer has under another one, such as id: node_id for a resource with the schema of a REST API"`
+	Empty  bool              `json:"empty,omitempty" doc:"The right answer has no object, such as that of a filter which nothing fits. Another case of the operation has to have objects"`
+	Fields map[string]any    `json:"fields,omitempty" doc:"The values of fields beside the list, such as a count, by their name or their path. protobuf: what the messages of a stream have beside their objects, by a path such as *.time, with a value for each object by its key"`
 }
 
 // CasePaginate says how to fill more than one page.

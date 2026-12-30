@@ -27,7 +27,7 @@
         ],
         "properties": {
           "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
-          "format": {"type": "string", "enum": ["openapi", "graphql"]},
+          "format": {"type": "string", "enum": ["openapi", "graphql", "protobuf"]},
           "version": {"description": "As the vendor names it", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
           "source": {
             "type": "object",

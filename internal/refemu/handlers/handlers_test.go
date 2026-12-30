@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/go-github/v93/github"
+	"github.com/shurcooL/githubv4"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/offline"
@@ -29,6 +30,7 @@ func TestMain(m *testing.M) { offline.Main(m) }
 // rig is the reference emulator behind the proxy, with go-github as its client.
 type rig struct {
 	*github.Client
+	graph    *githubv4.Client
 	emulator *httptest.Server
 	proxy    *proxy.Proxy
 	report   *report.Writer
@@ -69,6 +71,7 @@ func newRig(t *testing.T, fault string) *rig {
 	t.Cleanup(func() { _ = r.proxy.Close(context.Background()) })
 	base := r.proxy.URL() + "/"
 	r.Client = r.client(t, github.WithURLs(&base, &base))
+	r.graph = githubv4.NewEnterpriseClient(r.proxy.URL()+folder.GraphQLPath(), r.Client.Client())
 	return r
 }
 
@@ -162,6 +165,17 @@ func TestPlantedFaults(t *testing.T) {
 	path := func(path string) func(context.Context, *rig) error {
 		return func(ctx context.Context, r *rig) error { return r.get(ctx, path) }
 	}
+	type entries struct { // query A of the design
+		Organization struct {
+			IPAllowListEntries struct {
+				Nodes []struct {
+					ID   githubv4.ID
+					Name githubv4.String
+				}
+			} `graphql:"ipAllowListEntries(first: 1)"`
+		} `graphql:"organization(login: \"example-org\")"`
+	}
+	queryA := func(ctx context.Context, r *rig) error { return r.graph.Query(ctx, &entries{}, nil) }
 	seen := map[string]bool{}
 	for _, tc := range []struct {
 		name    string // a value of --fault, or a fault of the client
@@ -192,6 +206,9 @@ func TestPlantedFaults(t *testing.T) {
 			return err
 		}, contract.OK, "teams/list", "", false}, // nor this
 		{"handler-missing", members(""), contract.NotImplemented, "orgs/list-members", "", true},
+		{"graphql-null", queryA, contract.ResponseViolation, "Query.organization", contract.ResBodyInvalid, false},
+		{"graphql-extra-key", queryA, contract.ResponseViolation, "Query.organization", contract.ResBodyInvalid, true},
+		{"graphql-resolver-missing", queryA, contract.NotImplemented, "Query.organization", "", true},
 
 		{"request-enum", members("owner"), contract.RequestViolation, "orgs/list-members", contract.ReqParamInvalid, true},
 		{"request-unscoped", func(ctx context.Context, r *rig) error {
@@ -200,6 +217,12 @@ func TestPlantedFaults(t *testing.T) {
 		}, contract.UnscopedOperation, "orgs/list-webhooks", "", true},
 		{"request-unknown", path("orgs/example-org/sso"), contract.UnknownOperation, "", "", true},
 		{"request-unscoped-invalid", path("orgs/example-org/hooks?per_page=abc"), contract.UnscopedOperation, "orgs/list-webhooks", "", true},
+		{"graphql-unscoped-field", func(ctx context.Context, r *rig) error { // query B
+			var q struct {
+				Organization struct{ SamlIdentityProvider struct{ ID githubv4.ID } } `graphql:"organization(login: \"example-org\")"`
+			}
+			return r.graph.Query(ctx, &q, nil)
+		}, contract.UnscopedOperation, "Query.organization", "", true},
 	} {
 		seen[tc.name] = true
 		t.Run(tc.name, func(t *testing.T) {

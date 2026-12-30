@@ -114,6 +114,7 @@ func offline() []string {
 }
 
 func TestInitEmulator(t *testing.T) {
+	t.Parallel()
 	plan, online := vendorPlan(t)
 	root := pluginRepo(t)
 	checkout, err := filepath.Abs("../..")
@@ -169,6 +170,7 @@ func TestInitEmulator(t *testing.T) {
 }
 
 func TestInitEmulatorThatFailsLeavesNothing(t *testing.T) {
+	t.Parallel()
 	plan, online := vendorPlan(t)
 	good := []string{"--plugin", "plugin-github-settings", "--manifest", plan, "--commit", strings.Repeat("1", 40), "--operations", restOperations, "--harness", "../.."}
 	for name, tc := range map[string]struct {
@@ -309,6 +311,7 @@ func TestVendorAddress(t *testing.T) {
 }
 
 func TestInitEmulatorInAnEmptyRepo(t *testing.T) {
+	t.Parallel()
 	plan, online := vendorPlan(t)
 	root := t.TempDir()
 	stderr := new(output)
@@ -359,7 +362,7 @@ func TestInitEmulatorWithAnAPIKey(t *testing.T) {
 		config     string
 	}{
 		"the specification says it":  {"security: [{ key: [] }]\n", "", 0, ""},
-		"nobody says it":             {"", "It says X-Api-Key now, which is a guess", 0, `apiKeyHeaders: { "X-Api-Key": "" }`},
+		"nobody says it":             {"", "Until somebody writes it, nothing runs", 0, `apiKeyHeaders: { "` + contract.KeyHeaderToWrite + `": "" }`},
 		"in the query":               {"security: [{ query: [] }]\n", "", 0, ""},
 		"in a cookie":                {"security: [{ sid: [] }]\n", "in harness.yaml; before there is such a file, correct a copy of the specification in the repo of the plan", 1, ""},
 		"an operation names another": {"security: [{ key: [], query: [] }]\n", "The specification declares keys in the query as api_key and in X-Vendor-Key, and harness.yaml has them now", 0, "apiKeyHeaders: { \"X-Vendor-Key\": \"\" }\napiKeyParams: [\"api_key\"]"},

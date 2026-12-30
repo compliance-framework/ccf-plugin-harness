@@ -6,9 +6,9 @@
   "additionalProperties": false,
   "required": ["format"],
   "properties": {
-    "format": {"type": "string", "enum": ["openapi", "graphql"]},
+    "format": {"type": "string", "enum": ["openapi", "graphql", "protobuf"]},
     "operations": {
-      "description": "openapi: every operation, sorted by id",
+      "description": "openapi and protobuf: every operation, sorted by id",
       "type": "array",
       "items": {
         "type": "object",
@@ -16,7 +16,7 @@
         "required": ["id", "method", "path"],
         "properties": {
           "id": {
-            "description": "The operationId, or the method and the path when it has none",
+            "description": "The operationId, or the method and the path when it has none; for protobuf <package>.<Service>/<Method>",
             "type": "string",
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000
@@ -28,6 +28,35 @@
             "type": "array",
             "uniqueItems": true,
             "items": {"type": "string"}
+          },
+          "stream": {
+            "description": "protobuf: who sends more than one message; left out when nobody does",
+            "type": "string",
+            "enum": ["server", "client", "bidi"]
+          },
+          "rest": {
+            "description": "protobuf: the REST calls that google.api.http has for the method, the first one first",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["method", "path"],
+              "properties": {
+                "method": {"type": "string", "enum": ["GET", "PUT", "POST", "DELETE", "PATCH"]},
+                "path": {
+                  "description": "The path's template, such as /v1/{parent=projects/*}/assets",
+                  "type": "string",
+                  "pattern": "^[^\\n\\r]+$",
+                  "maxLength": 1000
+                },
+                "body": {
+                  "description": "The field of the request that the body holds, or * for all that the path does not have",
+                  "type": "string",
+                  "pattern": "^[^\\n\\r]+$",
+                  "maxLength": 1000
+                }
+              }
+            }
           }
         }
       }

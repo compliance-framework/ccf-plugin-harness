@@ -59,6 +59,8 @@ type Issuer struct {
 	keys          map[string]string    // by header
 	client        *contract.CredsOAuth2
 	key           *rsa.PrivateKey
+	signer        *signingClient   // for jwt-bearer
+	wall          func() time.Time // by which clients sign
 
 	instance string
 
@@ -80,16 +82,20 @@ func NewIssuer(signIn contract.SignIn) (*Issuer, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := &Issuer{signIn: signIn, instance: rand.Text()[:12], token: mint(), bearer: mint(), key: key, keys: map[string]string{}, actors: map[string]Actor{}, names: map[string]string{}, issued: map[string]issue{}}
+	i := &Issuer{signIn: signIn, instance: rand.Text()[:12], token: mint(), bearer: mint(), key: key, wall: time.Now, keys: map[string]string{}, actors: map[string]Actor{}, names: map[string]string{}, issued: map[string]issue{}}
 	byName := map[string]string{} // a header and a parameter can have one name, and then they have one key
 	for name := range signIn.Keys {
-		param, _ := contract.KeyParam(name)
-		variable := contract.EmuKeyName(param)
+		variable := contract.EmuKeyName(contract.KeyOwner(name))
 		byName[variable] = cmp.Or(byName[variable], mint())
 		i.keys[name] = byName[variable]
 	}
 	if signIn.Token != nil {
 		i.client = &contract.CredsOAuth2{ClientID: mint(), ClientSecret: mint()}
+	}
+	if signIn.Has(contract.AuthJWTBearer) {
+		if err := i.mintClient(); err != nil {
+			return nil, err
+		}
 	}
 	if signIn.Has(contract.AuthBasic) {
 		// Some vendors take only an address as the user.
@@ -128,7 +134,7 @@ func (i *Issuer) SetActors(actors []contract.ScenarioActor) {
 func (i *Issuer) Creds() contract.Creds {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	out := contract.Creds{Instance: i.instance, Token: i.token, Bearer: i.bearer, App: contract.CredsApp{ID: appID, InstallationID: installationID, KeyFile: keyFile}, Basic: i.basic, OAuth2: i.client, Keys: map[string]string{}, Actors: map[string]string{}}
+	out := contract.Creds{Instance: i.instance, Token: i.token, Bearer: i.bearer, App: contract.CredsApp{ID: appID, InstallationID: installationID, KeyFile: keyFile}, Basic: i.basic, OAuth2: i.client, JWT: i.jwtClient(), Keys: map[string]string{}, Actors: map[string]string{}}
 	for name, key := range i.keys {
 		if param, inQuery := contract.KeyParam(name); inQuery {
 			if out.Params == nil {
@@ -146,7 +152,7 @@ func (i *Issuer) Creds() contract.Creds {
 }
 
 // Write puts creds.json at a path, and the App's private key beside it. Only the user can read them. It replaces those of
-// an emulator that ran before, and no other file.
+// an emulator that ran before, and no other file. One that is as it should be stays: an emulator writes them at every reset.
 func (i *Issuer) Write(name string) error {
 	data, err := contract.JSON(i.Creds())
 	if err != nil {
@@ -154,8 +160,16 @@ func (i *Issuer) Write(name string) error {
 	}
 	dir := filepath.Dir(name)
 	key := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(i.key)})
-	err = files.Replace(dir, files.PEM(keyFile, key, 0o600),
-		files.Own{Name: filepath.Base(name), Data: data, Perm: 0o600, Known: isCreds}) // the last one, because readers wait for it
+	own := []files.Own{files.PEM(keyFile, key, 0o600)}
+	if i.signer != nil {
+		client, err := i.signer.file()
+		if err != nil {
+			return err
+		}
+		own = append(own, client)
+	}
+	own = append(own, files.Own{Name: filepath.Base(name), Data: data, Perm: 0o600, Known: isCreds}) // the last one, because readers wait for it
+	err = files.Replace(dir, own...)
 	if _, foreign := errors.AsType[*files.ForeignError](err); foreign {
 		return fmt.Errorf("%w. Give another folder with --creds-out, or move the file away", err)
 	}
@@ -175,8 +189,11 @@ var (
 )
 
 // Authenticate finds who a request to an operation comes from. It takes only what the scope lists, and all of what one
-// way to sign in has. h comes from codec.WithParams.
+// way to sign in has. Where the scope wants no credential nobody looks at one. h comes from codec.WithParams.
 func (i *Issuer) Authenticate(h http.Header, op string, now time.Time) (Actor, error) {
+	if i.signIn.None {
+		return Actor{}, nil
+	}
 	why := ErrMissing
 	for _, way := range codec.Ways(h, i.signIn, op) {
 		who, err := i.by(way, h, now)
@@ -222,6 +239,11 @@ func (i *Issuer) authenticateToken(h http.Header, now time.Time) (Actor, error) 
 	}
 	if scheme != "bearer" && scheme != "token" {
 		return Actor{}, ErrBad
+	}
+	if i.signIn.JWT != nil {
+		if who, isJWT, err := i.authenticateJWT(scheme, value, now); isJWT {
+			return who, err
+		}
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()

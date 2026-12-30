@@ -4,13 +4,18 @@
   "title": "How harness run ended, run.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["command", "exitCode", "gate", "reasons", "failOn", "started", "finished"],
+  "required": ["command", "exitCode", "gate", "reasons", "failOn", "coverage", "started", "finished"],
   "properties": {
     "command": {"description": "The program's name, without its arguments", "type": "string"},
     "exitCode": {"description": "The command's own", "type": "integer"},
     "gate": {"type": "string", "enum": ["passed", "failed", "not-judged"]},
     "reasons": {"description": "Why the gate did not pass", "type": "array", "items": {"type": "string"}},
     "failOn": {"type": "string"},
+    "coverage": {
+      "description": "Which operations of the scope had to be exercised, with every list read to its end",
+      "type": "string",
+      "enum": ["read", "all", "none"]
+    },
     "started": {"type": "string", "format": "date-time"},
     "finished": {"type": "string", "format": "date-time"}
   }

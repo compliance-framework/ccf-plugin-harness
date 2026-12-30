@@ -54,6 +54,34 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+// A field can be required where another one is not there, or has none of some others beside it.
+func TestAFieldThatStandsForAnother(t *testing.T) {
+	type either struct {
+		From string         `json:"from,omitempty"`
+		Own  map[string]any `json:"own,omitzero" unless:"from" with:"list|text"`
+		List []string       `json:"list,omitempty"`
+		Text string         `json:"text,omitempty"`
+	}
+	const none = "own: is missing, and so are list and text: from alone changes nothing"
+	for text, want := range map[string]string{"{ from: a, list: [x] }": "", "{ from: a, text: x }": "", "own: {}": "", "{ from: a, own: {} }": "", "{}": "own: is missing", "{ list: [x] }": "own: is missing",
+		"from: a": none, "{ from: a, list: [] }": none, "{ from: a, own: null }": "own: must not be null"} {
+		v, p := Parse("x.yaml", []byte(text))
+		if len(p) == 0 {
+			_, p = Decode[either](v)
+		}
+		if got := strings.Trim(fmt.Sprint(p), "[]"); got != want {
+			t.Errorf("%s: got %q, want %q", text, got, want)
+		}
+	}
+	var got map[string]any
+	if err := json.Unmarshal(Schema(reflect.TypeFor[either](), "https://example.com/e", "Either"), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "[map[anyOf:[map[required:[own]] map[anyOf:[map[properties:map[list:map[minItems:1]] required:[list]] map[required:[text]]] required:[from]]]]]"; fmt.Sprint(got["allOf"]) != want || got["required"] != nil {
+		t.Errorf("got %v and required %v", got["allOf"], got["required"])
+	}
+}
+
 // Every digit of a number stays, in YAML and in JSON.
 func TestNumbersKeepTheirDigits(t *testing.T) {
 	for text, want := range map[string]string{

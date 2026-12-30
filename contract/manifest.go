@@ -1,6 +1,10 @@
 package contract
 
-import "slices"
+import (
+	"maps"
+	"slices"
+	"strings"
+)
 
 // Manifest is a plugin's scope.yaml: its build plan. The repo that holds the plans owns the format and
 // checks all of its rules. The harness reads a plan that has passed them, so it checks the form, and of
@@ -55,7 +59,7 @@ type Vendor struct {
 // ManifestSpec is a specification that the plan pins.
 type ManifestSpec struct {
 	ID       string `json:"id" rule:"slug"`
-	Format   string `json:"format" enum:"openapi|smithy|graphql|discovery|doc-contract"`
+	Format   string `json:"format" enum:"openapi|smithy|graphql|discovery|doc-contract|protobuf"`
 	URL      string `json:"url" rule:"source"`
 	Version  string `json:"version" rule:"line"`
 	SHA256   string `json:"sha256" rule:"sha256"`
@@ -65,8 +69,8 @@ type ManifestSpec struct {
 
 // ManifestAuth is a kind of credential the plugin takes.
 type ManifestAuth struct {
-	Kind       string   `json:"kind" enum:"bearer|pat|github-app|oauth2-client-credentials|sigv4|api-key|basic"`
-	ConfigKeys []string `json:"configKeys" list:"unique" rule:"label"`
+	Kind       string   `json:"kind" enum:"bearer|pat|github-app|oauth2-client-credentials|sigv4|api-key|basic|jwt-bearer"`
+	ConfigKeys []string `json:"configKeys" list:"unique" rule:"configkey"`
 	Exchange   string   `json:"exchange,omitempty" rule:"operation"`
 	Limits     string   `json:"limits,omitempty" rule:"line"`
 }
@@ -82,14 +86,15 @@ type ManifestRepos struct {
 		Subject     string            `json:"subject" rule:"label"`
 		BehaviorKey string            `json:"behaviorKey,omitempty" rule:"slug"`
 		Create      bool              `json:"create"`
-		Config      map[string]string `json:"config,omitempty" keys:"label"`
+		Config      map[string]string `json:"config,omitempty" keys:"configkey"`
 	} `json:"policies" list:"nonempty"`
 }
 
-// ConfigKey is a key of the plugin's configuration.
+// ConfigKey is a key of the plugin's configuration. It is as the plugin has it, and many that are there already have a
+// hyphen in it. A parameter of a policy has none: Rego reads it as data.<key>.
 type ConfigKey struct {
 	Work
-	Key         string `json:"key" rule:"label"`
+	Key         string `json:"key" rule:"configkey"`
 	Type        string `json:"type" enum:"string|bool|int|duration|list"`
 	Role        string `json:"role" enum:"endpoint|auth|scope|option"`
 	Required    bool   `json:"required"`
@@ -221,12 +226,16 @@ func ParseManifest(name string, data []byte) (*Manifest, error) { return parse[M
 
 func (m *Manifest) check() []Problem {
 	var p problems
+	p = append(p, m.checkConfigKeys()...)
 	specs, operations := map[string]bool{}, map[string]Use{}
 	for i, s := range m.Vendor.Specs {
 		if specs[s.ID] {
 			p.add(indexed("vendor.specs", i)+".id", "%s is there twice", s.ID)
 		}
 		specs[s.ID] = true
+		if err := CheckSource(s.URL); err != nil {
+			p.add(indexed("vendor.specs", i)+".url", "%v", err)
+		}
 	}
 	if m.Emulator != nil {
 		for i, op := range m.Emulator.Operations {
@@ -260,4 +269,44 @@ func (m *Manifest) check() []Problem {
 		}
 	}
 	return p
+}
+
+// checkConfigKeys refuses two keys that nobody can tell apart, and a reference that has a hyphen where the key has a _, or
+// the other way round.
+func (m *Manifest) checkConfigKeys() []Problem {
+	var p problems
+	known := map[string]string{} // the first key of each spelling
+	for i, c := range m.Config {
+		if other, there := known[plainKey(c.Key)]; there {
+			p.add(indexed("config", i)+".key", "%s", tooAlike(c.Key, other))
+			continue
+		}
+		known[plainKey(c.Key)] = c.Key
+	}
+	refer := func(at, key string) {
+		if other := known[plainKey(key)]; other != "" && other != key {
+			p.add(at, "%s is not in config, which has %s", key, other)
+		}
+	}
+	for i, a := range m.Vendor.Auth {
+		for _, key := range a.ConfigKeys {
+			refer(indexed("vendor.auth", i)+".configKeys", key)
+		}
+	}
+	for i, repo := range m.Repos.Policies {
+		for _, key := range slices.Sorted(maps.Keys(repo.Config)) {
+			refer(indexed("repos.policies", i)+".config", key)
+		}
+	}
+	return p
+}
+
+// plainKey is what two keys have in common that differ only in - and _.
+func plainKey(key string) string { return strings.ReplaceAll(key, "-", "_") }
+
+func tooAlike(key, other string) string {
+	if key == other {
+		return key + " is there twice"
+	}
+	return other + " and " + key + " differ only in - and _, which is too alike"
 }

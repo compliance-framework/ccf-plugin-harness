@@ -11,9 +11,11 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/madeup"
 )
 
 func TestInitConformance(t *testing.T) {
+	t.Parallel()
 	plan, online := vendorPlan(t)
 	root := pluginRepo(t)
 	e := env{ctx: t.Context(), tidy: tidyOffline, environ: offline(), stdout: new(output), stderr: new(output), transport: online}
@@ -80,6 +82,14 @@ func TestInitConformance(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(dir, "conformance")); err != nil {
 		t.Fatal(err)
 	}
+	said := new(output)
+	e.stdout, e.stderr = said, said
+	if err := run(inside, e); err != nil || !strings.HasSuffix(strings.TrimSpace(said.String()), "go mod tidy in "+dir) {
+		t.Errorf("the last line is not about go mod tidy: %v, %s", err, said)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "conformance")); err != nil {
+		t.Fatal(err)
+	}
 	if err := run(inside, e); err != nil || !strings.Contains(contents(t, dir)["conformance/suite_test.go"], `emulator "example.com/plugin/emulator"`) {
 		t.Errorf("the suite was not written: %v", err)
 	}
@@ -126,5 +136,51 @@ func TestWholeNumbersInAProposal(t *testing.T) {
 	text, err := yaml.Marshal(v)
 	if err != nil || string(text) != "id: 217723378\nlarge: 1e+300\nlist:\n    - \"n\": 1000000\n    - 0.5\n" {
 		t.Errorf("got %q, %v", text, err)
+	}
+}
+
+// An operation whose good answers have no body has nothing to propose an object from. It gets the form with the statuses.
+func TestTheProposalOfAnswersWithoutABody(t *testing.T) {
+	const get = `": { get: { operationId: `
+	folder, err := contract.Open(os.DirFS(madeup.Folder(t, madeup.Vendor{Operations: []contract.ScopeOperation{{ID: "isStarred"}, {ID: "isOn"}, {ID: "getThing"}, {ID: "either"}}, Spec: `openapi: 3.0.3
+info: { title: t, version: "1" }
+paths:
+  "/stars/{owner}/{repo}` + get + `isStarred, parameters: [{ name: owner, in: path, required: true, schema: { type: string } }, { name: repo, in: path, required: true, schema: { type: string } }, { name: at, in: query, schema: { type: string } }],
+    responses: { "204": { description: yes }, "304": { description: as before }, "401": { description: no }, "404": { description: no, content: { application/json: { schema: { type: object } } } } } } }
+  "/on` + get + `isOn, responses: { "202": { description: yes }, "401": { description: no } } } }
+  "/thing` + get + `getThing, responses: { "200": { description: ok, content: { application/json: { schema: { type: object } } } }, "404": { description: no } } } }
+  "/either` + get + `either, responses: { "200": { description: ok, content: { application/json: { schema: { type: object } } } }, "204": { description: none }, "404": { description: no } } } }
+`})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := byStatus(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `answers:
+  operations:
+    isOn:
+      answers:
+        202: {}
+      params: {}
+    isStarred:
+      answers:
+        204:
+          repo: REPO-WITH-204
+        404:
+          repo: REPO-WITH-404
+      params:
+        owner: OWNER
+`
+	if _, got, _ := strings.Cut(string(text), "capitals.\n"); got != want {
+		t.Errorf("got %s", text)
+	}
+	_, operations, _ := strings.Cut(want, "answers:\n")
+	if _, err := contract.ParseCases("cases.yaml", []byte("apiVersion: harness.ccf.dev/v1alpha1\nkind: ConformanceCases\n"+strings.ReplaceAll(operations, "\n  ", "\n")[2:])); err != nil {
+		t.Errorf("nobody can take it over: %v", err)
+	}
+	if text, err := byStatus(&contract.Folder{}); err != nil || text != nil {
+		t.Errorf("without such an operation: %s, %v", text, err)
 	}
 }

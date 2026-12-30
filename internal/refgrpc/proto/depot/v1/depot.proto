@@ -1,0 +1,173 @@
+// Copyright 2026 The Compliance Framework authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package depot.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "example.com/depot/v1;depot";
+option (google.api.resource_definition) = {
+  type: "depot.example.com/Depot"
+  pattern: "depots/{depot}"
+};
+
+// A made-up service that keeps crates in depots. The harness is tested with it.
+service Depot {
+  // Gives one crate.
+  rpc GetCrate(GetCrateRequest) returns (Crate);
+
+  // Lists the crates of a depot, by name.
+  rpc ListCrates(ListCratesRequest) returns (ListCratesResponse) {
+    option (google.api.http) = {
+      get: "/v1/{parent=depots/*}/crates"
+    };
+  }
+
+  // Tells what happened to the crates of a depot, the oldest event first.
+  rpc WatchCrates(WatchCratesRequest) returns (stream CrateEvent);
+
+  // Brings crates into a depot, one for each request.
+  rpc Load(stream LoadRequest) returns (LoadResponse);
+}
+
+// The request of [Depot.GetCrate][depot.v1.Depot.GetCrate].
+message GetCrateRequest {
+  // The crate, such as `depots/north/crates/c-1`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = { type: "depot.example.com/Crate" }
+  ];
+}
+
+// The request of [Depot.ListCrates][depot.v1.Depot.ListCrates].
+message ListCratesRequest {
+  // The depot, such as `depots/north`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = { type: "depot.example.com/Depot" }
+  ];
+
+  // How many crates a page has at most.
+  int32 page_size = 2;
+
+  // The `next_page_token` of the page before.
+  string page_token = 3;
+
+  // Only crates in this state. Without it all are listed.
+  Crate.State state = 4;
+
+  // Which fields the crates have. Without it they have all.
+  google.protobuf.FieldMask read_mask = 5;
+}
+
+// The answer of [Depot.ListCrates][depot.v1.Depot.ListCrates].
+message ListCratesResponse {
+  // The crates of this page.
+  repeated Crate crates = 1;
+
+  // Leads to the next page. It is empty on the last one.
+  string next_page_token = 2;
+}
+
+// The request of [Depot.WatchCrates][depot.v1.Depot.WatchCrates].
+message WatchCratesRequest {
+  // The depot, such as `depots/north`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = { type: "depot.example.com/Depot" }
+  ];
+}
+
+// What happened to a crate.
+message CrateEvent {
+  // The crate after it.
+  Crate crate = 1;
+
+  // When it was.
+  google.protobuf.Timestamp time = 2;
+}
+
+// A request of [Depot.Load][depot.v1.Depot.Load].
+message LoadRequest {
+  // The depot, such as `depots/north`.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The crate.
+  Crate crate = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of [Depot.Load][depot.v1.Depot.Load].
+message LoadResponse {
+  // How many crates came in.
+  int32 count = 1;
+}
+
+// A crate.
+message Crate {
+  option (google.api.resource) = {
+    type: "depot.example.com/Crate"
+    pattern: "depots/{depot}/crates/{crate}"
+  };
+
+  // Where a crate is.
+  enum State {
+    // Nothing was said of it.
+    STATE_UNSPECIFIED = 0;
+
+    // It is in the depot.
+    STORED = 1;
+
+    // It is on its way out.
+    MOVING = 2;
+  }
+
+  // How large a crate is.
+  message Size {
+    // In millimetres.
+    int32 width = 1;
+
+    // In millimetres.
+    int32 height = 2;
+  }
+
+  // The crate, such as `depots/north/crates/c-1`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // Where it is.
+  State state = 2;
+
+  // Whether nobody has opened it. A crate that was opened, and one of which nothing is said, look the same.
+  bool sealed = 3;
+
+  // Whether it can be dropped. Here the two differ.
+  optional bool fragile = 4;
+
+  // In grams.
+  int64 weight = 5;
+
+  // How large it is.
+  Size size = 6;
+
+  // What its owner wrote on it.
+  map<string, string> labels = 7;
+
+  // When it came in.
+  google.protobuf.Timestamp create_time = 8;
+}

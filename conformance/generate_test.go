@@ -1,9 +1,11 @@
 package conformance
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +25,7 @@ func ended(t *testing.T) *driver[none] {
 
 // The kit refuses a wrong parameter before a handler sees it, so no emulator can bring these about.
 func TestWhatMakesAnInvalidCaseFail(t *testing.T) {
+	t.Parallel()
 	d := ended(t)
 	param := openapi.Param{Name: "role", In: "query", Invalid: []any{"x"}}
 	right := func() *contract.Record {
@@ -45,7 +48,7 @@ func TestWhatMakesAnInvalidCaseFail(t *testing.T) {
 		op, _ := d.folder.Scope.Operation("orgs/list-members")
 		r := right()
 		tc.change(r)
-		if got := d.invalid(d.codecs[op.Spec], op, param, &outcome{records: []*contract.Record{r}, err: errors.New("x")}); (got == "") != (tc.want == "") || !strings.Contains(got, tc.want) {
+		if got := d.invalid(op, param, &outcome{records: []*contract.Record{r}, err: errors.New("x")}); (got == "") != (tc.want == "") || !strings.Contains(got, tc.want) {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
@@ -61,7 +64,9 @@ func TestWhatMakesAnInvalidCaseFail(t *testing.T) {
 
 // A binding can read a parameter and send something else.
 func TestStatusOf(t *testing.T) {
-	codec := ended(t).codecs["rest"]
+	t.Parallel()
+	d := ended(t)
+	op, _ := d.folder.Scope.Operation("orgs/list-members")
 	request := map[string]any{"org": "a", "role": "admin"}
 	role := func(value string, status int) exchange {
 		return exchange{status: status, query: url.Values{"role": {value}}}
@@ -75,14 +80,39 @@ func TestStatusOf(t *testing.T) {
 		"sent": {[]exchange{role("all", 200), role("admin", 200)}, 200, true}, "refused": {[]exchange{role("admin", 422)}, 422, true},
 		"taken in the end": {[]exchange{role("admin", 503), role("admin", 200)}, 200, true},
 	} {
-		if status, was := statusOf(codec, "orgs/list-members", request, "role", tc.calls); status != tc.status || was != tc.was {
-			t.Errorf("%s: got %d, %v", name, status, was)
+		if call, was := d.callWith(op, request, "role", tc.calls); call.status != tc.status || was != tc.was {
+			t.Errorf("%s: got %d, %v", name, call.status, was)
+		}
+	}
+	refused, taken := role("admin", 200), role("admin", 200)
+	refused.errors = 1 // which only GraphQL has
+	if call, was := d.callWith(op, request, "role", []exchange{refused, taken}); !was || call.failed() {
+		t.Errorf("errors, and then an answer: got %+v, %v", call, was)
+	}
+}
+
+// What GraphQL answers a wrong value with.
+func TestInvalidAnswer(t *testing.T) {
+	t.Parallel()
+	if !isAnswer(answerErrors(2)) || !isAnswer(statusError(400)) || isAnswer(errors.New("x")) {
+		t.Error("what is an answer is wrong")
+	}
+	for name, tc := range map[string]struct {
+		response *contract.RecordedResponse
+		wrong    bool
+	}{
+		"none": {nil, true}, "taken": {&contract.RecordedResponse{Status: 200}, true}, "errors": {&contract.RecordedResponse{Status: 200, Errors: 1}, false},
+		"a 400": {&contract.RecordedResponse{Status: 400}, false}, "a 500": {&contract.RecordedResponse{Status: 500}, true},
+	} {
+		if got := invalidAnswer(&contract.Record{Seq: 3, Response: tc.response}); (got != "") != tc.wrong {
+			t.Errorf("%s: got %q", name, got)
 		}
 	}
 }
 
 // What shows that an emulator looks at a required parameter: that one alone has to be another.
 func TestWhatShowsARequiredParameter(t *testing.T) {
+	t.Parallel()
 	d := ended(t)
 	const op = "repos/get-content"
 	written := func(owner, repo string, expect *contract.CaseExpect, notFound map[string]any) caseFile {
@@ -93,6 +123,12 @@ func TestWhatShowsARequiredParameter(t *testing.T) {
 		return caseFile{Cases: &contract.Cases{Operations: map[string]contract.OperationCases{op: w}}}
 	}
 	with := func(f caseFile, name, value string) caseFile { f.Operations[op].Params[name] = value; return f }
+	listed := func(code string, f, other caseFile) caseFile { // before a run, in which nothing got a status yet
+		w := f.Operations[op]
+		w.Answers = map[string]contract.ListOrOne{code: {other.Operations[op].Params}}
+		f.Operations[op] = w
+		return f
+	}
 	key := func(k string) *contract.CaseExpect { return &contract.CaseExpect{Resource: "content", Key: k} }
 	empty := &contract.CaseExpect{Resource: "content", Empty: true}
 	for name, tc := range map[string]struct {
@@ -102,6 +138,7 @@ func TestWhatShowsARequiredParameter(t *testing.T) {
 		"nothing":                      {[]caseFile{written("a", "b", key("x"), nil)}, "", ""},
 		"a name that names nothing":    {[]caseFile{written("a", "b", key("x"), map[string]any{"owner": "none"})}, "owner", ""},
 		"with one that is as it was":   {[]caseFile{written("a", "b", key("x"), map[string]any{"owner": "none", "repo": "b"})}, "owner", ""},
+		"a status for another name":    {[]caseFile{listed("404", written("a", "b", key("x"), nil), written("c", "b", nil, nil))}, "owner", ""},
 		"two names at once":            {[]caseFile{written("a", "b", key("x"), map[string]any{"owner": "none", "repo": "none"})}, "", ""},
 		"the same name":                {[]caseFile{written("a", "b", key("x"), map[string]any{"owner": "a"})}, "", ""},
 		"another value":                {[]caseFile{written("a", "b", key("x"), nil), written("c", "b", key("y"), nil)}, "", "owner"},
@@ -127,6 +164,7 @@ func TestWhatShowsARequiredParameter(t *testing.T) {
 
 // The way out is there to be copied: one line for every parameter that nothing shows, beside what is there.
 func TestTheWayOut(t *testing.T) {
+	t.Parallel()
 	d := ended(t)
 	const op = "repos/get-content"
 	for want, params := range map[string]map[string]any{
@@ -147,6 +185,7 @@ func TestTheWayOut(t *testing.T) {
 
 // A client that calls something else is told what it called.
 func TestTheOtherCallsOfACase(t *testing.T) {
+	t.Parallel()
 	record := func(op, path string) *contract.Record {
 		return &contract.Record{Op: op, Verdict: contract.OK, Request: contract.RecordedRequest{Method: "GET", Path: path}}
 	}
@@ -157,6 +196,45 @@ func TestTheOtherCallsOfACase(t *testing.T) {
 	} {
 		if got := said.Show(others(o, "a"), true); got != want {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// Whatever a count of calls makes of two kinds of credential, one of them gets both statuses. A client that keeps an answer
+// does not hide the second one.
+func TestAskAgain(t *testing.T) {
+	t.Parallel()
+	const op = "check"
+	for period := 1; period <= 8; period++ {
+		for pattern := range 1 << period {
+			for _, keeps := range []bool{false, true} {
+				var calls []exchange
+				send := func() {
+					calls = append(calls, exchange{op: op, status: 204 + 200*(pattern>>(len(calls)%period)&1)})
+				}
+				var before []got
+				for _, kind := range []string{"pat", "bearer"} {
+					kept := false
+					c := &caller{before: before, sent: func() []exchange { return slices.Clone(calls) }}
+					c.call = func(context.Context, string, map[string]any) (Output, error) {
+						if !kept {
+							send()
+						}
+						kept = keeps
+						return Output{}, nil
+					}
+					c.as = func(context.Context, string, string, map[string]any) (Output, error) { send(); return Output{}, nil }
+					if err := c.askAgain(t.Context(), op, nil, kind); err != nil {
+						t.Fatal(err)
+					}
+					before = append(before, c.got...)
+				}
+				d := &driver[int]{got: before}
+				pat, bearer := d.statusesGot(op, nil, "pat"), d.statusesGot(op, nil, "bearer")
+				if len(pat) == 1 && len(bearer) == 1 && pat[0] != bearer[0] || len(before) < 4 {
+					t.Fatalf("%0*b: pat got %v and bearer %v in %d calls", period, pattern, pat, bearer, len(before))
+				}
+			}
 		}
 	}
 }

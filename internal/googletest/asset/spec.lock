@@ -1,0 +1,30 @@
+# Written by harness spec pin. Do not edit.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: SpecLock
+specs:
+  - id: asset
+    format: protobuf
+    version: v1
+    source:
+      url: https://raw.githubusercontent.com/googleapis/googleapis/172e6463a2dfae51c381cbeff940454b04f62bff/google/cloud/asset/v1/asset_service.proto
+      upstream: https://raw.githubusercontent.com/googleapis/googleapis/HEAD/google/cloud/asset/v1/asset_service.proto
+      revision: 172e6463a2dfae51c381cbeff940454b04f62bff
+      sha256: cbf78ef5c0b77c2036990683108fd31c243c18ce731560be77bc44216d36fc44
+      bytes: 327449
+    licence:
+      spdx: Apache-2.0
+      source: ""
+      attribution: ""
+      text:
+        url: https://raw.githubusercontent.com/googleapis/googleapis/172e6463a2dfae51c381cbeff940454b04f62bff/LICENSE
+        path: spec/asset.licence.txt
+        sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+    vendored: true
+    subset:
+      path: spec/asset.proto.txt
+      sha256: 0de143743fa0394427e2251d264d099826c525f89d97ca58631f8915274fde30
+    index:
+      path: spec/asset.index.json
+      sha256: 14a6a763999c9fc09309fa2d6b344bbc85f14bea3c3057428595b6c6f925b1fe
+    transforms: []
+    uncheckedPatterns: []

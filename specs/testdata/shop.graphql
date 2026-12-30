@@ -1,0 +1,74 @@
+"A shop that nobody has. Made for the tests."
+schema { query: Root, mutation: Changes }
+
+directive @topic(name: Topic! @heavy(by: { grams: 1 })) on OBJECT | FIELD_DEFINITION | INTERFACE | UNION | ENUM | INPUT_OBJECT
+directive @heavy(by: Weight) on ARGUMENT_DEFINITION
+directive @unused(a: Unused) on OBJECT
+
+enum Topic { PEOPLE GOODS }
+enum Unused { A }
+input Weight { grams: Int }
+scalar Date
+
+interface Node { id: ID! }
+interface Named implements Node { id: ID!, name: String!, shop: Shop }
+"Nothing in it is a leaf."
+interface Owned { owner: Owner }
+
+union Owner @topic(name: PEOPLE) = Person | Shop
+
+type Root implements Node {
+  id: ID!
+  "One shop."
+  shop(name: String!, "Where." country: Country = NL): Shop
+  node(id: ID!): Node
+  named: Named
+  search(filter: Filter): [Owner!]!
+}
+
+type Changes {
+  close(input: CloseInput!): ClosePayload
+}
+type Subscriptions { closed: Shop }
+extend schema { subscription: Subscriptions }
+
+type Shop implements Node & Named & Owned @topic(name: GOODS) {
+  id: ID!
+  name: String!
+  shop: Shop
+  opened: Date @deprecated(reason: "Use since.")
+  since(zone: String): Date
+  kind: Kind!
+  owner: Owner
+  goods(first: Int, after: String, last: Int, before: String, order: Order): GoodConnection!
+  people(first: Int, after: String): PersonConnection!
+  empty: Holder
+}
+
+type Person implements Node & Named {
+  id: ID! @deprecated
+  name: String!
+  "The interface does not say so, which GraphQL forbids."
+  shop: Shop @deprecated
+  boss: Person
+}
+
+type Holder { inner: Holder, person: Person }
+
+type Good { sku: ID!, price: Float, shop: Shop, box: Box }
+type Box { width: Int }
+
+type GoodConnection { edges: [GoodEdge], nodes: [Good], pageInfo: PageInfo!, totalCount: Int!, shop: Shop }
+type GoodEdge { cursor: String!, node: Good }
+type PersonConnection { nodes: [Person], pageInfo: PageInfo! }
+"Looks like an edge, and is none."
+type NoEdge { cursor: String!, node: Good }
+type PageInfo { endCursor: String, hasNextPage: Boolean!, hasPreviousPage: Boolean!, startCursor: String }
+
+enum Kind { SMALL LARGE OLD @deprecated }
+enum Country { NL BR }
+input Order { by: OrderBy! = PRICE, then: Order }
+enum OrderBy { PRICE NAME }
+input Filter { text: String, order: Order }
+input CloseInput { shop: ID!, reason: String = "none" }
+type ClosePayload { shop: Shop, done: Boolean! }

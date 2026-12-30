@@ -12,7 +12,7 @@ import (
 )
 
 func isTokenCall(op string, signIn contract.SignIn) bool {
-	return signIn.Token != nil && op != "" && op == signIn.Token.Op
+	return signIn.Token != nil && op != "" && op == signIn.Token.Op || isAssertionCall(op, signIn)
 }
 
 // checkAuth judges how a request presents its credential, whatever kind of call it is.
@@ -20,7 +20,11 @@ func checkAuth(req *codec.Request, op string, signIn contract.SignIn) []codec.Fi
 	if !isTokenCall(op, signIn) {
 		return codec.CheckAuth(codec.WithParams(req.Header, req.RawQuery, signIn), signIn, op, false)
 	}
-	return slices.DeleteFunc(codec.CheckTokenRequest(req, signIn.Token), func(f codec.Finding) bool { return f.Kind != contract.ReqAuthShape })
+	check := func() []codec.Finding { return codec.CheckTokenRequest(req, signIn.Token) }
+	if isAssertionCall(op, signIn) {
+		check = func() []codec.Finding { return codec.CheckAssertionRequest(req, signIn.JWT) }
+	}
+	return slices.DeleteFunc(check(), func(f codec.Finding) bool { return f.Kind != contract.ReqAuthShape })
 }
 
 // refuseToken answers a request for a token in the place of the emulator, as RFC 6749 has it in 5.2: a client library reads
@@ -74,15 +78,22 @@ func (c *Credentials) isClient(op string, signIn contract.SignIn, req *codec.Req
 // astray finds credentials that belong to the token address in a call of the API: the client's secret, wherever it
 // stands, and a token that nobody gave out for it.
 func (c *Credentials) astray(req *codec.Request, op string, signIn contract.SignIn) []codec.Finding {
-	if c == nil || c.OAuth2 == nil || signIn.Token == nil || isTokenCall(op, signIn) {
-		return nil
-	}
 	var out []codec.Finding
+	if signIn.JWT != nil {
+		out = c.astrayJWT(req, op, signIn)
+	}
+	secret := c != nil && c.OAuth2 != nil && signIn.Token != nil
+	if c == nil || !secret && (signIn.JWT == nil || signIn.JWT.Op == "") || isTokenCall(op, signIn) {
+		return out
+	}
 	add := func(at, rule string) {
 		out = append(out, codec.Finding{Kind: contract.ReqAuthShape, At: at, Rule: rule})
 	}
 	const rule = "is the client's secret, which only the token address may get"
 	has := func(text string) bool {
+		if !secret {
+			return false
+		}
 		if strings.Contains(text, c.OAuth2.ClientSecret) {
 			return true
 		}

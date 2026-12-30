@@ -1,0 +1,17 @@
+{
+  "apiVersion": "harness.ccf.dev/v1alpha1",
+  "kind": "EmulatorScope",
+  "plugin": "plugin-reference",
+  "manifest": {
+    "commit": "0000000000000000000000000000000000000000",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "operations": [
+    { "id": "depot.v1.Depot/GetCrate", "spec": "depot", "use": "read", "docs": "https://depot.example.com/docs/get-crate", "pagination": "none", "errors": [400, 401, 403, 404] },
+    { "id": "depot.v1.Depot/ListCrates", "spec": "depot", "use": "read", "docs": "https://depot.example.com/docs/list-crates", "pagination": "cursor-param", "errors": [400, 401, 403, 404] },
+    { "id": "depot.v1.Depot/WatchCrates", "spec": "depot", "use": "read", "docs": "https://depot.example.com/docs/watch-crates", "pagination": "none", "errors": [400, 401, 403, 404] }
+  ],
+  "requests": {},
+  "auth": ["bearer", "jwt-bearer"],
+  "faults": ["rate-limit", "server-error"]
+}

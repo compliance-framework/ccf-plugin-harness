@@ -87,6 +87,31 @@ func TestProjectIssueByIssue(t *testing.T) {
 	}
 }
 
+// A plan without sign-in is not one whose App waits for its exchange.
+func TestProjectWithoutAuth(t *testing.T) {
+	p := restPart(t)
+	app := p.Vendor.Auth[slices.IndexFunc(p.Vendor.Auth, func(a contract.ManifestAuth) bool { return a.Kind == contract.AuthGitHubApp })]
+	for name, tc := range map[string]struct {
+		auth       []contract.ManifestAuth
+		operations *[]string
+		pending    []string
+	}{
+		"no kind":              {nil, &[]string{"orgs/get"}, nil},
+		"an App that waits":    {[]contract.ManifestAuth{app}, &[]string{"orgs/get"}, []string{contract.AuthGitHubApp}},
+		"an App with a token":  {[]contract.ManifestAuth{app}, &[]string{"orgs/get", app.Exchange}, nil},
+		"an App beside others": {[]contract.ManifestAuth{app, {Kind: contract.AuthPAT}}, &[]string{"orgs/get"}, nil},
+	} {
+		if p.Vendor.Auth = tc.auth; tc.auth == nil {
+			p.Emulator.Operations = slices.DeleteFunc(slices.Clone(p.Emulator.Operations), func(op contract.ManifestOperation) bool { return op.Use == contract.UseAuth })
+		} else {
+			p.Emulator.Operations = restPart(t).Emulator.Operations
+		}
+		if got := project(t, p, nil, tc.operations); !slices.Equal(got.AuthPending, tc.pending) {
+			t.Errorf("%s: %v waits", name, got.AuthPending)
+		}
+	}
+}
+
 func TestProjectAnAmendedPlan(t *testing.T) {
 	first := project(t, restPart(t), nil, &[]string{"orgs/get", "teams/list"})
 	changed := restPart(t, "#list-teams", "#moved")

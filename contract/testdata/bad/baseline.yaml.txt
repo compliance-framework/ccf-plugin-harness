@@ -58,3 +58,18 @@ status: 404
 =>
 { $ago: 9999999h }
 ? state.organization[0].object.created_at.$ago: $id takes a text, and $ago a duration
+-- a fault for one object that names nothing
+where: { org: example-org, per_page: 100, "filter[open]": true }
+=>
+where: {}
+? faults[6].where: names no parameter
+-- a fault for one object with a list
+per_page: 100, "filter
+=>
+per_page: [100], "filter
+? faults[6].where.per_page: must be a text, a number, or true or false
+-- a fault for one object without a value
+per_page: 100, "filter
+=>
+per_page: , "filter
+? faults[6].where.per_page: must not be null

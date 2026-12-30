@@ -11,6 +11,7 @@ import (
 func TestOtherFlowsThanClientCredentials(t *testing.T) {
 	for key, want := range map[string]string{
 		"client_id": "", "client_secret": "", "clientPassword": "", "token_url": "", "scopes": "", "cloud_id": "",
+		"client-secret": "", "refresh-token": "refresh tokens", "redirect-uri": "the authorization code flow", "private-key-file": "a client that signs an assertion", // as existing plugins write them
 		"refresh_token": "refresh tokens", "oauthRefreshToken": "refresh tokens",
 		"redirect_uri": "the authorization code flow", "auth_code": "the authorization code flow",
 		"private_key_file": "a client that signs an assertion", "client-assertion": "a client that signs an assertion",

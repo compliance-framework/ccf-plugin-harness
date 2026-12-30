@@ -1,0 +1,6 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  depot.v1.Depot/ListCrates:
+    params: { parent: depots/north, readMask: "name,state" }
+    expect: { resource: crate, parent: depots/north }

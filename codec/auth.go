@@ -45,7 +45,7 @@ func HasWord(h http.Header, s contract.SignIn) bool {
 // names them. Authorization is always one:
 // nothing else belongs there.
 func AuthHeaders(s contract.SignIn) []string {
-	out := append(slices.Collect(maps.Keys(s.Keys)), authorization)
+	out := append(slices.Clone(s.KeyPlaces()), authorization)
 	slices.Sort(out)
 	return slices.Compact(out)
 }
@@ -149,6 +149,9 @@ func CheckAuth(h http.Header, s contract.SignIn, op string, exchange bool) []Fin
 		scheme, value := Authorization(h)
 		if way.Token {
 			findings = append(findings, checkToken(h, false)...)
+			if s.JWT != nil {
+				findings = append(findings, checkJWT(h, s)...)
+			}
 		}
 		if way.Basic {
 			findings = append(findings, checkBasic(h, s.Basic.IsSigned())...)
@@ -188,7 +191,7 @@ func Ways(h http.Header, s contract.SignIn, op string) []contract.Way {
 func WithParams(h http.Header, rawQuery string, s contract.SignIn) http.Header {
 	var query url.Values
 	out := h
-	for name := range s.Keys {
+	for _, name := range s.KeyPlaces() {
 		param, inQuery := contract.KeyParam(name)
 		if !inQuery {
 			continue
@@ -232,7 +235,7 @@ func At(name string) string {
 
 // TakesParam tells whether an operation can have a key in a parameter of the query.
 func TakesParam(s contract.SignIn, op, param string) bool {
-	return slices.ContainsFunc(s.Ways(op), func(way contract.Way) bool { return slices.Contains(way.Keys, contract.InQuery(param)) })
+	return s.TakesParam(op, param)
 }
 
 func fail(header, rule string) []Finding {

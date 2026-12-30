@@ -14,7 +14,9 @@ import (
 // the vendor's error; any other is a fault of the emulator and gives a 500.
 type Handler func(*Request) (*Response, error)
 
-// Request is a call of an operation. Its parameters fit the specification.
+// Request is a call of an operation. Its parameters fit the specification. In a call of a protobuf specification the
+// request message is Body, without the fields that have their default value, whatever carried it, and Path and Query are
+// empty.
 type Request struct {
 	Op     string
 	Path   map[string]string
@@ -30,6 +32,7 @@ type Request struct {
 	server    *Server
 	base      string // what the client's address has before the path
 	path      string // escaped, without the query
+	message   *call  // of a protobuf specification, which makes a message of an answer
 }
 
 // Address is where the client sent the request, as it knows the vendor, without the query. A link in an
@@ -43,7 +46,8 @@ type Response struct {
 	Header http.Header
 	Body   any
 
-	data []byte // Body as it is sent
+	data    []byte      // Body as it is sent
+	trailer http.Header // what comes after it
 }
 
 // JSON answers with a value.
@@ -64,11 +68,14 @@ func NoContent() *Response { return &Response{Status: http.StatusNoContent, Head
 
 // statusError is an error of the vendor. The server writes it as the vendor does.
 type statusError struct {
-	status  int
-	message string
-	docsURL string // empty: the operation's page
-	more    map[string]any
-	wrong   bool // the request itself cannot be used, which some vendors answer with 400 and some with 422
+	status     int
+	message    string
+	docsURL    string // empty: the operation's page
+	more       map[string]any
+	wrong      bool     // the request itself cannot be used, which some vendors answer with 400 and some with 422
+	field, why string   // with wrong
+	code       string   // of gRPC, where the status has several
+	details    []Object // of gRPC
 }
 
 func (e *statusError) Error() string { return e.message }
@@ -83,9 +90,9 @@ func NotFound() error { return Status(http.StatusNotFound, "Not Found") }
 func Forbidden() error { return Status(http.StatusForbidden, "Forbidden") }
 
 // Unprocessable says that a parameter or a field cannot be used. Its status is 422, or 400 where the operation has
-// that one and not the other.
+// that one and not the other. In gRPC it is INVALID_ARGUMENT with a BadRequest.
 func Unprocessable(field, code string) error {
-	return &statusError{status: http.StatusUnprocessableEntity, message: "Validation Failed", wrong: true,
+	return &statusError{status: http.StatusUnprocessableEntity, message: "Validation Failed", wrong: true, field: field, why: code,
 		more: map[string]any{"errors": []any{map[string]any{"field": field, "code": code}}}}
 }
 

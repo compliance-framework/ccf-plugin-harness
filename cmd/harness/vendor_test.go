@@ -62,6 +62,7 @@ func served(t *testing.T, v madeup.Vendor) (dir string, flags []string) {
 // The credentials of every kind reach the command, and what is not the emulator's fails the run and is written
 // nowhere.
 func TestRunWithAUserAndWithKeys(t *testing.T) {
+	t.Parallel()
 	const both, half = "mix " + contract.AuthAPIKey + "," + contract.AuthBearer, "mix " + contract.AuthAPIKey // where one requirement has a key and a token
 	const curl = `curl -sS -o /dev/null "${EMU_URL%/}/things/a" `
 	for name, tc := range map[string]struct {
@@ -143,6 +144,7 @@ func TestRunWithAUserAndWithKeys(t *testing.T) {
 // A run that is green names what the specification declares and no answer had. It does not matter that the answer
 // requires another field.
 func TestRunNamesFieldsThatWereInNoAnswer(t *testing.T) {
+	t.Parallel()
 	const note = "harness: note: getThing: declared, and in no answer: /mfa"
 	const untold = "harness: note: getThing: the specification declares no field of what comes back"
 	for object, want := range map[string]bool{"{ id: a }": true, "{ id: a, mfa: false }": false} {
@@ -200,6 +202,25 @@ func TestWhatThePlanReads(t *testing.T) {
 	}
 }
 
+func TestWhatThePlanReadsOfGraphQL(t *testing.T) {
+	folder, err := contract.Open(os.DirFS(madeup.Folder(t, madeup.GraphQL())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields []contract.InputField
+	for _, path := range []string{"org.plan", "teams[].mfa", "org.teams[].members[].login", "org.owner"} {
+		fields = append(fields, contract.InputField{Path: path, From: []string{"Query.org"}})
+	}
+	var stderr bytes.Buffer
+	reads, err := env{stderr: &stderr}.readsOf(folder, &specs.Plan{Manifest: &contract.Manifest{Subjects: []contract.Subject{{Fields: fields}}}})
+	if err != nil || fmt.Sprint(reads) != "map[Query.org:[/plan /teams/nodes/members/nodes/login]]" {
+		t.Errorf("got %v, %v", reads, err)
+	}
+	if got := stderr.String(); strings.Count(got, "note:") != 2 || !strings.Contains(got, "the plan reads teams[].mfa from Query.org, and nothing that the scope lists there has such a field") || !strings.Contains(got, "the plan reads org.owner from") {
+		t.Errorf("got %s", got)
+	}
+}
+
 // Whoever starts an emulator and a run at once does not have to wait for the file with the credentials.
 func TestRunWaitsForTheCredentials(t *testing.T) {
 	_, flags := served(t, thing(contract.AuthBearer))
@@ -250,6 +271,7 @@ func TestAResourceWithoutASchema(t *testing.T) {
 // A key in the query is the emulator's or foreign, whatever it is called, and it is in no file: not where the emulator
 // repeats it, in a link and in a text.
 func TestRunWithAKeyInTheQuery(t *testing.T) {
+	t.Parallel()
 	const at, foreign = "q", "Kd7-from-elsewhere" // a name that says nothing
 	v := thing(contract.AuthAPIKey)
 	v.Spec = strings.Replace(strings.Replace(v.Spec, "security: [{ api: [], app: [] }]", "security: [{ q: [] }]", 1), "securitySchemes: {", "securitySchemes: { q: { type: apiKey, in: query, name: "+at+" },", 1)
@@ -328,6 +350,51 @@ func TestRunGivesTheCredentialsOfThePlan(t *testing.T) {
 			env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
 		if got := strings.TrimSpace(stdout.String()); err != nil || got != want {
 			t.Errorf("%s: %v, got %s, want %s\n%s", auth, err, got, want, stderr.String())
+		}
+	}
+}
+
+// Where the specification or harness.yaml has a key no file of a run has what stands there, also when the plan has no
+// api-key. When the plan has no sign-in at all, the harness gave the client nothing, so it is foreign, and not sent on.
+func TestAKeyThatThePlanDoesNotHave(t *testing.T) {
+	t.Parallel()
+	const key = "0123456789abcdef0123456789abcdef"
+	const curl = `curl -sS -o /dev/null -w "%{http_code}" "${EMU_URL%/}/things/a`
+	for name, tc := range map[string]struct {
+		auth         []string
+		args         string
+		code         int
+		status, want string
+	}{
+		"no sign-in, a header":            {nil, `" -H "DD-API-KEY: ` + key + `"`, 1, "401", "req.foreign-credential at header/dd-api-key"},
+		"no sign-in, the query":           {nil, `?app_key=` + key + `"`, 1, "401", "req.foreign-credential at query/app_key"},
+		"no sign-in, nothing":             {nil, `"`, 0, "200", ""},
+		"a token, and a key in a header":  {[]string{contract.AuthBearer}, `" -H "Authorization: Bearer $EMU_TOKEN" -H "DD-API-KEY: ` + key + `"`, 0, "200", ""},
+		"a token, and a key in the query": {[]string{contract.AuthBearer}, `?app_key=` + key + `" -H "Authorization: Bearer $EMU_TOKEN"`, 1, "200", "query/app_key"},
+	} {
+		for _, level := range []string{"debug", "info"} {
+			t.Run(name+", "+level, func(t *testing.T) {
+				t.Parallel()
+				v := thing(tc.auth...)
+				if v.Auth == nil {
+					v.Auth = []string{}
+				}
+				v.Spec = strings.NewReplacer("in: header, name: DD-APPLICATION-KEY", "in: query, name: app_key", "security: [{ api: [], app: [] }]", "security: [{ api: [] }, { app: [] }, { token: [] }]").Replace(v.Spec)
+				_, flags := served(t, v)
+				out := filepath.Join(t.TempDir(), "out")
+				var stdout, stderr bytes.Buffer
+				err := run(append(append([]string{"run", "--log-level", level, "--out", out}, flags...), "--", "sh", "-c", curl+tc.args), env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
+				if exitCode(err) != tc.code || stdout.String() != tc.status || !strings.Contains(stderr.String(), tc.want) {
+					t.Errorf("exit %d, status %s: %s", exitCode(err), stdout.String(), stderr.String())
+				}
+				files := contents(t, out)
+				files["the terminal"] = stderr.String()
+				for file, text := range files {
+					if strings.Contains(text, key[:16]) {
+						t.Errorf("%s has the key", file)
+					}
+				}
+			})
 		}
 	}
 }

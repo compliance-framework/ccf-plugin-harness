@@ -33,6 +33,7 @@ type Options struct {
 	Planned  func(*contract.Record, contract.Finding) bool
 	Cases    bool // the requests are those of a conformance suite
 	Level    report.Level
+	Watch    proxy.Watcher
 }
 
 // Bench is an emulator with its proxy. Both listen on free ports of this machine.
@@ -48,6 +49,7 @@ type Bench struct {
 	emulator *http.Server
 	admin    http.Transport // one connection for many calls: a suite makes hundreds, and a machine has a limit on them
 	lost     error          // of an escape; the trap has the lock
+	tried    []string       // the hosts of the escapes since Forget; the same
 
 	mu      sync.Mutex
 	records []*contract.Record
@@ -125,7 +127,12 @@ func (b *Bench) start(ctx context.Context, o Options) error {
 	if b.Report, err = report.New(o.Reports, report.Options{Scope: b.Folder.Scope, Config: b.Folder.Config, SignIn: b.Folder.SignIn, FailOn: "bar", Planned: o.Planned, Cases: o.Cases, Level: o.Level, Keep: b.keep}); err != nil {
 		return err
 	}
-	b.Proxy, err = proxy.Start(ctx, proxy.Options{Folder: b.Folder, Report: b.Report, Upstream: b.address, Credentials: b.Creds,
+	if b.Folder.UsesProtobuf() { // its clients speak TLS to the endpoint
+		if err := theCA.make(); err != nil {
+			return err
+		}
+	}
+	b.Proxy, err = proxy.Start(ctx, proxy.Options{Folder: b.Folder, Report: b.Report, Upstream: b.address, Credentials: b.Creds, Authority: theCA.known(), Watch: o.Watch,
 		Listen: "127.0.0.1:0", Forward: "127.0.0.1:0"})
 	if err != nil {
 		return err

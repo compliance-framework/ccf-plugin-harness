@@ -101,7 +101,7 @@ func TestDiffFindsEveryChange(t *testing.T) {
 		"object that is closed now":         {"extra: { type: object, additionalProperties: { type: object, properties: { v: { type: string } } } }", "extra: { type: object, additionalProperties: false }", "things/list response-field-changed 200/[]/extra true"},
 		"no more oneOf":                     {"either: { oneOf:", "either: { anyOf:", "things/list response-field-changed 200/[]/either true"},
 		"another credential":                {"summary: List things", "summary: List things\n      security: [{ key: [] }]", "things/list security-changed security true"},
-		"a server of its own":               {"summary: List things", "summary: List things\n      servers: [{ url: https://x.example.com/v9 }]", "things/list operation-removed is now GET /v9/things true"},
+		"a server of its own":               {"summary: List things", "summary: List things\n      servers: [{ url: https://x.example.com/v9 }]", "things/list operation-removed is now GET /v9/things true; things/list body-changed servers true"},
 		"required: false written out":       {"name: state, in: query", "required: false, name: state, in: query", ""},
 		"defaults written out":              {"name: state, in: query", "style: form, explode: true, allowReserved: false, name: state, in: query", ""},
 		"additionalProperties: true":        {"extra: { type: object, additionalProperties: { type: object, properties: { v: { type: string } } } }", "extra: { type: object, additionalProperties: { type: object, properties: { v: { type: string } }, additionalProperties: true } }", ""},
@@ -140,7 +140,7 @@ func TestDiffFindsEveryChange(t *testing.T) {
 func TestDiffCoversEveryKindOfChange(t *testing.T) {
 	// The table above has a case for each; this keeps the list of the contract and the table together.
 	kinds := []string{contract.OperationRemoved, contract.ParamAdded, contract.ParamRemoved, contract.ParamChanged, contract.BodyChanged, contract.SecurityChanged,
-		contract.StatusAdded, contract.StatusRemoved, contract.ResponseFieldAdded, contract.ResponseFieldRemoved, contract.ResponseFieldChanged}
+		contract.StatusAdded, contract.StatusRemoved, contract.ResponseFieldAdded, contract.ResponseFieldRemoved, contract.ResponseFieldChanged, contract.Undecided}
 	f, ok := reflect.TypeFor[contract.SpecChange]().FieldByName("Change")
 	if !ok || strings.Join(kinds, "|") != f.Tag.Get("enum") {
 		t.Errorf("the format has %s", f.Tag.Get("enum"))
@@ -154,9 +154,9 @@ func TestDiffOfOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &contract.SpecDiff{
-		From:    contract.SpecVersion{Version: "1", SHA256: contract.Sum([]byte(older))},
-		To:      contract.SpecVersion{Version: "2026", SHA256: contract.Sum([]byte(newer))},
-		Changed: true, Scoped: []contract.SpecChange{},
+		From:     contract.SpecVersion{Version: "1", SHA256: contract.Sum([]byte(older))},
+		To:       contract.SpecVersion{Version: "2026", SHA256: contract.Sum([]byte(newer))},
+		Compared: contract.ComparedAll, Changed: true, Scoped: []contract.SpecChange{}, Unscoped: []contract.SpecChange{},
 		Added:   []contract.SpecOperation{{ID: "new", Method: "GET", Path: "/new", Summary: "Comes"}},
 		Removed: []contract.SpecOperation{{ID: "gone", Method: "GET", Path: "/gone", Summary: "Goes away"}},
 	}
@@ -303,8 +303,8 @@ func TestDiffRefusesWhatItCannotRead(t *testing.T) {
 // The net under the comparison: when two answers differ and the walk through them named no place, the answer
 // itself is reported, and never nothing.
 func TestADifferenceWithoutAPlace(t *testing.T) {
-	d := differ{comparison: newComparison(schemas(t, "3.0.3", "    T: { type: object }\n"), schemas(t, "3.0.3", "    T: { type: string }\n")),
-		op: "a", done: map[visit]bool{{"200", pair{"#/components/schemas/T", "#/components/schemas/T"}}: true}}
+	d := newDiffer(schemas(t, "3.0.3", "    T: { type: object }\n"), schemas(t, "3.0.3", "    T: { type: string }\n"), "a")
+	d.done[visit{"200", pair{"#/components/schemas/T", "#/components/schemas/T"}}] = true
 	content := place{"a", map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/T"}}}}
 	if err := d.content("200", content, content, response); err != nil || len(d.changes) != 1 || d.changes[0].At != "200" || !d.changes[0].Breaking {
 		t.Errorf("got %+v, %v", d.changes, err)

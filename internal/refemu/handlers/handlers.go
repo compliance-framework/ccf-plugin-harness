@@ -20,11 +20,12 @@ var all = map[string]kit.Handler{
 // All gives the handlers by operation, for a test that changes one.
 func All() map[string]kit.Handler { return maps.Clone(all) }
 
-// Register adds the handlers to an emulator.
+// Register adds the handlers and the resolvers to an emulator.
 func Register(s *kit.Server) {
 	for op, h := range all {
 		s.Handle(op, h)
 	}
+	RegisterFields(s, nil)
 }
 
 func getOrganization(r *kit.Request) (*kit.Response, error) {

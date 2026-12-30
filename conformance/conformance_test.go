@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/google/go-github/v93/github"
+	"github.com/shurcooL/githubv4"
 
 	"github.com/compliance-framework/ccf-plugin-harness/conformance"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -27,7 +29,7 @@ import (
 )
 
 type (
-	client  = *github.Client
+	client  = suite.Client
 	binding = conformance.Call[client]
 )
 
@@ -67,11 +69,12 @@ func execute(t *testing.T, s conformance.Suite[client]) (result *contract.Confor
 }
 
 func TestTheReferenceEmulatorConforms(t *testing.T) {
+	t.Parallel()
 	result, fails, reasons := execute(t, ofRefemu())
 	if len(fails)+len(reasons) != 0 {
 		t.Errorf("got %v and %q", fails, reasons)
 	}
-	if want := (contract.ConformanceCoverage{Scoped: 6, Exercised: 6}); result.Coverage != want {
+	if want := (contract.ConformanceCoverage{Scoped: 8, Exercised: 8}); result.Coverage != want {
 		t.Errorf("the coverage is %+v", result.Coverage)
 	}
 	var ids []string
@@ -86,6 +89,7 @@ func TestTheReferenceEmulatorConforms(t *testing.T) {
 		"orgs/get/fault/secondary-rate-limit", "orgs/get/fault/server-error", "orgs/list-members/optional/role", "orgs/list-members/optional/filter",
 		"orgs/list-members/invalid/role", "orgs/list-members/invalid/per_page", "orgs/list-members/paginated", "orgs/list-members/error/422",
 		"teams/list/invalid/per_page", "teams/list/paginated", "teams/list/effect/org", "repos/get-content/error/404#2", "repos/get-content/error/404/other-org", "repos/get-content/error/404/other-repo", "repos/get-content/valid/pat", "repos/get-content/optional/ref",
+		"Query.organization/valid/pat/graphql-teams", "Query.organization/paginated/graphql-teams", "Query.organization/effect/Organization.teams.query", "Query.node/error/not-found",
 		"apps/create-installation-access-token/valid/github-app", "apps/create-installation-access-token/error/404", "apps/create-installation-access-token/error/503",
 	} {
 		if !slices.Contains(ids, want) {
@@ -98,7 +102,7 @@ func TestTheReferenceEmulatorConforms(t *testing.T) {
 	if want := []contract.UncheckedParam{{Op: "repos/get-content", Param: "ref", Reason: "The emulator holds one branch"}}; !slices.Equal(result.Unchecked, want) {
 		t.Errorf("unchecked: %+v", result.Unchecked)
 	}
-	if want := []string{"team_type"}; len(result.Unused) != 1 || !slices.Equal(result.Unused["teams/list"], want) {
+	if want := []string{"team_type"}; len(result.Unused) != 2 || !slices.Equal(result.Unused["teams/list"], want) {
 		t.Errorf("unused: %v", result.Unused)
 	}
 	notes := map[string]string{}
@@ -117,11 +121,13 @@ func TestTheReferenceEmulatorConforms(t *testing.T) {
 }
 
 func TestPlantedFaultsFailACase(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{ // a case that has to fail
 		"field-missing": "orgs/get/valid/pat", "wrong-type": "orgs/get/valid/pat", "wrong-enum": "teams/list/valid/pat", "field-undeclared": "orgs/get/valid/pat",
 		"status-undeclared": "orgs/get/valid/pat", "fault-header-forged": "orgs/get/valid/pat", "error-envelope": "orgs/get/error/404",
 		"next-on-last-page": "teams/list/paginated", "next-other-host": "teams/list/paginated", "page-too-long": "teams/list/paginated",
 		"handler-missing": "orgs/list-members/valid/pat", "filter-ignored": "orgs/list-members/effect/role", "id-as-offset": "orgs/list/paginated", "required-ignored": "teams/list/valid/pat/other-org",
+		"graphql-null": "Query.organization/valid/pat", "graphql-extra-key": "Query.organization/valid/pat", "graphql-resolver-missing": "Query.organization/valid/pat",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -135,8 +141,8 @@ func TestPlantedFaultsFailACase(t *testing.T) {
 			}
 		})
 	}
-	if got := len(handlers.Faults()); got != 15 {
-		t.Errorf("%d faults, and 14 are tried here", got-1)
+	if got := len(handlers.Faults()); got != 18 {
+		t.Errorf("%d faults, and 17 are tried here", got-1)
 	}
 }
 
@@ -149,7 +155,20 @@ func with(op string, h func(kit.Handler) kit.Handler) func(*kit.Server) {
 			}
 			s.Handle(id, right)
 		}
+		handlers.RegisterFields(s, nil)
 	}
+}
+
+// graphs are the documents of a client without a library.
+var graphs = map[string]string{
+	"Query.organization": `query($login: String!, $first: Int, $after: String, $teams: Int, $next: String, $query: String) {
+		organization(login: $login) {
+			login
+			ipAllowListEntries(first: $first, after: $after) { nodes { id allowListValue } pageInfo { hasNextPage endCursor } }
+			teams(first: $teams, after: $next, query: $query) { nodes { id slug } pageInfo { hasNextPage endCursor } }
+		}
+	}`,
+	"Query.node": `query($id: ID!) { node(id: $id) { id ... on IpAllowListEntry { name } } }`,
 }
 
 func onBody(change func(r *kit.Request, resp *kit.Response)) func(kit.Handler) kit.Handler {
@@ -166,6 +185,7 @@ func onBody(change func(r *kit.Request, resp *kit.Response)) func(kit.Handler) k
 
 // What the proxy cannot see in one exchange, because every answer is right by the specification.
 func TestWhatOnlyTheDriverSees(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		op     string
 		change func(kit.Handler) kit.Handler
@@ -217,6 +237,7 @@ func TestWhatOnlyTheDriverSees(t *testing.T) {
 		}, "orgs/get/error/404", "the answer has the status 200"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s := ofRefemu()
 			s.Register = with(tc.op, tc.change)
 			_, fails, _ := execute(t, s)
@@ -229,6 +250,7 @@ func TestWhatOnlyTheDriverSees(t *testing.T) {
 
 // An operation that only seeds needs no expect, and then the case says what it did not look at.
 func TestAnAnswerThatNobodyLooksAt(t *testing.T) {
+	t.Parallel()
 	files, ok := cut(t, 1).(fstest.MapFS)
 	if !ok {
 		t.Fatal("no files")
@@ -255,6 +277,7 @@ func TestAnAnswerThatNobodyLooksAt(t *testing.T) {
 // An emulator that answers nothing passes no operation that is read, although a case can say that its answer is
 // empty.
 func TestAnEmulatorThatAnswersNothing(t *testing.T) {
+	t.Parallel()
 	const head = "apiVersion: harness.ccf.dev/v1alpha1\nkind: ConformanceCases\noperations:\n  teams/list: { params: { org: example-org"
 	const empty, whole = head + " }, expect: { resource: team, parent: example-org, empty: true } }\n", head + " }, expect: { resource: team, parent: example-org } }\n"
 	s := ofRefemu()
@@ -273,6 +296,7 @@ func TestAnEmulatorThatAnswersNothing(t *testing.T) {
 
 // What is wrong in the suite itself.
 func TestWrongSuites(t *testing.T) {
+	t.Parallel()
 	cases := changedCases
 	call := func(change func(binding) binding, op string) func(*conformance.Suite[client]) {
 		return func(s *conformance.Suite[client]) { s.Bindings[op] = change(s.Bindings[op]) }
@@ -326,7 +350,7 @@ func TestWrongSuites(t *testing.T) {
 			right := s.NewClient
 			s.NewClient = func(e conformance.Endpoint) (client, error) {
 				if e.Auth.Kind == "github-app" {
-					return nil, errors.New("no key")
+					return client{}, errors.New("no key")
 				}
 				return right(e)
 			}
@@ -361,9 +385,12 @@ func TestWrongSuites(t *testing.T) {
 
 // A binding with a client of its own does not reach the vendor.
 func TestABindingThatMissesTheEndpoint(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	s.NewClient = func(e conformance.Endpoint) (client, error) {
-		return github.NewClient(github.WithHTTPClient(&http.Client{Transport: e.Transport})) // the vendor's own address
+		c := &http.Client{Transport: e.Transport} // and the vendor's own addresses
+		rest, err := github.NewClient(github.WithHTTPClient(c))
+		return client{Client: rest, Graph: githubv4.NewClient(c)}, err
 	}
 	if _, fails, reasons := execute(t, s); len(fails) == 0 || !slices.ContainsFunc(reasons, func(r string) bool { return strings.HasPrefix(r, "run.escape: api.github.com:443") }) {
 		t.Errorf("got %q", reasons)
@@ -401,6 +428,7 @@ func cut(t *testing.T, operations int) fs.FS {
 }
 
 func TestAScopeThatGrows(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	s.Register = func(k *kit.Server) {
 		k.Handle("orgs/get", handlers.All()["orgs/get"])
@@ -446,17 +474,21 @@ const teamType = "  teams/list: { params: { org: example-org, team_type: enterpr
 
 // Without a library every parameter counts as read, so an emulator that ignores one cannot pass unseen.
 func TestAnIgnoredFilterWithoutAClientLibrary(t *testing.T) {
+	t.Parallel()
 	ignores := with("teams/list", func(h kit.Handler) kit.Handler {
 		return func(r *kit.Request) (*kit.Response, error) { r.Query.Del("team_type"); return h(r) }
 	})
 	for more, want := range map[string]string{"  {}\n": "teams/list/effect/team_type: the binding reads it", teamType: "teams/list/valid/pat/more: the answer has 3 objects, and expect says that it is empty"} {
-		s := ofRefemu()
-		s.Register, s.Cases = ignores, withCases(t, more)
-		s.Bindings["teams/list"] = conformance.HTTP[client]
-		id, reason, _ := strings.Cut(want, ": ")
-		if result, fails, _ := execute(t, s); !strings.Contains(fails[id], reason) || len(result.Unused) != 0 {
-			t.Errorf("%q: %v, want %s", more, fails, want)
-		}
+		t.Run(want, func(t *testing.T) {
+			t.Parallel()
+			s := ofRefemu()
+			s.Register, s.Cases = ignores, withCases(t, more)
+			s.Bindings["teams/list"] = conformance.HTTP[client]
+			id, reason, _ := strings.Cut(want, ": ")
+			if result, fails, _ := execute(t, s); !strings.Contains(fails[id], reason) || len(result.Unused["teams/list"]) != 0 {
+				t.Errorf("%q: %v, want %s", more, fails, want)
+			}
+		})
 	}
 	// A binding that does not read a parameter leaves it to the reader.
 	s := ofRefemu()
@@ -468,6 +500,7 @@ func TestAnIgnoredFilterWithoutAClientLibrary(t *testing.T) {
 
 // An emulator that has its objects in a map gives them in another order each time. That is no effect of a filter.
 func TestAnIgnoredFilterWithObjectsInAnyOrder(t *testing.T) {
+	t.Parallel()
 	var turns atomic.Int64
 	s := ofRefemu()
 	s.Register = with("orgs/list-members", func(h kit.Handler) kit.Handler {
@@ -489,6 +522,7 @@ func TestAnIgnoredFilterWithObjectsInAnyOrder(t *testing.T) {
 
 // Beside another filter a parameter can change nothing. One case that shows its effect is enough.
 func TestAFilterBesideAnother(t *testing.T) {
+	t.Parallel()
 	const more = "  orgs/list-members: { params: { org: example-org, role: admin, filter: 2fa_disabled }, expect: { resource: member, parent: example-org, empty: true } }\n"
 	s := ofRefemu()
 	s.Cases = withCases(t, more) // without the role nobody is found either
@@ -507,6 +541,7 @@ func TestAFilterBesideAnother(t *testing.T) {
 
 // A text that the specification does not limit is never made up: a right emulator refuses one that names nothing.
 func TestNoTextIsMadeUp(t *testing.T) {
+	t.Parallel()
 	for cases, want := range map[string][]string{"ref: main": {"main"}, "": nil} {
 		s := ofRefemu()
 		data, err := fs.ReadFile(s.Cases, "cases.yaml")
@@ -544,10 +579,14 @@ func TestNoTextIsMadeUp(t *testing.T) {
 }
 
 func TestWithoutAClientLibrary(t *testing.T) {
+	t.Parallel()
 	s := conformance.Suite[struct{}]{Contract: refemu.Contract, Register: handlers.Register, Cases: withCases(t, teamType),
 		NewClient: func(conformance.Endpoint) (struct{}, error) { return struct{}{}, nil }, Bindings: map[string]conformance.Call[struct{}]{}}
 	for op := range handlers.All() {
 		s.Bindings[op] = conformance.HTTP[struct{}]
+	}
+	for op, document := range graphs {
+		s.Bindings[op] = conformance.Query[struct{}](document)
 	}
 	dir := filepath.Join(t.TempDir(), "out")
 	result, reasons, err := conformance.Execute(t.Context(), s, dir)
@@ -559,12 +598,13 @@ func TestWithoutAClientLibrary(t *testing.T) {
 			t.Errorf("%s: %s", c.ID, c.Reason)
 		}
 	}
-	if len(reasons) != 0 || len(result.Unmapped) != 0 || len(result.Unused) != 0 {
+	if len(reasons) != 0 || len(result.Unmapped) != 0 || len(result.Unused) != 1 || len(result.Unused["Query.organization"]) == 0 { // a document has the arguments that it has
 		t.Errorf("got %q and %v", reasons, result.Unmapped)
 	}
 }
 
 func TestMoreCases(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	const head = "apiVersion: harness.ccf.dev/v1alpha1\nkind: ConformanceCases\noperations:\n"
 	all := withCases(t, "  {}\n").(fstest.MapFS)
@@ -587,6 +627,7 @@ func TestMoreCases(t *testing.T) {
 
 // Each kind of auth is tried with a credential of that kind, also without a client library.
 func TestTheCredentialOfACase(t *testing.T) {
+	t.Parallel()
 	s := conformance.Suite[struct{}]{Contract: refemu.Contract, Register: handlers.Register, Cases: os.DirFS("../internal/refemu/conformance"),
 		NewClient: func(conformance.Endpoint) (struct{}, error) { return struct{}{}, nil }, Bindings: map[string]conformance.Call[struct{}]{"orgs/get": conformance.HTTP[struct{}]}}
 	dir := filepath.Join(t.TempDir(), "out")
@@ -612,11 +653,12 @@ func TestTheCredentialOfACase(t *testing.T) {
 
 // The App's exchange can be another issue's work, and then the scope has no kind of auth yet.
 func TestAScopeWithoutAuth(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	files := cut(t, 1).(fstest.MapFS)
 	files["scope.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(files["scope.json"].Data), `"auth": [
     "pat"
-  ]`, `"auth": []`, 1))}
+  ]`, `"auth": [], "authPending": ["github-app"]`, 1))}
 	s.Contract = files
 	s.Register = func(k *kit.Server) { k.Handle("orgs/get", handlers.All()["orgs/get"]) }
 	result, fails, reasons := execute(t, s)
@@ -631,6 +673,7 @@ func TestAScopeWithoutAuth(t *testing.T) {
 
 // Every case begins with the baseline, whatever the one before did.
 func TestEveryCaseBeginsAgain(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	s.Register = func(k *kit.Server) {
 		for id, h := range handlers.All() {
@@ -651,60 +694,71 @@ func TestAClientThatHangs(t *testing.T) {
 	for name, hang := range map[string]func(context.Context){
 		"for ever": func(context.Context) { select {} }, "until it is told": func(ctx context.Context) { <-ctx.Done() },
 	} {
-		s := ofRefemu()
-		right, hung := s.Bindings["orgs/get"], atomic.Bool{}
-		s.Bindings["orgs/get"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
-			if hung.CompareAndSwap(false, true) { // the first case only, which is orgs/get/valid/pat
-				hang(ctx)
-				return conformance.Output{}, nil
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := ofRefemu()
+			right, hung := s.Bindings["orgs/get"], atomic.Bool{}
+			s.Bindings["orgs/get"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
+				if hung.CompareAndSwap(false, true) { // the first case only, which is orgs/get/valid/pat
+					hang(ctx)
+					return conformance.Output{}, nil
+				}
+				return right(ctx, c, in)
 			}
-			return right(ctx, c, in)
-		}
-		data := "apiVersion: harness.ccf.dev/v1alpha1\nkind: ConformanceCases\noperations: { orgs/get: { params: { org: example-org } }, teams/list: { params: { org: example-org }, expect: { resource: team, parent: example-org } } }\n"
-		s.Cases = fstest.MapFS{"cases.yaml": {Data: []byte(data)}}
-		result, _, err := conformance.ExecuteWithin(t.Context(), s, filepath.Join(t.TempDir(), "out"), 3*time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := map[string]contract.CaseResult{}
-		for _, c := range result.Cases {
-			got[c.ID] = c
-		}
-		if got["orgs/get/valid/pat"].Reason != "it does not end in time" || got["teams/list/valid/pat"].Result != "pass" {
-			t.Errorf("%s: %+v", name, got)
-		}
+			data := "apiVersion: harness.ccf.dev/v1alpha1\nkind: ConformanceCases\noperations: { orgs/get: { params: { org: example-org } }, teams/list: { params: { org: example-org }, expect: { resource: team, parent: example-org } } }\n"
+			s.Cases = fstest.MapFS{"cases.yaml": {Data: []byte(data)}}
+			result, _, err := conformance.ExecuteWithin(t.Context(), s, filepath.Join(t.TempDir(), "out"), 3*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]contract.CaseResult{}
+			for _, c := range result.Cases {
+				got[c.ID] = c
+			}
+			if got["orgs/get/valid/pat"].Reason != "it does not end in time" || got["teams/list/valid/pat"].Result != "pass" {
+				t.Errorf("%s: %+v", name, got)
+			}
+		})
 	}
 }
 
 // Run is a test itself, so it runs in another process, once for each way to fail.
 func TestRun(t *testing.T) {
+	t.Parallel()
 	for how, want := range map[string]string{
 		"right":        "",
 		"a wrong case": "--- FAIL: TestTheSuiteItself/orgs/get/valid/pat",
 		"an escape":    "run.escape: vendor.invalid", // every case passes, and the gate does not
 	} {
-		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTheSuiteItself$", "-test.v")
-		cmd.Env = append(os.Environ(), "SUITE_CHILD="+how, "NO_PROXY=vendor.invalid")
-		out, err := cmd.CombinedOutput()
-		if (err != nil) != (want != "") || !strings.Contains(string(out), want) {
-			t.Errorf("%s: %v, want %q in\n%s", how, err, want, out)
-		}
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTheSuiteItself$", "-test.v")
+			cmd.Env = append(os.Environ(), "SUITE_CHILD="+how, "NO_PROXY=vendor.invalid")
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != (want != "") || !strings.Contains(string(out), want) {
+				t.Errorf("%s: %v, want %q in\n%s", how, err, want, out)
+			}
+		})
 	}
 }
 
 // Whoever starts a suite at debug hears of it, and finds it beside the reports: go test keeps back what a test says.
 func TestRunAtDebug(t *testing.T) {
+	t.Parallel()
 	for level, want := range map[string]bool{"info": false, "debug": true} {
-		dir := t.TempDir()
-		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTheSuiteItself$", "-test.v")
-		cmd.Env = append(os.Environ(), "SUITE_CHILD=right", conformance.ReportDirVar+"="+dir, report.LevelVar+"="+level)
-		out, err := cmd.CombinedOutput()
-		if err != nil || strings.Contains(string(out), "not for sharing") != want {
-			t.Errorf("%s: %v with\n%s", level, err, out)
-		}
-		if text, _ := os.ReadFile(filepath.Join(dir, "NOT-FOR-SHARING.txt")); strings.Contains(string(text), "bodies") != want {
-			t.Errorf("%s: beside the reports stands %q", level, text)
-		}
+		t.Run(level, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTheSuiteItself$", "-test.v")
+			cmd.Env = append(os.Environ(), "SUITE_CHILD=right", conformance.ReportDirVar+"="+dir, report.LevelVar+"="+level)
+			out, err := cmd.CombinedOutput()
+			if err != nil || strings.Contains(string(out), "not for sharing") != want {
+				t.Errorf("%s: %v with\n%s", level, err, out)
+			}
+			if text, _ := os.ReadFile(filepath.Join(dir, "NOT-FOR-SHARING.txt")); strings.Contains(string(text), "bodies") != want {
+				t.Errorf("%s: beside the reports stands %q", level, text)
+			}
+		})
 	}
 }
 
@@ -733,6 +787,7 @@ func TestTheSuiteItself(t *testing.T) {
 
 // A client that takes a failure for an answer makes evidence out of nothing.
 func TestAFailureThatIsTakenForAnAnswer(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	right := s.Bindings["orgs/get"]
 	s.Bindings["orgs/get"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
@@ -760,6 +815,7 @@ func TestAFailureThatIsTakenForAnAnswer(t *testing.T) {
 
 // What a binding reads and does not send is sent without it, so that the emulator is tried with every value.
 func TestAValueThatIsNotSent(t *testing.T) {
+	t.Parallel()
 	s := ofRefemu()
 	s.Bindings["orgs/list-members"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
 		_ = in.Query("filter")
@@ -793,6 +849,7 @@ func TestAValueThatIsNotSent(t *testing.T) {
 // A cursor means nothing to a client, and only the pages give one. So a right emulator passes without a value
 // of it in any case, and one that ignores it does not. The default that a vendor may document is none either.
 func TestAListWithACursor(t *testing.T) {
+	t.Parallel()
 	files := respec(t, func(list []any) []any {
 		return append(slices.DeleteFunc(list, without("page")), map[string]any{"name": "after", "in": "query", "schema": map[string]any{"type": "string", "default": "start"}})
 	})
@@ -815,6 +872,34 @@ func TestAListWithACursor(t *testing.T) {
 		_, fails, _ := execute(t, s)
 		if len(fails) != min(len(tc.want), 1) || tc.want != "" && fails[tc.want] == "" {
 			t.Errorf("%s: %v, want %q", name, fails, tc.want)
+		}
+	}
+}
+
+// The same over REST: what a client calls beside an operation has a record of its own.
+func TestCallsSideBySideOverREST(t *testing.T) {
+	t.Parallel()
+	s := ofRefemu()
+	var now conformance.Endpoint
+	makes, right := s.NewClient, s.Bindings["orgs/get"]
+	s.NewClient = func(e conformance.Endpoint) (client, error) { now = e; return makes(e) }
+	s.Bindings["orgs/get"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
+		var others sync.WaitGroup
+		for range 12 {
+			others.Go(func() {
+				r, _ := http.NewRequestWithContext(ctx, http.MethodGet, now.URL+"orgs/example-org/teams?per_page=1", nil)
+				r.Header.Set("Authorization", "Bearer "+now.Auth.Token)
+				if resp, err := (&http.Client{Transport: now.Transport}).Do(r); err == nil {
+					_ = resp.Body.Close()
+				}
+			})
+		}
+		defer others.Wait()
+		return right(ctx, c, in)
+	}
+	for range 3 {
+		if _, fails, _ := execute(t, s); fails["orgs/get/valid/pat"]+fails["orgs/get/error/404"] != "" {
+			t.Errorf("got %v", fails)
 		}
 	}
 }

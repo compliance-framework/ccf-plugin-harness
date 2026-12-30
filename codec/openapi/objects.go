@@ -109,6 +109,52 @@ func (c *Codec) Errors(id string) []int {
 	return out
 }
 
+// Statuses lists what a scoped operation may answer with, as the specification writes it, such as 404 or 4XX, and the errors
+// that the plan adds.
+func (c *Codec) Statuses(id string) []string {
+	op := c.operations[id]
+	if op == nil {
+		return nil
+	}
+	out := slices.Collect(maps.Keys(op.route.Operation.Responses.Map()))
+	for _, status := range op.Errors {
+		out = append(out, strconv.Itoa(status))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// HasBody tells whether the specification declares a body for an operation's answer of a status.
+func (c *Codec) HasBody(id string, status int) bool {
+	op := c.operations[id]
+	if op == nil || noBody(op.route.Method, status) {
+		return false
+	}
+	declared := response(op, status)
+	return declared != nil && len(declared.Content) > 0
+}
+
+// SaysByStatus tells whether every good answer of an operation has no body, so that its status is all that it says. statuses
+// has them, and the 404 when it has one.
+func (c *Codec) SaysByStatus(id string) (statuses []int, ok bool) {
+	for _, code := range c.Statuses(id) {
+		status, err := strconv.Atoi(strings.Replace(code, "XX", "00", 1))
+		if err != nil || status >= http.StatusBadRequest {
+			continue
+		}
+		if c.HasBody(id, status) {
+			return nil, false
+		}
+		if status >= http.StatusOK && !strings.HasSuffix(code, "XX") && status != http.StatusNotModified {
+			statuses = append(statuses, status)
+		}
+	}
+	if ok = len(statuses) > 0; ok && c.Declares(id, http.StatusNotFound) {
+		statuses = append(statuses, http.StatusNotFound)
+	}
+	return statuses, ok
+}
+
 // ErrorForm gives an error the form that the specification has for an operation's answer of this status: its
 // media type, which is empty when there is no content, and what the schema declares of the body. A vendor's
 // errors do not all have one form, and an emulator writes them from one template. more is what the kit has to say

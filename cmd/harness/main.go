@@ -115,7 +115,7 @@ func commands() []command {
 		{"spec diff", "--from LOCK|URL --to LOCK|URL [--spec ID] [--scope FILE] [--source-root DIR] [--json]", "compare two versions by their operations and shapes; exit code 1 when they differ", runSpecDiff},
 		{"scope project", "--manifest FILE --commit SHA --out FILE [--operations ID,...]", "write the scope of an emulator from the plugin's plan", runScopeProject},
 		{"scope check", "[--dir DIR] [--manifest FILE [--operations ID,...] [--licence-text ID=URL]]", "check a scope against its specifications, whether a plan can be built, or a scope against the plan", runScopeCheck},
-		{"run", "--contract DIR --upstream URL --out DIR [--log-level debug|info|warn] [flags] -- COMMAND [ARGS]", "judge the calls that one command makes. It gets EMU_URL, and by the plan's auth EMU_TOKEN, EMU_USER and EMU_PASSWORD, EMU_KEY_<NAME> for an API key in a header or in the query, or EMU_CLIENT_ID, EMU_CLIENT_SECRET and EMU_TOKEN_URL for client credentials", runRun},
+		{"run", "--contract DIR --upstream URL --out DIR [--coverage read|all|none] [--log-level debug|info|warn] [flags] -- COMMAND [ARGS]", "judge the calls that one command makes. It gets EMU_URL, and by the plan's auth EMU_TOKEN, EMU_USER and EMU_PASSWORD, EMU_KEY_<NAME> for an API key in a header or in the query, EMU_CLIENT_ID, EMU_CLIENT_SECRET and EMU_TOKEN_URL for client credentials, or for a signed JWT GOOGLE_APPLICATION_CREDENTIALS, or EMU_CLIENT_ID, EMU_CLIENT_KEY_FILE, EMU_CLIENT_KEY_ID and EMU_TOKEN_URL", runRun},
 		{"init emulator", "--plugin NAME --manifest FILE --commit SHA [--operations ID,...] [--harness VERSION|DIR] [--licence-text ID=URL] [--root DIR]", "write the first files of an emulator into a plugin's repo", runInitEmulator},
 		{"init conformance", "--dir DIR | --from-emulator DIR --out DIR", "write an empty conformance suite, and propose objects from the examples of the specification", runInitConformance},
 		{"dev", "--dir DIR [--out DIR] [--emulator ADDRESS] [--listen ADDRESS] [--forward ADDRESS] [--log-level debug|info|warn]", "build an emulator and run it with the proxy, until it is stopped", runDev},
@@ -148,13 +148,25 @@ func run(args []string, e env) error {
 			return nil
 		}
 		usage(e.stderr, args[0]+" ")
-		return usagef("unknown command %q", strings.Join(args, " "))
+		return usagef("unknown command %q", firstWords(args))
 	}
 	usage(e.stderr, "")
 	if len(args) == 0 {
 		return &exitError{code: exitUsage}
 	}
-	return usagef("unknown command %q", strings.Join(args, " "))
+	return usagef("unknown command %q", firstWords(args))
+}
+
+// looksLikeAddress tells whether an argument can hold a login. An error does not repeat such a one.
+func looksLikeAddress(arg string) bool { return strings.ContainsAny(arg, ":@?#") }
+
+// firstWords are the arguments that can be the name of a command: those before the first address.
+func firstWords(args []string) string {
+	end := slices.IndexFunc(args, looksLikeAddress)
+	if end < 0 {
+		end = len(args)
+	}
+	return strings.Join(args[:end], " ")
 }
 
 // usage prints the commands that begin with some words.
@@ -183,6 +195,9 @@ exit codes:
 // or empty.
 func (e env) parse(fs *flag.FlagSet, args []string, required ...string) error {
 	rest, err := e.parseFiles(fs, args, required...)
+	if err == nil && len(rest) > 0 && looksLikeAddress(rest[0]) {
+		return usagef("%s: unexpected argument, which could be an address: give it with its flag", fs.Name())
+	}
 	if err == nil && len(rest) > 0 {
 		return usagef("%s: unexpected argument %q", fs.Name(), rest[0])
 	}
@@ -197,6 +212,17 @@ func (e env) parseFiles(fs *flag.FlagSet, args []string, required ...string) ([]
 			return nil, err
 		}
 		return nil, &exitError{code: exitUsage} // the flag package has printed it
+	}
+	var wrong error
+	fs.Visit(func(f *flag.Flag) {
+		if v, ok := f.Value.(interface{ check() error }); ok && wrong == nil {
+			if err := v.check(); err != nil {
+				wrong = usagef("%s: --%s: %w", fs.Name(), f.Name, err)
+			}
+		}
+	})
+	if wrong != nil {
+		return nil, wrong
 	}
 	for _, r := range required {
 		if fs.Lookup(r).Value.String() == "" {

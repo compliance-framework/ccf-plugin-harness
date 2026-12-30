@@ -1,6 +1,6 @@
 apiVersion: harness.ccf.dev/v1alpha1
 kind: Scenario
-metadata: { name: baseline, description: "An organization with members of both kinds, three teams and a file, and another one" }
+metadata: { name: baseline, description: "An organization with members of both kinds, three teams, three allowed addresses and a file, and another one" }
 clock: "2026-01-15T12:00:00Z"
 state:
   organization:
@@ -170,6 +170,16 @@ state:
         html_url: "https://github.com/orgs/example-org/teams/team-{{n}}"
         members_url: "https://api.github.com/orgs/example-org/teams/team-{{n}}/members{/member}"
         repositories_url: "https://api.github.com/orgs/example-org/teams/team-{{n}}/repos"
+  allowed:
+    - parent: example-org
+      repeat: 3
+      object:
+        id: { $id: "example-org/192.0.2.{{n}}" }
+        allowListValue: "192.0.2.{{n}}"
+        name: "Office {{n}}"
+        isActive: true
+        createdAt: "2020-01-15T12:00:00Z"
+        updatedAt: "2026-01-15T12:00:00Z"
   content:
     - parent: example-org
       object:

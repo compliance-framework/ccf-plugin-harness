@@ -46,6 +46,7 @@ func started(t *testing.T) (*driver[none], string) {
 }
 
 func TestCallsOfTheDriver(t *testing.T) {
+	t.Parallel()
 	d, dir := started(t)
 	key := d.Creds.KeyFile
 	call := func(id string, bad bool, op string, params map[string]any) (*transport, Output, error) {
@@ -102,6 +103,7 @@ func TestCallsOfTheDriver(t *testing.T) {
 
 // Without a client library the App's case is made with the App's credential all the same.
 func TestACallOfAnApp(t *testing.T) {
+	t.Parallel()
 	d, dir := started(t)
 	tr := &transport{next: d.Network, id: "app"}
 	op, _ := d.folder.Scope.Operation("orgs/get")
@@ -129,6 +131,7 @@ func TestACallOfAnApp(t *testing.T) {
 }
 
 func TestTheTimeOfACase(t *testing.T) {
+	t.Parallel()
 	d, _ := started(t)
 	if err := d.Stop(); err != nil || d.limit != 30*time.Second {
 		t.Errorf("a case may take %v, %v", d.limit, err)
@@ -136,6 +139,7 @@ func TestTheTimeOfACase(t *testing.T) {
 }
 
 func TestInput(t *testing.T) {
+	t.Parallel()
 	in := Input{params: map[string]any{"org": "a", "page": 2.0, "tags": []any{"x"}, "all": true}, asked: &asked{}}
 	if in.Path("org") != "a" || in.Query("page") != "2" || in.Int("page") != 2 || in.Query("tags") != `["x"]` || in.Query("all") != "true" || in.Query("none") != "" || in.Int("org") != 0 {
 		t.Errorf("got %q %q %d %q %q", in.Path("org"), in.Query("page"), in.Int("page"), in.Query("tags"), in.Query("all"))
@@ -154,6 +158,7 @@ func TestInput(t *testing.T) {
 }
 
 func TestNextPage(t *testing.T) {
+	t.Parallel()
 	for want, response := range map[string]any{
 		"3": &github.Response{NextPage: 3}, "": &github.Response{}, "t": struct{ NextPageToken string }{"t"}, "c": &struct{ After string }{"c"},
 	} {
@@ -187,6 +192,7 @@ func TestEveryDriverHasTheTrap(t *testing.T) {
 
 // A binding that reads its parameters from several goroutines is right.
 func TestParametersReadSideBySide(t *testing.T) {
+	t.Parallel()
 	in := Input{params: map[string]any{"org": "a"}, asked: &asked{}}
 	var wg sync.WaitGroup
 	for range 8 {
@@ -202,5 +208,45 @@ func TestParametersReadSideBySide(t *testing.T) {
 	wg.Wait()
 	if got := in.asked.all(); len(got) != 2 || !got["org"] || !got["other"] {
 		t.Errorf("asked for %v", got)
+	}
+}
+
+// A client has several calls under way, and each finds its own record by what was asked and what came back.
+func TestTheRecordOfACall(t *testing.T) {
+	all := []heard{
+		{op: "none", method: "GET", path: "/orgs/a", query: "page=1", seq: 1}, // it had no answer, and the client tried again
+		{op: "post", method: "POST", path: "/orgs/a", query: "page=1", status: 200, body: []byte("{}"), seq: 2},
+		{op: "other", method: "GET", path: "/orgs/b", query: "page=1", status: 200, seq: 3},
+		{op: "page", method: "GET", path: "/orgs/a", query: "page=2", status: 200, seq: 4},
+		{op: "body", method: "POST", path: "/orgs/a", query: "page=1", status: 200, body: []byte("[]"), seq: 5},
+		{op: "right", method: "GET", path: "/orgs/a", query: "page=1", status: 200, seq: 6},
+	}
+	tr := &transport{heard: all}
+	find := func(method, body string) int {
+		r, err := http.NewRequestWithContext(t.Context(), method, "http://127.0.0.1/orgs/a?page=1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent []byte
+		if body != "" {
+			sent = []byte(body)
+		}
+		_, seq := tr.recorded(r, sent, 200)
+		return seq
+	}
+	if get, post, again := find("GET", ""), find("POST", "[]"), find("GET", ""); get != 6 || post != 5 || again != 0 || len(tr.heard) != 4 {
+		t.Errorf("got %d, %d and %d, and %d are left", get, post, again, len(tr.heard))
+	}
+}
+
+// A client can ask for more after the call that a case is about.
+func TestLastCall(t *testing.T) {
+	t.Parallel()
+	o := &outcome{calls: []exchange{{op: "list", seq: 1}, {op: "list", seq: 2}, {op: "get", seq: 3}, {op: "list", seq: 4}}}
+	if last, called := lastCall(o, "list", 0, 3); !called || last.seq != 2 {
+		t.Errorf("the last one of list among the first three: %v, %d", called, last.seq)
+	}
+	if _, called := lastCall(o, "get", 0, 2); called {
+		t.Error("a call after the end counts")
 	}
 }

@@ -106,7 +106,13 @@ func run(ctx context.Context, flags *flag.FlagSet, args []string, contractFiles 
 // HTTP is a server for the emulator. What net/http itself says of an exchange can repeat a part of it, and goes the way of
 // the emulator's log.
 func (s *Server) HTTP() *http.Server {
-	return &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second, ErrorLog: log.New(httpLog{s}, "", 0)}
+	server := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second, ErrorLog: log.New(httpLog{s}, "", 0)}
+	if s.world.folder.UsesProtobuf() {
+		server.Protocols = &http.Protocols{}
+		server.Protocols.SetHTTP1(true)
+		server.Protocols.SetUnencryptedHTTP2(true) // a gRPC client comes with it when there is no proxy
+	}
+	return server
 }
 
 type httpLog struct{ s *Server }

@@ -10,16 +10,29 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/secret"
 )
 
 const maxBody = 64 << 10
 
-// kitShapes are a token of the kit, and a JWT, whoever signed it.
-var kitShapes = regexp.MustCompile(`emu_[A-Za-z0-9_]+|eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
+// kitShapes are a token of the kit, and the address of its client with a key.
+var kitShapes = regexp.MustCompile(`emu_[A-Za-z0-9_]+|emu-[a-z0-9]{8}(?:@|%40)example\.iam\.gserviceaccount\.com`)
 
-// Mask takes out of a text what has the shape of a credential: the emulator's, or a well-known vendor's.
-func Mask(text string) string { return secret.Mask(kitShapes.ReplaceAllString(text, secret.Redacted)) }
+// Mask takes out of a text what has the shape of a credential: the emulator's, a well-known vendor's, or a JWT, whoever
+// signed it, and all base64 that has one in it. A name with two dots is no JWT, whatever its letters: a report has to name
+// the call that the plan lacks.
+func Mask(text string) string {
+	text = secret.MaskInside(jwt.Replace(text, secret.Redacted), hasOne)
+	if strings.Contains(text, "emu") {
+		text = kitShapes.ReplaceAllString(text, secret.Redacted)
+	}
+	return secret.Mask(text)
+}
+
+func hasOne(text string) bool {
+	return secret.Anywhere(text) || len(jwt.Found(text)) > 0 || strings.Contains(text, "emu") && kitShapes.MatchString(text)
+}
 
 // path does so for an escaped path. A credential in it can be escaped in a way of its own.
 func path(escaped string) string {
@@ -79,7 +92,7 @@ func (c credentials) query(raw string) map[string][]string {
 func (c credentials) header(h http.Header) map[string][]string {
 	out := map[string][]string{}
 	for name, values := range h {
-		out[strings.ToLower(Mask(name))] = masked(values, c.headers[http.CanonicalHeaderKey(name)])
+		out[strings.ToLower(Mask(name))] = masked(readable(name, values), c.headers[http.CanonicalHeaderKey(name)])
 	}
 	return out
 }

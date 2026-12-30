@@ -144,6 +144,7 @@ func things(s *kit.Server) {
 
 // The ways to sign in that are no token in Authorization, each with the client of a plugin and without a library.
 func TestTheKindsOfAuth(t *testing.T) {
+	t.Parallel()
 	own := map[string]conformance.Call[caller]{"getThing": func(ctx context.Context, c caller, in conformance.Input) (conformance.Output, error) {
 		_, err := c.get(ctx, "/things/"+in.Path("id"))
 		return conformance.Output{}, err
@@ -170,16 +171,19 @@ func TestTheKindsOfAuth(t *testing.T) {
 		"a key with a token":             {thing(keys, "security: [{ api: [], token: [] }]"), []string{contract.AuthAPIKey, contract.AuthBearer}, ""},
 		"a key with a user":              {thing(keys, "security: [{ api: [], user: [] }]"), []string{contract.AuthAPIKey, contract.AuthBasic}, ""},
 	} {
-		v := tc.vendor
-		v.Auth, v.Config = tc.auth, v.Config+tc.config
-		isGreen(t, name, ofVendor(t, v, thingCases, things, own))
-		result := isGreen(t, name+", without a library", ofVendor(t, v, thingCases, things, nil))
-		if valid := len(tc.auth); result.Summary.Cases != valid+2 {
-			t.Errorf("%s: %d cases", name, result.Summary.Cases)
-		}
-		if told := strings.Contains(result.Cases[0].Reason, "nothing checked the signature"); told != (name == "signed requests") {
-			t.Errorf("%s: the note is %q", name, result.Cases[0].Reason)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			v := tc.vendor
+			v.Auth, v.Config = tc.auth, v.Config+tc.config
+			isGreen(t, name, ofVendor(t, v, thingCases, things, own))
+			result := isGreen(t, name+", without a library", ofVendor(t, v, thingCases, things, nil))
+			if valid := len(tc.auth); result.Summary.Cases != valid+2 {
+				t.Errorf("%s: %d cases", name, result.Summary.Cases)
+			}
+			if told := strings.Contains(result.Cases[0].Reason, "nothing checked the signature"); told != (name == "signed requests") {
+				t.Errorf("%s: the note is %q", name, result.Cases[0].Reason)
+			}
+		})
 	}
 	// A client that sends one of two things that belong together.
 	half := thing(keys, "security: [{ api: [], token: [] }]")
@@ -253,6 +257,7 @@ func usersOf(r *kit.Request) (*kit.Response, error) {
 }
 
 func TestAVendorWithAVersionInItsAddress(t *testing.T) {
+	t.Parallel()
 	result := isGreen(t, "without a library", ofVendor(t, users(), userCases, listUsers, nil))
 	var ids []string
 	for _, c := range result.Cases {
@@ -294,6 +299,7 @@ func counted(name string, all bool) func(*kit.Request, kit.Slice[kit.Object]) ma
 
 // Lists whose pages a client finds in the body, and one whose pages count from 0, all without a library.
 func TestPagesInTheBody(t *testing.T) {
+	t.Parallel()
 	const names = "properties: { name: { type: string } }"
 	for name, tc := range map[string]struct {
 		params, pages string // of the specification and of harness.yaml
@@ -380,6 +386,7 @@ components: { schemas: { User: { type: object, ` + names + " } } }\n",
 
 // A client that follows a link sends what it sends with every call: its headers, and its key in the query.
 func TestALinkIsCalledAsTheFirstPageWas(t *testing.T) {
+	t.Parallel()
 	v := madeup.Vendor{
 		Spec: `
 openapi: 3.0.3
@@ -468,6 +475,7 @@ func memberHandlers(change func(kit.Object) kit.Object) func(s *kit.Server) {
 }
 
 func TestObjectsInsideOthers(t *testing.T) {
+	t.Parallel()
 	const good = `
   listMembers:
     params: { groupId: g, status: active }
@@ -539,6 +547,7 @@ const envelopeCases = `
 `
 
 func TestAListTwoLevelsDown(t *testing.T) {
+	t.Parallel()
 	users := func(role func(r *kit.Request) string, total func(n int) int) func(s *kit.Server) {
 		return func(s *kit.Server) {
 			s.Handle("listUsers", func(r *kit.Request) (*kit.Response, error) {
@@ -604,6 +613,7 @@ func TestAListTwoLevelsDown(t *testing.T) {
 
 // A name that is wrong in the client's type reads nothing, and nothing in an exchange shows it.
 func TestAFieldThatTheClientReadsByAWrongName(t *testing.T) {
+	t.Parallel()
 	list := func(value func(data []byte) (any, error)) map[string]conformance.Call[caller] {
 		return map[string]conformance.Call[caller]{"listUsers": func(ctx context.Context, c caller, in conformance.Input) (conformance.Output, error) {
 			address := "/users"
@@ -668,6 +678,7 @@ func TestAFieldThatTheClientReadsByAWrongName(t *testing.T) {
 
 // The suite makes a wrong credential, and the plan has not thought of the answer.
 func TestAStatusThatThePlanDoesNotHave(t *testing.T) {
+	t.Parallel()
 	v := users()
 	v.Operations[0].Errors = nil
 	if fails, _, _ := failing(t, ofVendor(t, v, userCases, listUsers, nil)); !strings.Contains(fails["listUsers/error/401"], "Neither the specification nor the plan has 401 for listUsers: when the vendor answers so, add it to the errors of the operation in the plan, with errorDocs") {
@@ -677,6 +688,7 @@ func TestAStatusThatThePlanDoesNotHave(t *testing.T) {
 
 // A value that cannot be is one line, and not a failure of every case.
 func TestParametersThatTheSpecificationForbids(t *testing.T) {
+	t.Parallel()
 	v := thing(`{}`, "")
 	v.Spec = strings.Replace(v.Spec, "schema: { type: string } }]", "schema: { type: string, minLength: 32 } }]", 1)
 	fails, _, _ := failing(t, ofVendor(t, v, thingCases, things, nil))
@@ -687,6 +699,7 @@ func TestParametersThatTheSpecificationForbids(t *testing.T) {
 
 // The answer has the object inside another, and nothing in the specification tells where.
 func TestTheWayToAnObjectInside(t *testing.T) {
+	t.Parallel()
 	v := thing(`{}`, "")
 	v.Spec = strings.Replace(v.Spec, `schema: { $ref: "#/components/schemas/Thing" }`, `schema: { type: object, properties: { success: { type: boolean }, result: { oneOf: [{ $ref: "#/components/schemas/Thing" }] } } }`, 1)
 	fails, _, _ := failing(t, ofVendor(t, v, thingCases, func(s *kit.Server) {
@@ -705,6 +718,7 @@ func TestTheWayToAnObjectInside(t *testing.T) {
 
 // The same vendor, whose specification does not say that its addresses begin with /v2.
 func TestAVendorWhoseSpecificationLacksTheBasePath(t *testing.T) {
+	t.Parallel()
 	v := users()
 	v.Spec = strings.Replace(v.Spec, `servers: [{ url: "https://api.vendor.invalid/v2" }]`, "", 1)
 	v.Config = strings.Replace(v.Config, "prefix: /v2", "prefix: /, basePath: /v2", 1)
@@ -732,6 +746,7 @@ func TestAVendorWhoseSpecificationLacksTheBasePath(t *testing.T) {
 
 // An operation that needs nothing can be written without params, and one that needs something cannot.
 func TestCasesWithoutParams(t *testing.T) {
+	t.Parallel()
 	v := thing(`{}`, "")
 	v.Spec = strings.Replace(v.Spec, "paths:\n", `paths:
   /things: { get: { operationId: listThings, responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Thing" } } } } }, "401": { description: no } } } }

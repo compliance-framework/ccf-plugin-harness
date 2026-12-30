@@ -14,9 +14,11 @@ import (
 var otherFlows = []struct{ flow, words string }{
 	{"refresh tokens", "refreshtoken"},
 	{"the authorization code flow", "authorizationcode authcode redirecturi redirecturl callbackurl"},
-	{"a client that signs an assertion with a private key", "privatekey clientassertion certificate keyfile signingkey"},
+	{signsAssertion, "privatekey clientassertion certificate keyfile signingkey"},
 	{"the password grant", "=username =password"},
 }
+
+const signsAssertion = "a client that signs an assertion with a private key"
 
 // unsupportedFlow refuses a plan that says client credentials and means another flow of OAuth 2.0: the plan's format
 // has one kind for all of them, and its settings tell.
@@ -33,6 +35,9 @@ func unsupportedFlow(a contract.ManifestAuth) error {
 		}, key)
 		for _, other := range otherFlows {
 			if slices.ContainsFunc(strings.Fields(other.words), func(word string) bool { return strings.Contains(plain, word) || word == "="+plain }) {
+				if other.flow == signsAssertion {
+					return fmt.Errorf("vendor.auth: %s is a setting of %s, and that is the kind %s: with %s a client sends an id and a secret, and nothing else", key, other.flow, contract.AuthJWTBearer, a.Kind)
+				}
 				return fmt.Errorf("vendor.auth: %s is a setting of %s, which the harness does not have: with %s a client sends an id and a secret, and nothing else", key, other.flow, a.Kind)
 			}
 		}

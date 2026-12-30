@@ -92,7 +92,7 @@ func (c *Codec) pageSize(op *operation, rawQuery string) (int, bool) {
 
 // count gives the length of a list, or of the only list in an object.
 func count(body []byte) (int, bool) {
-	v, err := decode(body)
+	v, err := codec.Decode(body)
 	if err != nil {
 		return 0, false
 	}

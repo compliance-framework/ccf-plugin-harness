@@ -71,10 +71,13 @@ func secrets(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	part := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	signed := part(`{"alg":"RS256"}`) + "." + part(`{"iss":"1"}`) + "." + part("signature")
 	return map[string]string{
-		"token": token, "bearer": bearer, "actor": actor,
+		"a token in base64": part("~~~user:" + token), "a JWT in base64": base64.StdEncoding.EncodeToString([]byte("~~~???" + signed)),
+		"a vendor's token in base64": base64.StdEncoding.EncodeToString([]byte("???/gh" + "p_" + strings.Repeat("aB3", 12))),
+		"token":                      token, "bearer": bearer, "actor": actor,
 		"a token that the emulator issued": "emu_IssuedIssuedIssuedIssued04",
-		"a JWT":                            part(`{"alg":"RS256"}`) + "." + part(`{"iss":"1"}`) + "." + part("signature"),
+		"a JWT":                            signed,
 		"the App's key":                    string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
 	}
 }

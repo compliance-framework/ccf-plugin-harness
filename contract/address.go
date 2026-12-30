@@ -12,11 +12,15 @@ import (
 var harmless = []string{"ref", "at", "path", "page", "per_page", "raw", "plain", "inline", "format", "lang", "version", "api-version"}
 
 // CheckAddress refuses an address that can hold a credential, because addresses stand in files that are
-// committed, and in errors. Its reasons hold nothing of the address.
+// committed, and in errors. Its reasons hold nothing of the address. One without a host is refused too: in
+// https:/user:password@host and user:password@host the parser finds no user.
 func CheckAddress(address string) error {
+	if address == "" {
+		return nil // there is none, and whoever needs one says so
+	}
 	u, err := url.Parse(address)
-	if err != nil {
-		return errors.New("is not an address") // the error of the parser repeats it
+	if err != nil || u.Host == "" && u.User == nil {
+		return errors.New("is not an https address") // the error of the parser repeats it
 	}
 	if u.User != nil {
 		return errors.New("must not have a user before the host")
@@ -39,16 +43,30 @@ func CheckAddress(address string) error {
 	return nil
 }
 
+// CheckSource does so for what can be a path as well: an address without its https:// looks like one.
+func CheckSource(source string) error {
+	if !IsFile(source) {
+		return CheckAddress(source)
+	}
+	if strings.ContainsAny(source, "@?#") {
+		return errors.New("is neither an https address nor a path: a path has no @, ? or #")
+	}
+	return nil
+}
+
 // HostOf is the host of an address as it is compared: in lower case, without its port, a dot at its end or
 // www. before it. A host has many spellings, and a rule for one has to hold for all.
 func HostOf(u *url.URL) string {
 	return strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(u.Hostname()), "."), "www.")
 }
 
-// ShowAddress is an address as an error may print it: without a user and without its query.
+// ShowAddress is an address, or a path in its place, as an error may print it: without a user and without its query.
 func ShowAddress(address string) string {
+	if IsFile(address) && CheckSource(address) == nil {
+		return address
+	}
 	u, err := url.Parse(address)
-	if err != nil {
+	if err != nil || u.Host == "" { // a user could be anywhere in it
 		return "the address"
 	}
 	u.User, u.Fragment, u.RawFragment = nil, "", ""

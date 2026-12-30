@@ -20,7 +20,7 @@ type Scenario struct {
 	Check      *ScenarioCheck          `json:"check,omitempty" doc:"What a check has to say of this state"`
 	Auth       []ScenarioActor         `json:"auth,omitempty" doc:"Credentials beside the ones that may do everything"`
 	TokenLife  string                  `json:"tokenLife,omitempty" rule:"duration" doc:"For the auth oauth2-client-credentials: how long a token is good, in whole seconds such as 5s, in the place of expiresIn in harness.yaml. With a short one a client that never gets another is found"`
-	State      map[string][]StateEntry `json:"state" keys:"label" doc:"By resource, what to change in this order"`
+	State      map[string][]StateEntry `json:"state,omitzero" unless:"extends" with:"faults|auth|tokenLife" keys:"label" doc:"By resource, what to change in this order. A scenario that extends another can do without it when it has faults, auth or tokenLife"`
 	Faults     []Fault                 `json:"faults,omitempty"`
 }
 
@@ -55,19 +55,36 @@ type StateEntry struct {
 
 // Fault is a failure that the emulator plays.
 type Fault struct {
-	Kind       string `json:"kind" enum:"rate-limit|secondary-rate-limit|server-error|status|latency|disconnect"`
-	Op         string `json:"op" rule:"faultop" doc:"An operation's id, or * for all"`
-	Times      int    `json:"times,omitempty" min:"0" doc:"How many calls it hits; 0 is all"`
-	After      int    `json:"after,omitempty" min:"0" doc:"How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers"`
-	Status     int    `json:"status,omitempty" min:"400" max:"599" doc:"For server-error and status"`
-	ResetIn    string `json:"resetIn,omitempty" rule:"duration" doc:"For rate-limit"`
-	RetryAfter string `json:"retryAfter,omitempty" rule:"duration" doc:"For secondary-rate-limit"`
-	Delay      string `json:"delay,omitempty" rule:"duration" doc:"For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends"`
+	Kind       string         `json:"kind" enum:"rate-limit|secondary-rate-limit|server-error|status|latency|disconnect|query-error" doc:"query-error is for GraphQL: the status 200, errors, and no data"`
+	Op         string         `json:"op" rule:"faultop" doc:"An operation's id, or * for all"`
+	Where      map[string]any `json:"where,omitempty" keys:"text" of:"scalar" doc:"Only calls whose parameters have all of these values, such as { repo: app }. For REST a parameter is one of the path or the query, for GraphQL an argument, and for protobuf a field of the request. Without it every call of the operation is meant"`
+	Times      int            `json:"times,omitempty" min:"0" doc:"How many calls it hits; 0 is all. With where only the calls that fit count, here and for after"`
+	After      int            `json:"after,omitempty" min:"0" doc:"How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers"`
+	Status     int            `json:"status,omitempty" min:"400" max:"599" doc:"For server-error and status"`
+	ResetIn    string         `json:"resetIn,omitempty" rule:"duration" doc:"For rate-limit"`
+	RetryAfter string         `json:"retryAfter,omitempty" rule:"duration" doc:"For secondary-rate-limit"`
+	Delay      string         `json:"delay,omitempty" rule:"duration" doc:"For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends"`
 }
 
 // FaultList is the body of PUT /_emu/faults. It takes the place of the faults before.
 type FaultList struct {
 	Faults []Fault `json:"faults"`
+}
+
+// PlantedFaults is the answer of GET /_emu/faults: those that the emulator has now, as they were written.
+type PlantedFaults struct {
+	Faults []PlantedFault `json:"faults"`
+}
+
+// PlantedFault is a fault with how many calls it hit since it was planted.
+type PlantedFault struct {
+	Fault
+	Hits int `json:"hits" min:"0"`
+}
+
+// ParsePlantedFaults reads the answer of GET /_emu/faults.
+func ParsePlantedFaults(name string, data []byte) (*PlantedFaults, error) {
+	return parse[PlantedFaults](name, data)
 }
 
 func (l *FaultList) check() []Problem {
@@ -157,6 +174,9 @@ func (p *problems) checkFunctions(at string, v any) {
 
 func (f Fault) check(at string) []Problem {
 	var p problems
+	if f.Where != nil && len(f.Where) == 0 {
+		p.add(at+".where", "names no parameter; without it the fault is for every call of the operation")
+	}
 	status := f.Kind == "server-error" || f.Kind == "status"
 	for _, field := range []struct {
 		name          string

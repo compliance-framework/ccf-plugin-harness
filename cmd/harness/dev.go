@@ -7,11 +7,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
 
@@ -27,7 +26,7 @@ func runDev(e env, args []string) error {
 	if err := e.parse(fs, args, "dir"); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(e.context(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := e.untilEnded()
 	defer stop()
 	if err := e.specTool(*dir, "").Fetch(ctx); err != nil { // the emulator embeds every subset
 		return disagreed(err)
@@ -72,7 +71,17 @@ func runDev(e env, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stderr, "harness: use %s/ as the vendor's address, with the credentials in %s; ctrl-c ends it\n", s.URL(), f.creds)
+	defer s.removeClientFile()
+	if err := s.sayClientFile(); err != nil {
+		return errors.Join(err, s.abandon())
+	}
+	graph := ""
+	for _, spec := range s.folder.Specs {
+		if spec.Format == contract.FormatGraphQL {
+			graph = " and " + s.URL() + s.folder.GraphQLPath() + " for GraphQL"
+		}
+	}
+	fmt.Fprintf(e.stderr, "harness: use %s/ as the vendor's address%s, with the credentials in %s; ctrl-c ends it\n", s.URL(), graph, f.creds)
 	died := false
 	select {
 	case <-ctx.Done():

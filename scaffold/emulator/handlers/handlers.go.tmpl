@@ -5,10 +5,33 @@ import "github.com/compliance-framework/ccf-plugin-harness/kit"
 
 // Register adds every handler. An operation without one answers 501, which fails every run that calls it.
 //
-// These are to be written:
+{{- if .Operations}}
+// These are to be written, with s.Handle:
 //
 {{- range .Operations}}
 //	{{comment .ID}}	{{comment .Docs}}
+{{- end}}
+{{- end}}
+{{- if .Fields}}
+{{- if .Operations}}
+//
+{{- end}}
+// These are of GraphQL, and to be written with s.Field, one resolver for each field that is no plain value of the object
+// that it is on. It gives an object of r.Store, or a list of them that gql.Connection cuts into pages. The kit does what
+// the query asks for with it: aliases, fragments, variables and the errors.
+//
+{{- range .Fields}}
+//	{{comment .ID}}	{{comment .Docs}}
+{{- range .Fields}}
+//	{{comment .}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- if .GRPC}}
+//
+// For a protobuf specification r.Body is an object with the fields of the request by their names in JSON, and an answer is
+// kit.JSON(200, object). kit.List cuts a page, and counts the list with kit.WithTotal. kit.Stream answers a method that
+// streams.
 {{- end}}
 {{- range .Exchanges}}
 //

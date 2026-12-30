@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -182,7 +183,7 @@ func runSpecDiff(e env, args []string) error {
 	from := fs.String("from", "", "the older version: a spec.lock or an address")
 	to := fs.String("to", "", "the newer version: a spec.lock or an address")
 	id := fs.String("spec", "", "the specification's id, when a lock or the scope has several")
-	scopeFile := fs.String("scope", "", "compare the operations of this scope.json in detail")
+	scopeFile := fs.String("scope", "", "compare only the operations of this scope.json; without it, or when it has none of the specification, every operation that both versions have")
 	asJSON := fs.Bool("json", false, "print JSON")
 	root := sourceRoot(fs)
 	if err := e.parse(fs, args, "from", "to"); err != nil {
@@ -209,6 +210,9 @@ func runSpecDiff(e env, args []string) error {
 	diff, err := specs.Diff(older, newer, ops)
 	if err != nil {
 		return err
+	}
+	if *scopeFile != "" && len(ops) == 0 { // it has only what is built yet
+		diff.Notes = append(diff.Notes, "the scope has no operation of this specification, so all that both versions have were compared")
 	}
 	if *asJSON {
 		err = e.print(diff)
@@ -241,6 +245,9 @@ func (e env) version(source, id, root string) (specs.Version, error) {
 	if strings.HasPrefix(source, "https://") {
 		return download.At(context.Background(), source)
 	}
+	if _, err := os.Lstat(source); err != nil && looksLikeAddress(source) {
+		return specs.Version{}, usagef("spec diff: --from and --to are a spec.lock or an address, which begins with https://, and one of them is neither")
+	}
 	lock, err := readFile(source, contract.ParseLock)
 	if err != nil {
 		return specs.Version{}, err
@@ -256,7 +263,12 @@ func (e env) version(source, id, root string) (specs.Version, error) {
 }
 
 func (e env) describe(d *contract.SpecDiff) {
-	for _, c := range d.Scoped {
+	if d.Compared == contract.ComparedAll {
+		fmt.Fprintln(e.stdout, "compared: every operation that both versions have")
+	} else {
+		fmt.Fprintln(e.stdout, "compared: the operations of the scope, and no others")
+	}
+	for _, c := range slices.Concat(d.Scoped, d.Unscoped) {
 		breaking := ""
 		if c.Breaking {
 			breaking = " (breaking)"
@@ -264,9 +276,12 @@ func (e env) describe(d *contract.SpecDiff) {
 		fmt.Fprintf(e.stdout, "%s: %s %s%s\n", c.Op, c.Change, c.At, breaking)
 	}
 	for _, op := range d.Added {
-		fmt.Fprintf(e.stdout, "added: %s %s %s\n", op.ID, op.Method, op.Path)
+		fmt.Fprintln(e.stdout, strings.TrimRight(fmt.Sprintf("added: %s %s %s", op.ID, op.Method, op.Path), " ")) // GraphQL has neither
 	}
 	for _, op := range d.Removed {
-		fmt.Fprintf(e.stdout, "removed: %s %s %s\n", op.ID, op.Method, op.Path)
+		fmt.Fprintln(e.stdout, strings.TrimRight(fmt.Sprintf("removed: %s %s %s", op.ID, op.Method, op.Path), " "))
+	}
+	for _, note := range d.Notes {
+		fmt.Fprintln(e.stdout, "note:", note)
 	}
 }

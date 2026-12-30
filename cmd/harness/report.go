@@ -13,7 +13,7 @@ func runReportGate(e env, args []string) error {
 	fs := flag.NewFlagSet("report gate", flag.ContinueOnError)
 	out := fs.String("out", "", "the folder with the reports of a run")
 	failOn := fs.String("fail-on", "bar", failOnHelp)
-	coverage := fs.String("coverage", "none", "which uses must have every operation exercised: read, all or none")
+	coverage := fs.String("coverage", "none", coverageHelp)
 	if err := e.parse(fs, args, "out"); err != nil {
 		return err
 	}
@@ -29,6 +29,8 @@ func runReportGate(e env, args []string) error {
 	return e.gateError(result)
 }
 
+const coverageHelp = "which uses must have every operation exercised, and no list with a next page that nobody asked for: read, all or none"
+
 const failOnHelp = "bar, none, or a list of verdicts and kinds of finding that takes the bar's place; a foreign credential and an escape always fail"
 
 // gateError prints what a gate found, and gives it its exit code. A run that could not be judged is not
@@ -41,7 +43,7 @@ func (e env) gateError(r *report.Result) error {
 		fmt.Fprintln(e.stderr, "harness: not judged:", reason)
 	}
 	if slices.ContainsFunc(r.NotJudged, func(why string) bool { return strings.HasPrefix(why, "tls-failed,") }) {
-		fmt.Fprintln(e.stderr, "harness: tls-failed: a client did not trust ca.pem of the run, so nobody knows what it would have asked. It has to take its roots from SSL_CERT_FILE. A Go client on macOS does so only when it is built with Go 1.27 or later; endpoint mode needs no certificate")
+		fmt.Fprintln(e.stderr, "harness: tls-failed: a client did not trust ca.pem of the run, so nobody knows what it would have asked. It has to take its roots from SSL_CERT_FILE. A Go client on macOS does so only when it is built with Go 1.27 or later. On Linux every version does. In endpoint mode EMU_URL needs no certificate, and a client of gRPC needs none with insecure transport credentials")
 	}
 	switch {
 	case len(r.NotJudged) > 0:

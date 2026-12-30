@@ -45,7 +45,8 @@ func (s *Server) admin() http.Handler {
 	handle("POST /_emu/reset", s.adminReset)
 	handle("POST /_emu/seed", s.adminSeed)
 	handle("GET /_emu/state", s.adminState)
-	handle("PUT /_emu/faults", s.adminFaults)
+	handle("PUT "+contract.FaultsPath, s.adminFaults)
+	handle("GET "+contract.FaultsPath, s.adminPlanted)
 	handle("POST /_emu/clock", s.adminClock)
 	mux.HandleFunc("/_emu/", func(w http.ResponseWriter, r *http.Request) {
 		adminError(w, http.StatusNotFound, errors.New("the admin API has no "+r.Method+" at this path"))

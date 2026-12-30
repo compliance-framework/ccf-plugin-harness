@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/oas"
 )
 
@@ -49,7 +50,10 @@ func (l level) each(before string, do func(path string, value any)) {
 	}
 }
 
-// merge adds what stands beside the objects of the next page, and gives the path of a total that has changed.
+// merge adds what stands beside the objects of the next page, and gives the path of a total that has changed. Of two values
+// of one field that of the first page stays, because the first page answers the request as cases.yaml has it: a later one can
+// have a number, a cursor or a time of its own. What only a later page has comes to it, and is looked at too. A total is the
+// same on every page, and what stands beside an object belongs to that object, so of these every page counts.
 func (l level) merge(next level, before string) string {
 	for _, name := range slices.Sorted(maps.Keys(next)) {
 		in, isLevel := l[name].(level)
@@ -60,12 +64,41 @@ func (l level) merge(next level, before string) string {
 			}
 			continue
 		}
+		if of, isEach := l[name].(each); isEach { // each object of each page has its own
+			more, _ := next[name].(each)
+			l[name] = slices.Concat(of, more)
+			continue
+		}
 		if value, there := l[name]; there && isCount(name) && !equalValue(value, next[name]) {
 			return before + name
 		}
-		l[name] = next[name]
+		if _, there := l[name]; !there {
+			l[name] = next[name]
+		}
 	}
 	return ""
+}
+
+// takeAll takes the fields out that expect names, and gives those that are there.
+func (l level) takeAll(named map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		if value, there := take(l, name); there {
+			out[name] = value
+		}
+	}
+	return out
+}
+
+// changed gives the fields of a page that another one has with another value, or does not have, or has alone.
+func changed(page, other map[string]any) (out []string) {
+	for name := range merged(page, other) {
+		value, there := page[name]
+		if is, too := other[name]; there != too || !equalValue(value, is) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // take takes a field out, by its name or its path, and gives its value. A name can have a dot in it, so the longest one
@@ -101,11 +134,11 @@ func take(in map[string]any, path string) (value any, there bool) {
 	return nil, false
 }
 
-// compareBeside compares what stands beside the objects: the fields that cases.yaml names with what it says of them, and
-// one that is called a total with the number of objects. Whatever is left is named.
-func (o *outcome) compareBeside(have level, want map[string]any, held int) string {
+// compareBeside compares what stands beside the objects: the fields that cases.yaml names, which are taken from the first
+// page, with what it says of them, and one that is called a total with the number of objects. Whatever is left is named.
+func (o *outcome) compareBeside(have level, taken, want map[string]any, held int) string {
 	for _, name := range slices.Sorted(maps.Keys(want)) {
-		if value, there := take(have, name); !there || !equalValue(value, want[name]) {
+		if value, there := taken[name]; !there || !equalValue(value, want[name]) {
 			return "/" + name + " is not as expect has it"
 		}
 	}
@@ -115,6 +148,9 @@ func (o *outcome) compareBeside(have level, want map[string]any, held int) strin
 			o.unseen(path, value)
 		} else if reason == "" && !equalValue(value, json.Number(strconv.Itoa(held))) {
 			reason = fmt.Sprintf("/%s is not the number of objects, which is %d", o.known.path(path), held)
+			if equalValue(value, json.Number("0")) {
+				reason += ". It is 0 when the handler sets none: kit.WithTotal does it in kit.List, and gql.Connection by itself"
+			}
 		}
 	})
 	return reason
@@ -133,9 +169,7 @@ func (o *outcome) unseen(path string, value any) {
 
 // isCount tells whether a field beside a list counts all objects, by the names that are usual.
 func isCount(path string) bool {
-	name := path[strings.LastIndex(path, ".")+1:]
-	return slices.Contains([]string{"total", "total_count", "totalCount", "total_size", "totalSize", "total_results", "totalResults",
-		"total_items", "totalItems", "total_records", "totalRecords", "total_elements", "totalElements"}, name)
+	return openapi.IsTotal(path[strings.LastIndex(path, ".")+1:])
 }
 
 // canBeCount tells whether a field beside a list mostly counts all objects, and with some vendors those of the page.

@@ -131,7 +131,19 @@ func soon(t *testing.T, what string, there func() bool) {
 // asking hears of each call that reaches the proxy.
 type asking chan struct{}
 
-func (a asking) watch(o *Options) { o.asked = func() { a <- struct{}{} } }
+func (a asking) watch(o *Options) { o.Watch = a }
+
+func (a asking) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-a:
+	case <-time.After(long):
+		t.Fatalf("after %v no call has reached the proxy", long)
+	}
+}
+
+func (a asking) Asked(*http.Request)         { a <- struct{}{} }
+func (asking) Answered(report.Exchange, int) {}
 
 // The end of a run waits for a client that owes something, and not for the emulator that has done its part. When a client has
 // to be waited for, it has more time than Close, so a Close that waits for nothing fails.
@@ -209,7 +221,7 @@ func TestAClientThatTheEndWaitsFor(t *testing.T) {
 		t.Run("a request without an end, "+way, func(t *testing.T) {
 			t.Parallel()
 			asked := make(asking, 1)
-			s, c, base := open(t, func(o *Options) { o.patience = patient(owesRequest); asked.watch(o) })
+			s, c, base := open(t, func(o *Options) { o.patience, o.Watch = patient(owesRequest), asked })
 			body, writer := io.Pipe()
 			go func() { _, _ = io.WriteString(writer, "{") }()
 			answered := make(chan struct{})

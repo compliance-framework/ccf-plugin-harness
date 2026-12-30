@@ -40,8 +40,9 @@ func TestTokensOfARun(t *testing.T) {
 		"of two kinds":       {[]int{60, 1, 60}, "token: 3 tokens for 1 calls, and they were good for 1 s to 60 s."},
 		"nobody says it":     {[]int{0, 0}, "token: 2 tokens for 1 calls."},
 	} {
-		found := &tally{tokens: map[string]tokens{}, operations: map[string]int{}, last: map[string]*contract.Record{}}
+		found := &tally{tokens: map[string]tokens{}, operations: map[string]int{}, good: map[string]int{}, last: map[string]*contract.Record{}}
 		found.add(&contract.Record{Op: "get", Verdict: contract.OK, Response: &contract.RecordedResponse{Status: 200}})
+		found.operations[""] = 1 // an unknown one is no call of the plan
 		for _, life := range tc.lives {
 			r := &contract.Record{Op: "token", Verdict: contract.OK, Response: &contract.RecordedResponse{Status: 200}, GoodFor: life}
 			if life < 0 {

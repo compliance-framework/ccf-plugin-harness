@@ -99,9 +99,23 @@ func Cut[T any](r *Request, items []T) (Slice[T], error) {
 	return out, nil
 }
 
+// param is what the request has for a parameter of pages: in the query, or in a field of its message.
+func (r *Request) param(name string) string {
+	if r.message == nil {
+		return r.Query.Get(name)
+	}
+	switch v := r.Body[name].(type) {
+	case string:
+		return v
+	case json.Number:
+		return v.String()
+	}
+	return ""
+}
+
 // size is how many items the request wants on a page of a list with so many.
 func (r *Request) size(items int) int {
-	size, _ := strconv.Atoi(r.Query.Get(r.paging.Size)) // the request was checked
+	size, _ := strconv.Atoi(r.param(r.paging.Size)) // the request was checked
 	if size < 1 {
 		size = r.paging.Default
 	}
@@ -118,7 +132,7 @@ func (r *Request) size(items int) int {
 // a number and a cursor; a request that wants two places at once is refused.
 func (r *Request) position() (name, value string, err error) {
 	for _, one := range []string{r.paging.Page, r.paging.Cursor, r.paging.LastID, r.paging.Offset} {
-		text := r.Query.Get(one)
+		text := r.param(one)
 		if one == "" || text == "" || one == r.paging.Page && text == strconv.Itoa(r.paging.First()) || one == r.paging.Offset && text == "0" {
 			continue // it stays at the start
 		}

@@ -6,8 +6,9 @@ kind: HarnessConfig
 # Which specification answers for which address.
 routes:{{if not .Routes}} []{{end}}
 {{- range .Routes}}
-  - { spec: {{yaml .Spec}}, hosts: [{{yaml .Host}}], prefix: {{yaml .Prefix}}{{if .BasePath}}, basePath: {{yaml .BasePath}}{{end}} }
+  - { spec: {{yaml .Spec}}, hosts: [{{yaml .Host}}{{range .Others}}, {{yaml .}}{{end}}]{{if .OwnPaths}}{{else if .Path}}, path: {{yaml .Path}}{{else}}, prefix: {{yaml .Prefix}}{{if .BasePath}}, basePath: {{yaml .BasePath}}{{end}}{{end}}{{if .EndpointPrefix}}, endpointPrefix: {{yaml .EndpointPrefix}}{{end}} }
 {{- end}}
+{{- if or .Envelope .Envelopes}}
 
 # The form of an error: a schema of the specification, and a body for it. Its texts can hold {{"{{.Message}}"}}, {{"{{.DocsURL}}"}}
 # and {{"{{.Status}}"}}, in lists and objects too.
@@ -20,12 +21,15 @@ errorEnvelope:
 # judges their bodies.
 errorEnvelopes:
 {{- range .Envelopes}}
-{{- if .Schema}}
+{{- if .Template}}
   {{yaml .Spec}}:
+{{- if .Schema}}
     schema: {{yaml .Schema}}
+{{- end}}
     template: {{yaml .Template}}
 {{- else}}
   {{yaml .Spec}}: { none: true }
+{{- end}}
 {{- end}}
 {{- end}}
 {{- end}}
@@ -39,7 +43,8 @@ rateLimit:
 
 {{- if or .KeyHeaders .KeyParams}}
 
-# Which header carries the API key, with what stands before the key, such as "SSWS ". The operations do not say it.
+# Which header carries the API key, with what stands before the key, such as "SSWS ". {{if .KeyToWrite}}No specification says it: write the
+# header of the vendor's documentation here, such as { X-Api-Key: "" }. Until then nothing runs.{{else}}The operations do not say it.{{end}}
 # For a key in the query it is apiKeyParams: [api_key].
 {{- if .KeyHeaders}}
 apiKeyHeaders: { {{range $i, $name := .KeyHeaders}}{{if $i}}, {{end}}{{yaml $name}}: ""{{end}} }
@@ -57,6 +62,13 @@ apiKeyParams: {{yaml .KeyParams}}
 # does not take a form, and scopes: [...] or audience when it wants one.
 oauth2: { {{if .TokenURL}}tokenUrl: {{yaml .TokenURL}}, {{end}}expiresIn: 3600 }
 {{- end}}
+{{- with .JWTBearer}}
+
+# What the vendor takes a signed JWT for: bearer, as the token of a call; grant, in exchange for a token; client, in the
+# place of a client's secret. {{if $.JWTToWrite}}Nothing says where the vendor gives out its tokens: write the address of its documentation
+# here. Until then nothing runs.{{else}}Check it against the vendor's documentation.{{end}}
+jwtBearer: { uses: {{yaml .Uses}}{{if .TokenURL}}, tokenUrl: {{yaml .TokenURL}}{{end}}{{if .CredentialsFile}}, credentialsFile: {{yaml .CredentialsFile}}{{end}} }
+{{- end}}
 {{- if .Basic}}
 
 # For a vendor that takes a key as the user of Basic, with nothing or a fixed word as the password:
@@ -71,11 +83,28 @@ undeclaredParams: []
 
 # What the emulator stores: a name, the schema of its objects, and the fields that tell two apart, such as
 # { name: organization, schema: "#/components/schemas/organization-full", key: [login] }
+{{- if .Fields}}
+# For GraphQL the schema is the name of a type, such as { name: team, schema: Team, key: [slug] }
+{{- end}}
 # parent: organization says that an object belongs to one, and its key is then ORGANIZATION-KEY/ITS-OWN, in cases.yaml too.
 # own: [plan] lists fields that the schema does not have and a handler needs: no answer may hold them.
-resources: []
+{{- if .GRPC}}
+# For a protobuf specification schema is the full name of a message. Its name can have its parent's in it already, such
+# as depots/north/crates/c-1, and is the key then.
+{{- end}}
+resources:{{if not .Resources}} []{{end}}
+{{- range .Resources}}
+  - { name: {{yaml .Name}}, schema: {{yaml .Schema}}, key: {{yaml .Key}} }
+{{- end}}
 
 # What leads to the next page of a list, by operation, where the name of its parameter does not tell what it holds:
 # page (the number of the page), offset (how many items come before it), cursor (a text that the page before gave) or
 # lastId (the id of the last item before it), and size, such as { orgs/list: { lastId: since, size: per_page } }
-pages: {}
+{{- if .GRPC}}
+# A protobuf specification needs it only where the fields are not page_size, page_token and next_page_token:
+# { cursor: ..., size: ..., next: /... }
+{{- end}}
+pages:{{if not .Pages}} {}{{end}}
+{{- range $op, $p := .Pages}}
+  {{yaml $op}}: {{yaml $p}}
+{{- end}}

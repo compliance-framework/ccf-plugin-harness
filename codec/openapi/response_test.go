@@ -202,7 +202,7 @@ func TestAnErrorLacksWhatTheTemplateHas(t *testing.T) {
 		`{"errors": [{"title": "no"}], "at": 5}`:                 "res.error-envelope /at/status is missing",
 		`[]`:                                                     "res.error-envelope /at is missing; res.error-envelope /errors is missing",
 	} {
-		value, err := decode([]byte(body))
+		value, err := codec.Decode([]byte(body))
 		if err != nil {
 			t.Fatal(err)
 		}

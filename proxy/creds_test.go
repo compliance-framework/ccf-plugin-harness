@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -315,10 +317,25 @@ func TestAnOwnSignatureThatBeginsLikeAToken(t *testing.T) {
 func TestARealTokenInABody(t *testing.T) {
 	real := "gh" + "p_" + strings.Repeat("aB3", 12)
 	s := start(t)
+	zip := func(text string) string {
+		var out bytes.Buffer
+		w := gzip.NewWriter(&out)
+		if _, err := w.Write([]byte(strings.Repeat("a line of a file ", 40) + text)); err != nil || w.Close() != nil { // what is short is not compressed
+			t.Fatal(err)
+		}
+		if secret.Anywhere(out.String()) {
+			t.Fatal("the token stands in the compressed text as it is")
+		}
+		return out.String()
+	}
 	for name, tc := range map[string]struct {
 		body    string
 		foreign bool
 	}{
+		"in gzip":             {zip(`{"a": "` + real + `"}`), true},
+		"in base64 in gzip":   {zip(`{"a": "` + base64.StdEncoding.EncodeToString([]byte("user:"+real)) + `"}`), true},
+		"in gzip that is cut": {zip(real + " ")[:len(zip(real+" "))-8], true},
+		"own in gzip":         {zip(`{"a": "` + token + `"}`), false},
 		"in a field":          {`{"a": ["` + real + `"]}`, true},
 		"as a name":           {`{"` + real + `": 1}`, true},
 		"with escapes":        {`{"a": "` + strings.Replace(real, "_", `\u005f`, 1) + `"}`, true},
@@ -371,7 +388,7 @@ func TestARealTokenInBase64(t *testing.T) {
 		} {
 			for at, r := range map[string]*codec.Request{
 				"header/x-auth": {Header: http.Header{"X-Auth": {encoded}}},
-				"query/a":       {RawQuery: "a=" + url.QueryEscape(encoded)}, "path": {Path: "/a/things/" + encoded}, "body": {Body: []byte("a=" + url.QueryEscape(encoded))},
+				"query/a":       {RawQuery: "a=" + url.QueryEscape(encoded)}, "query": {RawQuery: "a=%zz," + encoded}, "path": {Path: "/a/things/" + encoded}, "body": {Body: []byte("a=" + url.QueryEscape(encoded))},
 			} {
 				want := []string{at}
 				if !foreign {

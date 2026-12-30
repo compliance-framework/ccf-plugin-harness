@@ -2,6 +2,7 @@ package refemu
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -20,7 +21,11 @@ func TestContractAgrees(t *testing.T) {
 	if err := tool.Verify(t.Context(), false); err != nil {
 		t.Error(err)
 	}
-	if _, err := os.Stat("spec/NOTICE"); err == nil {
-		t.Error("the MIT licence asks for no attribution file")
+	if len(folder.Specs["graphql"].Index.Fields) == 0 {
+		t.Error("GitHub's schema has no index")
+	}
+	// CC-BY-4.0, of the schema, asks for an attribution, and the MIT licence does not.
+	if notice, err := os.ReadFile("spec/NOTICE"); err != nil || strings.Count(string(notice), "\n") != 1 || !strings.Contains(string(notice), "CC-BY-4.0") {
+		t.Errorf("the attribution is %q, %v", notice, err)
 	}
 }

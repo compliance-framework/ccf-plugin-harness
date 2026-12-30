@@ -3,6 +3,7 @@ package hostmap
 import (
 	"testing"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refemu"
 )
@@ -50,6 +51,14 @@ func TestRoutes(t *testing.T) {
 		}
 		if got != tc.route || path != tc.vendorPath {
 			t.Errorf("%q %s: got %q with %s, want %q with %s", tc.host, tc.path, got, path, tc.route, tc.vendorPath)
+		}
+	}
+	for _, tc := range []struct{ host, path, want string }{
+		{"", "/api/graphql", "GraphQL has the path /graphql in harness.yaml"}, {"api.example.com", "/v2/GraphQL", "GraphQL has the path /graphql in harness.yaml"},
+		{"", "/graphql", ""}, {"", "/orgs/none", ""}, {"old.example.com", "/api/graphql", ""},
+	} {
+		if got := m.Near(tc.host, codec.Request{Method: "POST", Path: tc.path}); got != tc.want {
+			t.Errorf("near %q %s: got %q, want %q", tc.host, tc.path, got, tc.want)
 		}
 	}
 	if !m.Mapped("api.example.com") || m.Mapped("example.com") {

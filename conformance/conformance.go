@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
@@ -29,7 +30,8 @@ type Suite[C any] struct {
 	Contract fs.FS             // the contract files of the emulator
 	Register func(*kit.Server) // its handlers
 	// NewClient makes a client. Every case has one of its own, because a client can remember a rate limit
-	// or a token.
+	// or a token. When the contract has a protobuf specification and C has a method Close, as the clients of gRPC have, it is
+	// called after the case.
 	NewClient func(Endpoint) (C, error)
 	Bindings  map[string]Call[C] // by operation. One that has use: auth needs none: its client calls it
 	Cases     fs.FS              // cases.yaml, and more in cases/; the folder of the test when it is nil
@@ -42,13 +44,16 @@ type Call[C any] func(context.Context, C, Input) (Output, error)
 type Endpoint struct {
 	URL        string // the address to use as the vendor's host, with a / at its end; a base path goes behind it
 	GraphQLURL string
+	GRPC       string            // host:port of the same address, for a client of gRPC; empty without a protobuf specification
 	Transport  http.RoundTripper // every request has to go through it
 	Auth       Auth
+
+	caseID string // empty when no client speaks gRPC
 }
 
 // Auth is a credential of the emulator.
 type Auth struct {
-	Kind     string // as in the scope: pat, bearer, github-app, basic, api-key or oauth2-client-credentials
+	Kind     string // as in the scope: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer; empty: the vendor wants none
 	Token    string // for pat and bearer
 	App      App    // for github-app
 	User     string // for basic
@@ -56,8 +61,12 @@ type Auth struct {
 	// For oauth2-client-credentials: what a client gets its token with, and the address to use as the vendor's token
 	// address. The token call has to go through the Transport too.
 	ClientID, ClientSecret, TokenURL string
-	Keys                             map[string]string // for api-key: the key of each header, such as X-Api-Key
-	Params                           map[string]string // and of each parameter in the query, such as api_key
+	// For jwt-bearer: the file that a client library reads its credentials from, with the client's private key and the
+	// token address of the emulator in it. Where harness.yaml has no credentialsFile it is ClientKeyFile, with the key alone
+	// as PEM, and a client takes ClientID, ClientKeyID and TokenURL beside it.
+	CredentialsFile, ClientKeyFile, ClientKeyID string
+	Keys                                        map[string]string // for api-key: the key of each header, such as X-Api-Key
+	Params                                      map[string]string // and of each parameter in the query, such as api_key
 	// Where an operation wants a key together with a token or a user, each kind has the fields of the others too, and a
 	// client has to send both.
 }
@@ -70,6 +79,7 @@ func (a Auth) and(b Auth) Auth {
 	if a.Token+a.User+a.ClientID == "" && a.App.ID == 0 {
 		a.Token, a.App, a.User, a.Password = b.Token, b.App, b.User, b.Password
 		a.ClientID, a.ClientSecret, a.TokenURL = b.ClientID, b.ClientSecret, b.TokenURL
+		a.CredentialsFile, a.ClientKeyFile, a.ClientKeyID = b.CredentialsFile, b.ClientKeyFile, b.ClientKeyID
 	}
 	return a
 }
@@ -86,6 +96,8 @@ type Input struct {
 	asked  *asked   // the names that the binding has read
 	names  []string // of the parameters that the operation has
 	raw    func(context.Context, map[string]any) (Output, error)
+	// document sends a document of GraphQL; nil for any other operation.
+	document func(context.Context, string, func(name string) (any, bool)) (Output, error)
 }
 
 // asked keeps names. A binding can read its parameters from several goroutines.
@@ -150,16 +162,31 @@ func (in Input) Int(name string) int {
 type Output struct {
 	Value any    // of the client library's type; nil: there is nothing to compare
 	Next  string // the number or the cursor of the next page; empty on the last one
+
+	next map[string]string // of Query, which knows the cursor of every connection, by its parameter
 }
 
-// Out is the output of a call.
+// Out is the output of a call. value is what the client library made of the whole answer. That of a GraphQL operation has
+// the root field in it, so for a client that gives only what is below it, this is
+//
+//	conformance.Out(struct{ Users Users }{users}, next)
 func Out(value any, next string) Output { return Output{Value: value, Next: next} }
 
 // NextPage reads the next page from the response of a client library: a field called NextPage, a number
-// that is not 0, or NextPageToken, After or Cursor, a text. A library that has something else needs its
-// own code.
+// that is not 0, or NextPageToken, After or Cursor, a text, or the pageInfo of a GraphQL connection, with HasNextPage and
+// EndCursor. From an iterator of Google's libraries it reads the token of its PageInfo, which is there when the items of the
+// page were taken. A library that has something else needs its own code.
 func NextPage(response any) string {
 	v := reflect.ValueOf(response)
+	if v.IsValid() && (v.Kind() != reflect.Pointer || !v.IsNil()) {
+		if info := v.MethodByName("PageInfo"); info.IsValid() && info.Type().NumIn() == 0 && info.Type().NumOut() == 1 {
+			if v = info.Call(nil)[0]; v.Kind() == reflect.Pointer && !v.IsNil() {
+				if token := v.Elem().FieldByName("Token"); token.IsValid() && token.Kind() == reflect.String {
+					return token.String()
+				}
+			}
+		}
+	}
 	for v.Kind() == reflect.Pointer && !v.IsNil() {
 		v = v.Elem()
 	}
@@ -168,6 +195,15 @@ func NextPage(response any) string {
 	}
 	if f := v.FieldByName("NextPage"); f.IsValid() && f.CanInt() && f.Int() != 0 {
 		return strconv.FormatInt(f.Int(), 10)
+	}
+	if more, end := v.FieldByName("HasNextPage"), v.FieldByName("EndCursor"); more.IsValid() && end.IsValid() && more.Kind() == reflect.Bool {
+		for end.Kind() == reflect.Pointer && !end.IsNil() {
+			end = end.Elem()
+		}
+		if !more.Bool() || end.Kind() != reflect.String {
+			return ""
+		}
+		return end.String()
 	}
 	for _, name := range []string{"NextPageToken", "After", "Cursor"} {
 		if f := v.FieldByName(name); f.IsValid() && f.Kind() == reflect.String && f.String() != "" {
@@ -181,6 +217,9 @@ func NextPage(response any) string {
 // then. It sends whatever it is given, so it counts as one that reads every parameter of the operation: each needs
 // a case that shows its effect, or a line under unchecked.
 func HTTP[C any](ctx context.Context, _ C, in Input) (Output, error) {
+	if in.document != nil {
+		return Output{}, ownError("GraphQL answers with what a document asks for, so conformance.HTTP cannot call it: conformance.Query takes the document that the plugin sends")
+	}
 	for _, name := range in.names {
 		in.asked.add(name)
 	}
@@ -208,6 +247,9 @@ func Run[C any](t *testing.T, s Suite[C]) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if end, ok := t.Deadline(); ok {
+		d.lastStart = lastStart(time.Now(), end)
+	}
 	result, reasons, err := d.run(t.Context())
 	for _, line := range d.Log() { // go test shows it when the test fails
 		t.Log("the emulator says:", line)
@@ -219,6 +261,8 @@ func Run[C any](t *testing.T, s Suite[C]) {
 		t.Run(c.ID, func(t *testing.T) {
 			if c.Result != passed {
 				t.Error(c.Reason)
+			} else if c.Reason != "" {
+				t.Log(c.Reason) // go test shows it with -v
 			}
 		})
 	}

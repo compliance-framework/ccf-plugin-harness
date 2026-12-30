@@ -1,0 +1,25 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  depot.v1.Depot/GetCrate:
+    params: { name: depots/north/crates/open }
+    expect: { resource: crate, key: depots/north/crates/open }
+    notFound: { name: depots/north/crates/none }
+  depot.v1.Depot/ListCrates:
+    params: { parent: depots/north }
+    expect: { resource: crate, parent: depots/north }
+    notFound: { parent: depots/none }
+    paginate: { pageSize: 2, repeat: 5, resource: crate }
+  depot.v1.Depot/WatchCrates:
+    params: { parent: depots/north }
+    expect:
+      resource: crate
+      parent: depots/north
+      fields:
+        "*.time":
+          depots/north/crates/open: "2026-01-10T08:00:00Z"
+          depots/north/crates/c-1: &later "2026-01-12T08:00:00Z"
+          depots/north/crates/c-2: *later
+          depots/north/crates/c-3: *later
+          depots/north/crates/c-4: *later
+    notFound: { parent: depots/none }

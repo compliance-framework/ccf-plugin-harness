@@ -13,16 +13,26 @@ const (
 	ResponseFieldAdded   = "response-field-added"
 	ResponseFieldRemoved = "response-field-removed"
 	ResponseFieldChanged = "response-field-changed"
+	Undecided            = "undecided" // it could not be compared, so nothing says that it is as it was
+)
+
+// What a comparison looked at in detail.
+const (
+	ComparedAll   = "all"
+	ComparedScope = "scope"
 )
 
 // SpecDiff is what harness spec diff prints: how two versions of a specification differ in meaning.
 type SpecDiff struct {
-	From    SpecVersion     `json:"from"`
-	To      SpecVersion     `json:"to"`
-	Changed bool            `json:"changed"`
-	Scoped  []SpecChange    `json:"scoped" doc:"What changed in the operations of a scope; empty when none was given"`
-	Added   []SpecOperation `json:"added" doc:"Operations that only the newer version has"`
-	Removed []SpecOperation `json:"removed"`
+	From     SpecVersion     `json:"from"`
+	To       SpecVersion     `json:"to"`
+	Compared string          `json:"compared" enum:"all|scope" doc:"all: every operation that both versions have, because there was no scope, or it has none of this specification. Whatever is not compared and differs is in notes. scope: only the operations of the scope, so nothing is said of a change in another one"`
+	Changed  bool            `json:"changed"`
+	Scoped   []SpecChange    `json:"scoped" doc:"What changed in the operations of a scope; empty when every operation was compared"`
+	Unscoped []SpecChange    `json:"unscoped,omitzero" doc:"Only when every operation was compared: what changed in the operations that both versions have. A plugin may use none of them. A place in a GraphQL schema is there once, with the operation that is nearest to it"`
+	Added    []SpecOperation `json:"added" doc:"Operations that only the newer version has"`
+	Removed  []SpecOperation `json:"removed"`
+	Notes    []string        `json:"notes,omitzero" doc:"What else a reader has to know: which parts are not compared and differ, and why an operation is undecided"`
 }
 
 // SpecVersion names a version by the vendor's word, or by the commit it is at, and by its content.
@@ -31,11 +41,11 @@ type SpecVersion struct {
 	SHA256  string `json:"sha256" rule:"sha256"`
 }
 
-// SpecChange is one change of a scoped operation.
+// SpecChange is one change of an operation that both versions have.
 type SpecChange struct {
 	Op       string `json:"op"`
-	Change   string `json:"change" enum:"operation-removed|param-added|param-removed|param-changed|body-changed|security-changed|status-added|status-removed|response-field-added|response-field-removed|response-field-changed"`
-	At       string `json:"at" doc:"Such as query/per_page, body/name or 200/some_field; [] is an item of a list"`
+	Change   string `json:"change" enum:"operation-removed|param-added|param-removed|param-changed|body-changed|security-changed|status-added|status-removed|response-field-added|response-field-removed|response-field-changed|undecided"`
+	At       string `json:"at" doc:"Such as query/per_page, body/name or 200/some_field, of an AWS model input/Filters/[]/Name, output/Users/[]/Arn or 404 NoSuchEntityException/message, of a GraphQL schema Type.field, and of a protobuf specification the full name of a field, as in depot.v1.Crate.name, or rest; [] is an item of a list"`
 	Breaking bool   `json:"breaking" doc:"A client or an emulator of the older version can be wrong now"`
 }
 

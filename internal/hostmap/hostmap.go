@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/protobuf"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
 
@@ -20,6 +22,8 @@ type Map []Route
 type Route struct {
 	contract.Route
 	Codec codec.Codec
+
+	calls *contract.Index // of a protobuf specification: its methods
 }
 
 // New makes the map of a contract folder.
@@ -34,29 +38,53 @@ func New(folder *contract.Folder) (Map, error) {
 			}
 			codecs[r.Spec] = c
 		}
-		out = append(out, Route{r, codecs[r.Spec]})
+		route := Route{Route: r, Codec: codecs[r.Spec]}
+		if spec := folder.Specs[r.Spec]; spec.Format == contract.FormatProtobuf {
+			route.calls = spec.Index
+		}
+		out = append(out, route)
 	}
 	slices.SortStableFunc(out, func(a, b Route) int {
-		// A path before a prefix, and the longer one first.
-		return cmp.Or(cmp.Compare(len(b.Path), len(a.Path)), cmp.Compare(len(b.EndpointPrefix+b.BasePath+b.Prefix), len(a.EndpointPrefix+a.BasePath+a.Prefix)))
+		// A path before a prefix, and the longer one first. Between them is a specification that knows its own paths.
+		return cmp.Or(cmp.Compare(len(b.Path), len(a.Path)), cmp.Compare(b.owns(), a.owns()), cmp.Compare(len(b.EndpointPrefix+b.BasePath+b.Prefix), len(a.EndpointPrefix+a.BasePath+a.Prefix)))
 	})
 	return out, nil
 }
 
 func newCodec(folder *contract.Folder, id string) (codec.Codec, error) {
-	if format := folder.Specs[id].Format; format != contract.FormatOpenAPI {
+	switch format := folder.Specs[id].Format; format {
+	case contract.FormatOpenAPI:
+		return openapi.New(folder, id)
+	case contract.FormatGraphQL:
+		return graphql.New(folder, id)
+	case contract.FormatProtobuf:
+		return protobuf.New(folder, id)
+	default:
 		return nil, fmt.Errorf("the specification %s has the format %s, which harness does not read yet", id, format)
 	}
-	return openapi.New(folder, id)
 }
 
-// Find gives the route of an escaped path, and the path as the specification has it. host is empty when the
+// owns is 1 for a route whose specification knows its own paths, and 0 for one with a prefix or a path.
+func (r Route) owns() int {
+	if _, ok := r.Codec.(codec.Owner); ok && r.Prefix+r.Path == "" {
+		return 1
+	}
+	return 0
+}
+
+// Find is FindCall where the method is not known. It does not find a REST call of a protobuf specification then.
+func (m Map) Find(host, path string) (r *Route, vendorPath string) { return m.FindCall(host, "", path) }
+
+// FindCall gives the route of an escaped path, and the path as the specification has it. host is empty when the
 // client uses the proxy's own address, and only then a route's endpointPrefix is part of the path.
-func (m Map) Find(host, path string) (r *Route, vendorPath string) {
+func (m Map) FindCall(host, method, path string) (r *Route, vendorPath string) {
 	for i := range m {
 		r := &m[i]
 		if host != "" && !slices.Contains(r.Hosts, host) {
 			continue
+		}
+		if r.owns() == 1 && r.isCall(path) {
+			return r, path // a gRPC client has no way to put an endpointPrefix before it
 		}
 		vendorPath := path
 		if before := r.Before(host); before != "" {
@@ -66,7 +94,11 @@ func (m Map) Find(host, path string) (r *Route, vendorPath string) {
 			}
 			vendorPath = rest
 		}
-		if r.Path != "" {
+		if r.owns() == 1 {
+			if r.Codec.(codec.Owner).Owns(method, vendorPath) {
+				return r, vendorPath
+			}
+		} else if r.Path != "" {
 			if strings.TrimSuffix(vendorPath, "/") == r.Path {
 				return r, vendorPath
 			}
@@ -75,6 +107,15 @@ func (m Map) Find(host, path string) (r *Route, vendorPath string) {
 		}
 	}
 	return nil, path
+}
+
+// isCall tells whether a path is that of a method over gRPC. It has the service's name in it, so nobody else has it.
+func (r Route) isCall(path string) bool {
+	if r.calls == nil {
+		return false
+	}
+	_, ok := r.calls.Operation(strings.TrimPrefix(path, "/"))
+	return ok
 }
 
 // Before is what a client's address has before the paths of the specification.
@@ -119,6 +160,11 @@ func (m Map) Near(host string, req codec.Request) string {
 				field = "endpointPrefix"
 			}
 			return "this is " + match.Op + " " + how + ", which " + field + " in " + contract.ConfigFile + " puts before its path"
+		}
+	}
+	for _, r := range m {
+		if r.Path != "" && strings.Contains(strings.ToLower(whole), "graphql") && r.Before(host)+r.Path != strings.TrimSuffix(whole, "/") && (host == "" || slices.Contains(r.Hosts, host)) {
+			return "GraphQL has the path " + r.Before(host) + r.Path + " in " + contract.ConfigFile
 		}
 	}
 	return ""

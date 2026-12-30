@@ -13,7 +13,7 @@
       "properties": {
         "scoped": {"type": "integer", "minimum": 0},
         "exercised": {
-          "description": "Operations with at least one exchange that ended ok and below 400",
+          "description": "Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer",
           "type": "integer",
           "minimum": 0
         },
@@ -27,7 +27,7 @@
       "properties": {
         "scoped": {"type": "integer", "minimum": 0},
         "exercised": {
-          "description": "Operations with at least one exchange that ended ok and below 400",
+          "description": "Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer",
           "type": "integer",
           "minimum": 0
         },
@@ -41,7 +41,7 @@
       "properties": {
         "scoped": {"type": "integer", "minimum": 0},
         "exercised": {
-          "description": "Operations with at least one exchange that ended ok and below 400",
+          "description": "Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer",
           "type": "integer",
           "minimum": 0
         },
@@ -58,7 +58,7 @@
           "op": {"type": "string"},
           "use": {"type": "string", "enum": ["read", "auth", "seed"]},
           "ok": {
-            "description": "Exchanges with the verdict ok and a status below 400; only these exercise the operation",
+            "description": "Exchanges with the verdict ok and a status below 400, and for GraphQL with an answer that is neither null nor beside errors; only these exercise the operation",
             "type": "integer",
             "minimum": 0
           },
@@ -68,8 +68,22 @@
             "type": "integer",
             "minimum": 0
           },
+          "nextUnasked": {
+            "description": "The lists of which a right answer said that there is a next page, while no call of the run asked for one: of GraphQL the connections, as Type.field, and otherwise the operation itself. Never of one with pagination: none, nor in the run of a conformance suite",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          },
+          "nextUntold": {
+            "description": "The operation has pages, no right answer said whether there is a next one where the harness looks, and no call of the run asked for one",
+            "type": "boolean"
+          },
           "statuses": {"type": "array", "items": {"type": "integer"}},
-          "fieldsMissing": {"description": "GraphQL: scoped fields that no query selected", "type": "array", "items": {"type": "string"}},
+          "fieldsMissing": {
+            "description": "GraphQL: scoped fields that no right answer had. A null is none",
+            "type": "array",
+            "items": {"type": "string"}
+          },
           "unanswered": {
             "description": "Fields that the specification declares and that no answer had; with a * at its end, a list or an object that nothing was ever in",
             "type": "array",
@@ -80,9 +94,78 @@
             "type": "boolean"
           },
           "read": {
-            "description": "Those of them that the plan's policies read, when the run had the plan",
+            "description": "Those of them, and of defaults, that the plan's policies read, when the run had the plan",
             "type": "array",
             "items": {"type": "string"}
+          },
+          "defaults": {
+            "description": "protobuf: fields that had their default value in every answer, where the wire does not tell a value from a field that the emulator forgot",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          },
+          "unsure": {
+            "description": "protobuf: fields that a request has to have, and that one was sent without or with a value that is 0 or false, which look the same on the wire",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          }
+        }
+      }
+    },
+    "neverHit": {
+      "description": "The faults of the scenario that hit no call, when the emulator could be asked at the end of the run",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "op"],
+        "properties": {
+          "kind": {
+            "description": "query-error is for GraphQL: the status 200, errors, and no data",
+            "type": "string",
+            "enum": ["rate-limit", "secondary-rate-limit", "server-error", "status", "latency", "disconnect", "query-error"]
+          },
+          "op": {
+            "description": "An operation's id, or * for all",
+            "type": "string",
+            "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_./:{} -]*)$",
+            "maxLength": 300
+          },
+          "where": {
+            "description": "Only calls whose parameters have all of these values, such as { repo: app }. For REST a parameter is one of the path or the query, for GraphQL an argument, and for protobuf a field of the request. Without it every call of the operation is meant",
+            "type": "object",
+            "propertyNames": {"pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+            "additionalProperties": {"type": ["string", "number", "boolean"]}
+          },
+          "times": {
+            "description": "How many calls it hits; 0 is all. With where only the calls that fit count, here and for after",
+            "type": "integer",
+            "minimum": 0
+          },
+          "after": {
+            "description": "How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers",
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {"description": "For server-error and status", "type": "integer", "minimum": 400, "maximum": 599},
+          "resetIn": {
+            "description": "For rate-limit",
+            "type": "string",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+            "maxLength": 40
+          },
+          "retryAfter": {
+            "description": "For secondary-rate-limit",
+            "type": "string",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+            "maxLength": 40
+          },
+          "delay": {
+            "description": "For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends",
+            "type": "string",
+            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$",
+            "maxLength": 40
           }
         }
       }

@@ -77,7 +77,7 @@ func TestHostileValues(t *testing.T) {
 	dir := t.TempDir()
 	e := Emulator{Plugin: "plugin-x\nfunc init() { panic(1) }", Module: `example.com/x"y`, Harness: Harness{"v0.0.0", "/x/har ness // (y)\n)"}, SDK: "a\u2028b\nimport \"os/exec\"",
 		Scope:  &contract.Scope{Operations: []contract.ScopeOperation{{ID: evil, Docs: "https://x\n}\nvar _ = 1"}}, Faults: []string{contract.FaultRateLimit}},
-		Routes: []Route{{evil, evil, evil, evil}}, Envelopes: []Envelope{{evil, evil, map[string]any{evil: evil}}, {Spec: "b" + evil}}}
+		Routes: []Route{{Spec: evil, Host: evil, Prefix: evil, BasePath: evil}, {Spec: evil, Host: evil, Path: evil}}, Envelopes: []Envelope{{evil, evil, map[string]any{evil: evil}}, {Spec: "b" + evil}}}
 	if err := e.Write(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +90,8 @@ func TestHostileValues(t *testing.T) {
 	}
 	config := struct {
 		Routes []struct {
-			Spec, Prefix string
-			Hosts        []string
+			Spec, Prefix, Path string
+			Hosts              []string
 		}
 		ErrorEnvelopes map[string]struct {
 			Schema   string
@@ -103,7 +103,7 @@ func TestHostileValues(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(read("harness.yaml")), &config); err != nil {
 		t.Fatalf("%v\n%s", err, read("harness.yaml"))
 	}
-	if r := config.Routes; len(r) != 1 || r[0].Spec != evil || r[0].Prefix != evil || r[0].Hosts[0] != evil || len(config.RequiredResponseHeaders) != 0 {
+	if r := config.Routes; len(r) != 2 || r[0].Spec != evil || r[0].Prefix != evil || r[0].Hosts[0] != evil || r[1].Path != evil || r[1].Prefix != "" || len(config.RequiredResponseHeaders) != 0 {
 		t.Errorf("the routes are %q", r)
 	}
 	if own := config.ErrorEnvelopes[evil]; own.Schema != evil || own.Template[evil] != evil || !config.ErrorEnvelopes["b"+evil].None {

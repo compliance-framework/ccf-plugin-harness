@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,8 +9,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
@@ -25,6 +28,37 @@ type world struct {
 	routes hostmap.Map
 	store  *store
 	notes  []string // what its author should know, and is no error
+
+	mu   sync.Mutex
+	read map[string]scenarioFile // by the file's name
+}
+
+// scenarioFile is a scenario that was read before. Every case of a suite loads one, mostly the same.
+type scenarioFile struct {
+	data     []byte
+	scenario *contract.Scenario // nobody changes it: apply copies what it takes
+}
+
+// scenario reads a file of the folder, and parses it when it is not what it was the last time.
+func (w *world) scenario(file string) (*contract.Scenario, error) {
+	data, err := files.Read(w.files, file)
+	if err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if last, ok := w.read[file]; ok && bytes.Equal(last.data, data) {
+		return last.scenario, nil
+	}
+	s, err := contract.ParseScenario(file, data)
+	if err != nil {
+		return nil, err
+	}
+	if w.read == nil {
+		w.read = map[string]scenarioFile{}
+	}
+	w.read[file] = scenarioFile{data, s}
+	return s, nil
 }
 
 func openWorld(fsys fs.FS) (*world, error) {
@@ -57,16 +91,13 @@ type loaded struct {
 	life   time.Duration // of a token for client credentials; 0: as harness.yaml says
 	actors []contract.ScenarioActor
 	faults []contract.Fault
+	notes  []string // what the author of the scenarios should know
 }
 
 // load reads a scenario of the folder and applies it on nothing, or on the baseline when it extends it.
 func (w *world) load(name string, wire time.Time) (*loaded, error) {
 	file := "scenarios/" + name + ".yaml"
-	data, err := files.Read(w.files, file)
-	if err != nil {
-		return nil, err
-	}
-	s, err := contract.ParseScenario(file, data)
+	s, err := w.scenario(file)
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +110,12 @@ func (w *world) load(name string, wire time.Time) (*loaded, error) {
 			return nil, err
 		}
 	}
+	before := len(out.notes)
 	if _, err := w.apply(out, s, wire); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	for i := range out.notes[before:] {
+		out.notes[before+i] = file + ": " + out.notes[before+i]
 	}
 	return out, nil
 }
@@ -95,9 +130,10 @@ func (w *world) apply(to *loaded, s *contract.Scenario, wire time.Time) (map[str
 	if err := w.checkFaults(s.Faults); err != nil {
 		return nil, err
 	}
-	tx, applied := w.store.begin(to.state), map[string]int{}
+	tx, applied, left := w.store.begin(to.state), map[string]int{}, leftOut{}
 	for _, r := range w.folder.Config.Resources { // a parent comes before what belongs to it
 		for i, e := range s.State[r.Name] {
+			tx.last = ""
 			n, err := applyEntry(tx, r, e, wire)
 			if err != nil {
 				at := "state." + r.Name + "[" + strconv.Itoa(i) + "]"
@@ -107,16 +143,22 @@ func (w *world) apply(to *loaded, s *contract.Scenario, wire time.Time) (map[str
 				return nil, &InvalidObjectError{At: at, Rule: err.Error()}
 			}
 			applied[r.Name] += n
+			left.look(tx, r, "state."+r.Name+"["+strconv.Itoa(i)+"]")
 		}
 	}
 	to.state = tx.state
+	to.notes = append(slices.Clone(to.notes), left.notes()...)
 	if s.Clock != nil {
 		to.clock = *s.Clock
 	}
 	if s.TokenLife != "" {
 		to.life = duration(s.TokenLife)
 	}
-	to.actors = append(slices.Clone(to.actors), s.Auth...)
+	to.actors = slices.Clone(to.actors)
+	for _, a := range s.Auth {
+		a.Permissions = maps.Clone(a.Permissions)
+		to.actors = append(to.actors, a)
+	}
 	to.faults = append(slices.Clone(to.faults), s.Faults...)
 	return applied, nil
 }
@@ -151,6 +193,13 @@ func applyEntry(tx *Tx, r contract.Resource, e contract.StateEntry, wire time.Ti
 	parent := tx.state[r.Name].entries[e.Key].parent
 	patch := filler{tx: tx, resource: r, n: 1, wire: wire}.fill(e.Merge, nil)
 	object, _ := merge(old, patch).(Object)
+	if g, ok := tx.store.schemas[r.Name].(*graphql.Codec); ok {
+		for name, v := range e.Merge { // GraphQL gives a null for every field without a value, and no field is missing
+			if v == nil && g.HasNull(r.Schema, name) {
+				object[name] = nil
+			}
+		}
+	}
 	key, err := tx.put(r.Name, parent, object)
 	if err == nil && key != e.Key {
 		err = &InvalidObjectError{Rule: "a merge cannot change the key"}
@@ -223,6 +272,35 @@ func merge(target, patch any) any {
 	return out
 }
 
+// leftOut gathers which objects of a scenario leave out a field that has no presence, and where they stand, by the
+// fields.
+type leftOut []struct{ fields, places string }
+
+// look reads the object that an entry made or changed.
+func (l *leftOut) look(tx *Tx, r contract.Resource, at string) {
+	messages, ok := tx.store.schemas[r.Name].(asMessage)
+	if !ok || tx.last == "" {
+		return
+	}
+	fields := strings.Join(messages.LeavesOut(r.Schema, tx.state[r.Name].entries[tx.last].object), ", ")
+	if fields == "" {
+		return
+	}
+	i := slices.IndexFunc(*l, func(one struct{ fields, places string }) bool { return one.fields == fields })
+	if i < 0 {
+		*l = append(*l, struct{ fields, places string }{fields, at})
+		return
+	}
+	(*l)[i].places += ", " + at
+}
+
+func (l leftOut) notes() (out []string) {
+	for _, one := range l {
+		out = append(out, one.places+": without "+one.fields+", which a client reads as false, 0 or empty and nobody can tell from a value that was forgotten: write the value, also when it is that one")
+	}
+	return out
+}
+
 // CheckContract tells whether an emulator can start from a contract folder: its files agree, and its
 // baseline can be loaded.
 func CheckContract(fsys fs.FS) error {
@@ -236,22 +314,32 @@ func CheckContract(fsys fs.FS) error {
 // CheckScenario tells whether a scenario can be applied: its form, its resources, and that every change
 // fits what is there. fsys is a contract folder with its baseline.
 func CheckScenario(fsys fs.FS, name string, data []byte) error {
+	_, err := NotesOnScenario(fsys, name, data)
+	return err
+}
+
+// NotesOnScenario is CheckScenario, and gives what is no error and what the scenario's author should know.
+func NotesOnScenario(fsys fs.FS, name string, data []byte) ([]string, error) {
 	w, err := openWorld(fsys)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s, err := contract.ParseScenario(name, data)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	base, now := &loaded{}, time.Now()
 	if s.Extends != "" {
 		if base, err = w.load(s.Extends, now); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	base.notes = nil // those of the baseline are said where that is checked
 	if _, err := w.apply(base, s, now); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	return nil
+	for i, note := range base.notes {
+		base.notes[i] = name + ": " + note
+	}
+	return base.notes, nil
 }

@@ -24,12 +24,13 @@ type tally struct {
 	gaps       map[string]int              // by verdict and operation
 	findings   map[string]int              // that count as violations, by kind and operation
 	operations map[string]int              // judged exchanges
+	good       map[string]int              // those with the verdict ok and a status below 400
 	last       map[string]*contract.Record // by operation, the last exchange that no conformance case made
 }
 
 // recount reads the transcript.
 func recount(name string) (*tally, error) {
-	t := &tally{errors: map[string]int{}, tokens: map[string]tokens{}, gaps: map[string]int{}, findings: map[string]int{}, operations: map[string]int{}, last: map[string]*contract.Record{}}
+	t := &tally{errors: map[string]int{}, tokens: map[string]tokens{}, gaps: map[string]int{}, findings: map[string]int{}, operations: map[string]int{}, good: map[string]int{}, last: map[string]*contract.Record{}}
 	return t, eachRecord(name, func(r *contract.Record) error {
 		t.exchanges++
 		if (r.Error == "") != (r.Verdict != "") {
@@ -85,10 +86,14 @@ type tokens struct{ count, shortest, longest int }
 
 // tokenNotes tells of a client that asks for a token more than once. That is no mistake by itself: they expire.
 func (t *tally) tokenNotes(c *contract.CoverageReport) (out []string) {
-	calls := 0
+	uses := map[string]contract.Use{}
 	for _, o := range c.Operations {
-		if o.Use != contract.UseAuth {
-			calls += t.operations[o.Op]
+		uses[o.Op] = o.Use
+	}
+	calls := 0
+	for op, n := range t.operations { // one of GraphQL can be of several operations, and is one call
+		if use, scoped := uses[operationsOf(op, c.Operations)[0]]; scoped && use != contract.UseAuth {
+			calls += n
 		}
 	}
 	for _, o := range c.Operations {
@@ -127,6 +132,9 @@ func (t *tally) add(r *contract.Record) {
 	} else {
 		t.operations[r.Op]++
 	}
+	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status < 400 {
+		t.good[r.Op]++
+	}
 	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status/100 == 2 {
 		got := t.tokens[r.Op]
 		if got.count++; got.count == 1 || r.GoodFor < got.shortest {
@@ -143,6 +151,44 @@ func (t *tally) add(r *contract.Record) {
 			t.findings[f.Kind+" "+r.Op]++
 		}
 	}
+}
+
+// judged counts the judged exchanges of each operation of the scope.
+func (t *tally) judged(c *contract.CoverageReport) map[string]int {
+	out := map[string]int{}
+	for op, n := range t.operations {
+		for _, id := range operationsOf(op, c.Operations) {
+			out[id] += n
+		}
+	}
+	return out
+}
+
+// lastOf is the last exchange of an operation that no conformance case made.
+func (t *tally) lastOf(op string, c *contract.CoverageReport) (last *contract.Record) {
+	for joined, r := range t.last {
+		if slices.Contains(operationsOf(joined, c.Operations), op) && (last == nil || r.Seq > last.Seq) {
+			last = r
+		}
+	}
+	return last
+}
+
+// emptyNotes tells of answers with the status 200 that had nothing in them for the client: with errors, or with a null
+// in the place of what was asked for. Only GraphQL has them.
+func (t *tally) emptyNotes(c *contract.CoverageReport) (out []string) {
+	good := map[string]int{}
+	for op, n := range t.good {
+		for _, id := range operationsOf(op, c.Operations) {
+			good[id] += n
+		}
+	}
+	for _, o := range c.Operations {
+		if n := good[o.Op] - o.OK; n > 0 {
+			out = append(out, fmt.Sprintf("%s: %d of %d answers with the status 200 had errors, or a null in the place of what was asked for. GraphQL tells it in the body alone: a client that does not look there goes on with nothing", o.Op, n, good[o.Op]))
+		}
+	}
+	return out
 }
 
 // summary counts what a reader has to know of, also when nothing failed.
@@ -189,8 +235,9 @@ func (t *tally) agrees(state *contract.RunState, gaps *contract.GapReport, viola
 	if !same(have, t.findings) {
 		return differs(contract.ViolationsFile)
 	}
+	judged := t.judged(coverage)
 	for _, o := range coverage.Operations {
-		if o.OK+o.Other != t.operations[o.Op] {
+		if o.OK+o.Other != judged[o.Op] {
 			return differs(contract.CoverageFile)
 		}
 	}

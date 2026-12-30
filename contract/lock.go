@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -10,8 +11,9 @@ import (
 
 // The formats of a specification.
 const (
-	FormatOpenAPI = "openapi"
-	FormatGraphQL = "graphql"
+	FormatOpenAPI  = "openapi"
+	FormatGraphQL  = "graphql"
+	FormatProtobuf = "protobuf" // .proto files, whose services speak gRPC, and REST where google.api.http says so
 )
 
 // Lock is emulator/spec.lock. Only `harness spec pin` writes it.
@@ -24,7 +26,7 @@ type Lock struct {
 // LockedSpec is one pinned specification.
 type LockedSpec struct {
 	ID                string     `json:"id" rule:"slug"`
-	Format            string     `json:"format" enum:"openapi|graphql"`
+	Format            string     `json:"format" enum:"openapi|graphql|protobuf"`
 	Version           string     `json:"version" rule:"text" doc:"As the vendor names it"`
 	Source            SpecSource `json:"source"`
 	Licence           Licence    `json:"licence"`
@@ -97,8 +99,11 @@ func MayVendor(spdx string) bool {
 // SubsetPath, LicencePath and IndexPath are where a specification's files are. They follow from its id, so a lock
 // cannot point anywhere else.
 func SubsetPath(id, format string) string {
-	if format == FormatGraphQL {
+	switch format {
+	case FormatGraphQL:
 		return "spec/" + id + ".graphql"
+	case FormatProtobuf:
+		return "spec/" + id + ".proto.txt" // no .proto, because it holds several files, and tools would read it
 	}
 	return "spec/" + id + ".json"
 }
@@ -176,4 +181,10 @@ func (l *Lock) Spec(id string) (LockedSpec, bool) {
 		}
 	}
 	return LockedSpec{}, false
+}
+
+// format is a FormatOf. What the lock does not have is OpenAPI: Folder.check says that it is missing.
+func (l *Lock) format(id string) string {
+	s, _ := l.Spec(id)
+	return cmp.Or(s.Format, FormatOpenAPI)
 }

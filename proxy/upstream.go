@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -116,7 +117,8 @@ func (u *upstream) send(ctx context.Context, req *codec.Request, header http.Hea
 	if len(body) > maxResponse {
 		return nil, errTooLarge
 	}
-	return &codec.Response{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
+	maps.DeleteFunc(resp.Trailer, func(_ string, values []string) bool { return len(values) == 0 }) // announced, and never sent
+	return &codec.Response{Status: resp.StatusCode, Header: resp.Header, Trailer: resp.Trailer, Body: body}, nil
 }
 
 // hopByHop are the headers of one connection. Accept-Encoding is among them because the emulator has to
@@ -144,6 +146,7 @@ func forwardedHeader(h http.Header, base *url.URL) http.Header {
 	if base.Path != "" {
 		out.Set("X-Forwarded-Prefix", base.Path)
 	}
+	forwardCall(out, h)
 	return out
 }
 

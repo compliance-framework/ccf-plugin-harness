@@ -4,7 +4,22 @@
   "title": "A state of the vendor's product, baseline.yaml or a check's scenario",
   "type": "object",
   "additionalProperties": false,
-  "required": ["apiVersion", "kind", "metadata", "state"],
+  "required": ["apiVersion", "kind", "metadata"],
+  "allOf": [
+    {
+      "anyOf": [
+        {"required": ["state"]},
+        {
+          "required": ["extends"],
+          "anyOf": [
+            {"required": ["faults"], "properties": {"faults": {"minItems": 1}}},
+            {"required": ["auth"], "properties": {"auth": {"minItems": 1}}},
+            {"required": ["tokenLife"]}
+          ]
+        }
+      ]
+    }
+  ],
   "properties": {
     "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
     "kind": {"type": "string", "enum": ["Scenario"]},
@@ -63,7 +78,7 @@
       "maxLength": 40
     },
     "state": {
-      "description": "By resource, what to change in this order",
+      "description": "By resource, what to change in this order. A scenario that extends another can do without it when it has faults, auth or tokenLife",
       "type": "object",
       "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
       "additionalProperties": {
@@ -108,8 +123,9 @@
         "required": ["kind", "op"],
         "properties": {
           "kind": {
+            "description": "query-error is for GraphQL: the status 200, errors, and no data",
             "type": "string",
-            "enum": ["rate-limit", "secondary-rate-limit", "server-error", "status", "latency", "disconnect"]
+            "enum": ["rate-limit", "secondary-rate-limit", "server-error", "status", "latency", "disconnect", "query-error"]
           },
           "op": {
             "description": "An operation's id, or * for all",
@@ -117,7 +133,17 @@
             "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_./:{} -]*)$",
             "maxLength": 300
           },
-          "times": {"description": "How many calls it hits; 0 is all", "type": "integer", "minimum": 0},
+          "where": {
+            "description": "Only calls whose parameters have all of these values, such as { repo: app }. For REST a parameter is one of the path or the query, for GraphQL an argument, and for protobuf a field of the request. Without it every call of the operation is meant",
+            "type": "object",
+            "propertyNames": {"pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+            "additionalProperties": {"type": ["string", "number", "boolean"]}
+          },
+          "times": {
+            "description": "How many calls it hits; 0 is all. With where only the calls that fit count, here and for after",
+            "type": "integer",
+            "minimum": 0
+          },
           "after": {
             "description": "How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers",
             "type": "integer",

@@ -191,8 +191,9 @@ func TestCheckProjectionComparesEveryPart(t *testing.T) {
 		change func(*contract.Folder)
 		want   string
 	}{
-		"nothing": {func(*contract.Folder) {}, ""},
-		"auth":    {func(f *contract.Folder) { f.Written.Auth = []string{"app"} }, "scope.json: auth is not as the plan gives it"},
+		"nothing":     {func(*contract.Folder) {}, ""},
+		"auth":        {func(f *contract.Folder) { f.Written.Auth = []string{"app"} }, "scope.json: auth is not as the plan gives it"},
+		"authPending": {func(f *contract.Folder) { f.Written.AuthPending = []string{"github-app"} }, "scope.json: authPending is not as the plan gives it"},
 		"requests": {func(f *contract.Folder) {
 			f.Written.Requests = contract.ScopeRequests{TokenExchange: map[string]string{"app": "orgs/get"}}
 		}, "scope.json: requests is not as the plan gives it"},
@@ -296,8 +297,10 @@ func TestCheckPlanWithoutAWordOn401(t *testing.T) {
 	for name, tc := range map[string]struct {
 		errors []int
 		want   string
-	}{"with it": {[]int{401, 404}, ""}, "without it": {[]int{404}, "has the error 401 for orgs/get."}} {
+		auth   []contract.ManifestAuth
+	}{"with it": {[]int{401, 404}, "", checkable(t).Vendor.Auth}, "without it": {[]int{404}, "has the error 401 for orgs/get.", checkable(t).Vendor.Auth}, "without sign-in": {[]int{404}, "", nil}} {
 		p := checkable(t)
+		p.Vendor.Auth = tc.auth
 		p.Emulator.Operations[0].Errors = tc.errors
 		var notes []string
 		if err := d.CheckPlan(context.Background(), p, func(text string) { notes = append(notes, text) }); err != nil {

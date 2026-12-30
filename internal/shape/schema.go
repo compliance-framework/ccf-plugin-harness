@@ -44,17 +44,26 @@ func (n *node) schema() object {
 		return append(s, member{"anyOf", []any{n.items.schema(), list.schema()}})
 	}
 	switch {
+	case n.scalar:
+		add("type", []any{string(stringKind), string(numberKind), string(booleanKind)})
 	case n.kind != anyKind && n.nullable:
 		add("type", []any{string(n.kind), "null"})
 	case n.kind != anyKind:
 		add("type", string(n.kind))
 	}
 	if n.kind == objectKind && n.items == nil {
-		var required []any
+		var required, either []any
 		properties := object{}
 		for _, f := range n.fields {
 			if f.required {
 				required = append(required, f.name)
+			}
+			if f.unless != "" {
+				instead := object{{"required", []any{f.unless}}}
+				if len(f.with) > 0 {
+					instead = append(instead, member{"anyOf", n.oneOf(f.with)})
+				}
+				either = append(either, object{{"anyOf", []any{object{{"required", []any{f.name}}}, instead}}})
 			}
 			properties = append(properties, member{f.name, f.node.schema()})
 		}
@@ -62,13 +71,16 @@ func (n *node) schema() object {
 		if len(required) > 0 {
 			add("required", required)
 		}
+		if len(either) > 0 {
+			add("allOf", either)
+		}
 		add("properties", properties)
 	}
 	if n.keys != "" {
 		add("propertyNames", ruleSchema(n.keys))
 	}
 	if n.nonempty {
-		add("minItems", 1)
+		add(map[kind]string{arrayKind: "minItems", objectKind: "minProperties"}[n.kind], 1)
 	}
 	if n.unique {
 		add("uniqueItems", true)
@@ -96,6 +108,18 @@ func (n *node) schema() object {
 		s = append(s, ruleSchema(n.rule)...)
 	}
 	return s
+}
+
+// oneOf wants a field to be there, and to be no empty list, for each of some names.
+func (n *node) oneOf(names []string) (out []any) {
+	for _, name := range names {
+		one := object{{"required", []any{name}}}
+		if slices.ContainsFunc(n.fields, func(f field) bool { return f.name == name && f.node.kind == arrayKind }) {
+			one = append(one, member{"properties", object{{name, object{{"minItems", 1}}}}})
+		}
+		out = append(out, one)
+	}
+	return out
 }
 
 // ruleSchema is a rule as JSON Schema keywords.

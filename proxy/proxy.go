@@ -22,6 +22,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/google"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
@@ -40,15 +41,26 @@ type Options struct {
 	CAFile       string       // where to write what a client has to trust, for Forward
 	Roots        []byte       // the PEM of the roots that go before the run's own authority in CAFile
 	Credentials  *Credentials // the emulator's; without them no JWT is accepted
+	Authority    *Authority   // of the process; nil: the run has its own
 	PublicURL    string       // how clients reach it, when that is not the address that they send
 	OtherScope   bool         // the scope is not the folder's own, so it is not compared with the emulator's
 	Log          func(string)
+	Watch        Watcher // nil: nobody does
 
 	dial     dialFunc      // for tests
 	goneWait time.Duration // the same; empty: closingWait
 	patience time.Duration // the same; empty: patience
 	took     func()        // for a test, which wants to know when a client took a piece of its answer
-	asked    func()        // the same, when a call arrived
+}
+
+// Watcher sees the exchanges of a run while they happen. A conformance suite has one, because a client of gRPC has no
+// transport that it could look into.
+type Watcher interface {
+	// Asked sees a request before anybody reads it, and can change its headers.
+	Asked(*http.Request)
+	// Answered has an exchange that is in the reports, before the client gets its answer. refused is the status of an answer
+	// that the proxy gives by itself, or 0.
+	Answered(e report.Exchange, refused int)
 }
 
 // Proxy is a running proxy.
@@ -65,7 +77,7 @@ type Proxy struct {
 
 	forward   net.Listener // nil without Options.Forward
 	inner     *tunnels
-	authority *authority
+	authority *Authority
 
 	ending context.Context // over when the run ends
 	end    context.CancelFunc
@@ -74,6 +86,10 @@ type Proxy struct {
 	err     error           // the first failure to write a report
 	owing   []error         // the calls that waited for their client when the run ended
 	tunnels map[string]bool // the hosts of tunnels, and whether one of them had a request
+	escaped map[string]bool // the hosts of escapes that were named already
+	silent  []string        // what became of the connections to the endpoint that began with TLS and asked nothing
+	trusted bool            // a client got through to the endpoint by TLS
+	ready   []string        // the hosts to which a client spoke HTTP/2 and that it asked nothing
 }
 
 // Start listens and serves until Close.
@@ -87,10 +103,18 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if o.Mode != ModeEndpoint && o.Mode != ModeForward || o.Mode == ModeForward && o.Forward == "" {
 		return nil, fmt.Errorf("the mode is endpoint, or forward with an address to listen on")
 	}
+	if o.Mode == ModeForward && o.Authority != nil {
+		return nil, fmt.Errorf("the authority of a process signs for no host of a vendor, so the mode forward needs one of the run")
+	}
 	if o.Log == nil {
 		o.Log = func(string) {}
 	}
-	p := &Proxy{options: o, ledger: newLedger(), tunnels: map[string]bool{}}
+	if o.Folder.SignIn.Has(contract.AuthJWTBearer) {
+		if err := o.Credentials.readyForJWT(o.Folder.SignIn); err != nil {
+			return nil, err
+		}
+	}
+	p := &Proxy{options: o, ledger: newLedger(), tunnels: map[string]bool{}, escaped: map[string]bool{}}
 	if p.options.goneWait == 0 {
 		p.options.goneWait = closingWait
 	}
@@ -112,8 +136,10 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		}
 		p.public.Path = ""
 	}
-	if p.authority, err = newAuthority(p.routes.Hosts()); err != nil {
-		return nil, err
+	if p.authority = o.Authority; p.authority == nil {
+		if p.authority, err = newAuthority(p.routes.Hosts()); err != nil {
+			return nil, err
+		}
 	}
 	if o.CAFile != "" {
 		if err := files.Replace(filepath.Dir(o.CAFile), files.PEM(filepath.Base(o.CAFile), p.authority.bundle(o.Roots), 0o644)); err != nil {
@@ -123,7 +149,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if p.endpoint, err = net.Listen("tcp", o.Listen); err != nil {
 		return nil, err
 	}
-	p.serve(p.endpoint, p.serveEndpoint, func() { p.unread(ModeEndpoint, "", "request-not-readable") })
+	p.listenEndpoint()
 	if o.Forward != "" {
 		if err := p.listenForward(o.Forward); err != nil {
 			return nil, errors.Join(err, p.Close(ctx))
@@ -149,6 +175,9 @@ func (p *Proxy) unread(mode, host, why string) {
 // URL is the address for clients, without a slash at its end.
 func (p *Proxy) URL() string { return "http://" + p.endpoint.Addr().String() }
 
+// Address is the same as host:port, for a client of gRPC.
+func (p *Proxy) Address() string { return p.endpoint.Addr().String() }
+
 // ForwardURL is the address for HTTPS_PROXY; empty when there is none.
 func (p *Proxy) ForwardURL() string {
 	if p.forward == nil {
@@ -171,6 +200,7 @@ func (p *Proxy) Close(ctx context.Context) error {
 	}
 	p.ledger.close()
 	p.silentHosts()
+	p.silentClients()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return errors.Join(append(p.owing, p.err, err)...)
@@ -196,7 +226,7 @@ func (p *Proxy) serveEndpoint(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == contract.ReadyPath:
 		p.serveReady(w, r)
 	default:
-		base := &url.URL{Scheme: "http", Host: r.Host}
+		base := &url.URL{Scheme: scheme(r), Host: r.Host}
 		if p.public != nil {
 			base = p.public
 		}
@@ -210,9 +240,9 @@ func (p *Proxy) isOwnHost(host string) bool {
 
 // escape refuses a request that did not come in as the vendor's, and dials nothing.
 func (p *Proxy) escape(w http.ResponseWriter, r *http.Request) {
-	host := r.URL.Host
-	if host == "" {
-		host = r.Host
+	host := cmp.Or(r.URL.Host, r.Host)
+	if google.AsksForMetadata(r) {
+		host = google.MetadataHost + ":80"
 	}
 	if _, _, err := net.SplitHostPort(host); err != nil {
 		port := "443"
@@ -223,16 +253,41 @@ func (p *Proxy) escape(w http.ResponseWriter, r *http.Request) {
 	}
 	name, _, _ := net.SplitHostPort(host)
 	unmapped := p.options.Mode == ModeForward && !p.routes.Mapped(normalHost(name))
+	p.firstEscape(host)
 	p.reported(p.options.Report.Escape(r.Method, host, time.Now(), unmapped))
 	w.Header().Set("Connection", "close")
-	p.refuse(w, "", http.StatusForbidden, "harness: this call did not come in through the configured endpoint")
+	p.refuse(w, r, "", http.StatusForbidden, "harness: this call did not come in through the configured endpoint")
 }
 
+// firstEscape says at once that a client missed the endpoint. One of gRPC tries again until its deadline, and looks as if it
+// hangs.
+func (p *Proxy) firstEscape(host string) {
+	host = report.Mask(host)
+	p.mu.Lock()
+	before := p.escaped[host] || len(p.escaped) >= maxEscapes
+	if !before {
+		p.escaped[host] = true
+	}
+	p.mu.Unlock()
+	if !before {
+		p.options.Log("a call to " + host + " missed the endpoint, and is refused")
+	}
+}
+
+// maxEscapes is how many hosts are named at once. The reports have all of them.
+const maxEscapes = 20
+
 // refuse answers in the place of the emulator, in the form of a specification's errors.
-func (p *Proxy) refuse(w http.ResponseWriter, spec string, status int, message string) {
-	body, err := p.options.Folder.Config.ErrorBody(spec, status, message, "")
-	if err != nil { // the loader has tried the template
-		body = nil
+func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, spec string, status int, message string) {
+	if isCall(r.Header) {
+		refuseCall(w, status, message)
+		return
+	}
+	var body []byte
+	if s := p.options.Folder.Specs[spec]; s != nil && s.Format == contract.FormatProtobuf { // harness.yaml has no form for it
+		body, _ = json.Marshal(restError(status, message)) // numbers and texts
+	} else {
+		body, _ = p.options.Folder.Config.ErrorBody(spec, status, message, "") // the loader has tried the template
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -242,16 +297,17 @@ func (p *Proxy) refuse(w http.ResponseWriter, spec string, status int, message s
 // serveExchange passes one request on. host is the vendor's when the client named it, and empty when it
 // uses the proxy's address. base is the address that the client used.
 func (p *Proxy) serveExchange(w http.ResponseWriter, r *http.Request, host string, base *url.URL) {
-	if p.options.asked != nil {
-		p.options.asked()
+	if p.options.Watch != nil {
+		p.options.Watch.Asked(r)
 	}
-	e := report.Exchange{Time: time.Now(), Mode: ModeEndpoint, Host: host, Case: r.Header.Get(contract.CaseHeader)}
+	e := report.Exchange{Time: time.Now(), Seq: new(int), Mode: ModeEndpoint, Host: host, Case: r.Header.Get(contract.CaseHeader)}
 	if host != "" {
 		e.Mode = ModeForward
 	}
-	route, vendorPath := p.routes.Find(host, r.URL.EscapedPath())
+	route, vendorPath := p.routes.FindCall(host, r.Method, r.URL.EscapedPath())
 	if route != nil {
 		e.Spec = route.Spec
+		e.Viewer, _ = route.Codec.(codec.Viewer) // also for a request that is not whole, whose report has its address
 		if host == "" {
 			e.Host = route.Hosts[0]
 		}
@@ -261,31 +317,51 @@ func (p *Proxy) serveExchange(w http.ResponseWriter, r *http.Request, host strin
 
 	var status int
 	var message string
-	done := p.waitFor(w, r, route, &e, owesRequest)
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequest))
-	done()
+	var body []byte
+	var err error
+	early := refusedEarly(route, e.Request)
+	if early {
+		body = firstMessage(w, r)
+	} else {
+		done := p.waitFor(w, r, route, &e, owesRequest)
+		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequest))
+		done()
+	}
 	e.Request.Body = body
 	if _, large := errors.AsType[*http.MaxBytesError](err); large {
 		e.Error, status, message = "request-too-large", http.StatusRequestEntityTooLarge, "harness: the request is too large"
+	} else if err != nil && isTakenBack(r, err) {
+		p.takenBack(&e, route)
+		status, message = http.StatusBadGateway, "harness: the client gave up"
 	} else if err != nil {
 		e.Error, status, message = "request-incomplete", http.StatusBadRequest, "harness: the request ended too early"
 	}
 	if e.Error == "" {
 		ctx, done := p.goesOn(r.Context())
-		status, message = p.judge(ctx, &e, route, base)
+		status, message = p.judge(ctx, &e, route, base, early)
 		done()
 	}
 	if e.Verdict == contract.UnknownOperation {
 		whole := *e.Request
 		whole.Path = r.URL.EscapedPath()
-		e.Hint = p.routes.Near(host, whole)
+		if e.Hint = p.routes.Near(host, whole); e.Hint == "" && route != nil {
+			if explainer, ok := route.Codec.(codec.Explainer); ok {
+				e.Hint = report.Mask(explainer.WhyUnknown(e.Request))
+			}
+		}
 	}
 	e.Duration = time.Since(e.Time)
 	e.Auth = recordedAuth(e.Request, e.Match.Op, p.options.Credentials, p.options.Folder)
 	p.reported(p.options.Report.Add(e)) // before the client goes on, so that it finds its record
+	if p.options.Watch != nil {
+		p.options.Watch.Answered(e, status)
+	}
 	w = &taker{ResponseWriter: w, took: p.options.took}
 	defer p.waitFor(w, r, route, &e, owesReading)()
 	switch {
+	case (e.Error == errDisconnected.Error() || e.Error == contract.DisconnectPlanned) && isCall(r.Header):
+		// What a client of gRPC says of a connection that ends. Its other calls share the one that it has.
+		p.refuse(w, r, e.Spec, http.StatusBadGateway, "harness: the connection to the emulator ended")
 	case e.Error == errDisconnected.Error() || e.Error == contract.DisconnectPlanned:
 		panic(http.ErrAbortHandler) // the client sees what the proxy saw: a connection that ends
 	case message != "":
@@ -293,9 +369,12 @@ func (p *Proxy) serveExchange(w http.ResponseWriter, r *http.Request, host strin
 			p.refuseToken(w, r, e.Spec, status, message)
 			return
 		}
-		p.refuse(w, e.Spec, status, message)
+		if strings.HasPrefix(e.Error, "response-too-") && isCall(r.Header) {
+			status = http.StatusRequestEntityTooLarge // which of the two is too large makes no difference in gRPC
+		}
+		p.refuse(w, r, e.Spec, status, message)
 	default:
-		answer(w, e.Response)
+		answer(w, r, e.Response)
 	}
 }
 
@@ -316,8 +395,8 @@ func (p *Proxy) goesOn(client context.Context) (ctx context.Context, done func()
 }
 
 // judge sends a request on when it may be, and fills in what there is to say of it. A message means that
-// the proxy answers by itself.
-func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Route, base *url.URL) (status int, message string) {
+// the proxy answers by itself, as it does to a call that is refused early.
+func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Route, base *url.URL, early bool) (status int, message string) {
 	upgrade := e.Request.Header.Get("Upgrade")
 	switch {
 	case own(e.Request.Path):
@@ -328,18 +407,27 @@ func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Ro
 		e.Match = route.Codec.Identify(e.Request)
 		e.Names, _ = route.Codec.(codec.Namer)
 	}
-	scoped := e.Match.Status == codec.Scoped
-	if scoped {
-		e.Findings = levels(route.Codec.CheckRequest(e.Request, e.Match))
+	if early && message == "" {
+		status, message = refuseEarly(&e.Match)
 	}
-	for _, at := range p.foreign(e) {
-		e.Findings = append(e.Findings, contract.Finding{Kind: contract.ReqForeignCredential, Level: contract.LevelFail,
-			At: at, Rule: p.whyForeign(e.Request.Header, at)})
+	scoped := e.Match.Status == codec.Scoped
+	over := ""
+	if scoped {
+		found := route.Codec.CheckRequest(e.Request, e.Match)
+		if over = overLimit(found); over == "" {
+			e.Findings = levels(found)
+		}
+	}
+	if p.findForeign(e) {
 		status, message = http.StatusUnauthorized, "harness: the credential is not one that the emulator made"
 	}
 	if message != "" {
 		e.Verdict = classify(e.Match.Status, false, e.Findings)
 		return status, message
+	}
+	if over != "" {
+		e.Error = "request-" + over
+		return http.StatusRequestEntityTooLarge, "harness: the request is over a limit of the harness: " + over
 	}
 	if scoped {
 		e.Findings = append(e.Findings, levels(p.options.Credentials.misplaced(e.Request, e.Match.Op, p.options.Folder.SignIn))...)
@@ -361,10 +449,15 @@ func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Ro
 		e.Error = contract.DisconnectPlanned
 		return 0, ""
 	}
+	p.options.Credentials.remember(e, resp, p.options.Folder.SignIn)
 	e.Response = resp
 	if why := resp.Header.Get(contract.ErrorHeader); why != "" { // like one that died: this is not what the vendor does
-		if e.Error = contract.EmulatorFailed; failure.MatchString(why) {
-			e.Failed = why
+		e.Error = contract.EmulatorFailed
+		what, field, _ := strings.Cut(why, ": ")
+		if failure.MatchString(what) {
+			if e.Failed = what; unfit.MatchString(field) {
+				e.Failed = why
+			}
 		}
 		return 0, ""
 	}
@@ -372,17 +465,38 @@ func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Ro
 		e.Gap = contract.ParseGap(gap)
 	}
 	if scoped && e.Gap == nil {
-		for _, f := range levels(route.Codec.CheckResponse(e.Request, e.Match, resp)) {
-			if f.Kind != contract.ResStatusUndeclared || !refuses(route.Codec, e, resp.Status) {
+		found := route.Codec.CheckResponse(e.Request, e.Match, resp)
+		if over := overLimit(found); over != "" { // like one that is too large to be taken at all
+			e.Response, e.Error = nil, "response-"+over
+			return http.StatusBadGateway, "harness: no answer from the emulator: " + e.Error
+		}
+		for _, f := range levels(found) {
+			if f.Kind != contract.ResStatusUndeclared || !refuses(route.Codec, e, statusOf(e.Request, resp)) {
 				e.Findings = append(e.Findings, f)
 			}
 		}
 	}
 	e.Verdict = classify(e.Match.Status, e.Gap != nil, e.Findings)
+	if scoped && e.Gap == nil {
+		if shower, ok := route.Codec.(codec.Shower); ok {
+			shown := shower.Shown(e.Request, e.Match, resp)
+			e.Shown = &shown
+		}
+	}
 	if scoped && e.Verdict == contract.OK {
+		if pager, ok := route.Codec.(codec.Pager); ok {
+			more, told := pager.More(e.Match.Op, e.Request, resp)
+			e.More, e.Silent = more, !told
+		}
 		if teller, ok := route.Codec.(codec.Teller); ok {
 			e.Has, e.Lacks = teller.Fields(e.Match.Op, resp)
 			e.Untold = len(e.Has)+len(e.Lacks) == 0 && len(resp.Body) > 0
+		}
+		if teller, ok := route.Codec.(codec.Defaulter); ok {
+			e.Unset, e.Set = teller.Defaults(e.Match.Op, resp)
+		}
+		if teller, ok := route.Codec.(codec.Doubter); ok {
+			e.Unsure = teller.Unsure(e.Match.Op, e.Request)
 		}
 	}
 	return 0, ""
@@ -390,6 +504,9 @@ func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Ro
 
 // failure is what the kit says of a broken emulator. Anything else in the header is not written.
 var failure = regexp.MustCompile(`^[a-z-]{1,20}( at [\w.@+-]{1,100}/[\w.@+-]{1,100}:\d{1,7})?$`)
+
+// unfit is the place of what a message cannot hold, and the type that it wants there.
+var unfit = regexp.MustCompile(`^(/[\w~@.*/-]{1,300}:|the answer) (is|has|stands|cannot|does) [\w ./-]{1,300}$`)
 
 // whyForeign says what is wrong with a credential, and what else it can be: a password beside the emulator's own user
 // can be a signature that was made with the emulator's password.
@@ -405,6 +522,16 @@ func (p *Proxy) whyForeign(h http.Header, at string) string {
 	return rule
 }
 
+// findForeign adds a finding for each credential that is not the emulator's.
+func (p *Proxy) findForeign(e *report.Exchange) (found bool) {
+	for _, at := range p.foreign(e) {
+		e.Findings = append(e.Findings, contract.Finding{Kind: contract.ReqForeignCredential, Level: contract.LevelFail,
+			At: at, Rule: p.whyForeign(e.Request.Header, at)})
+		found = true
+	}
+	return found
+}
+
 // foreign gives the places of a request's credentials that are not the emulator's. On a token exchange the
 // shape is judged first: what is no JWT at all is reported as that, and is foreign only when it looks like a
 // real token.
@@ -418,6 +545,12 @@ func (p *Proxy) foreign(e *report.Exchange) []string {
 		}
 	}
 	out := p.options.Credentials.foreign(e.Request, p.options.Folder.SignIn, headers)
+	if e.Viewer != nil && len(e.Request.Body) > 0 && !slices.Contains(out, "body") { // compression can hide a token, and so can base64
+		real := p.options.Credentials.lookout(p.options.Folder.SignIn)
+		if seen, _ := e.Viewer.View(e.Match.Op, e.Request, nil); bodyHolds(seen, real) || slices.ContainsFunc(seen.Held, real) {
+			out = append(out, "body")
+		}
+	}
 	if e.Match.Status == codec.Scoped && isTokenCall(e.Match.Op, p.options.Folder.SignIn) {
 		for _, at := range p.options.Credentials.foreignClient(e.Request) {
 			if !slices.Contains(out, at) {
@@ -440,14 +573,20 @@ func own(escapedPath string) bool {
 }
 
 // answer gives the client what the emulator said.
-func answer(w http.ResponseWriter, resp *codec.Response) {
+func answer(w http.ResponseWriter, r *http.Request, resp *codec.Response) {
 	h := resp.Header.Clone()
 	dropHopByHop(h)
 	for name, values := range h {
 		w.Header()[name] = values
 	}
 	w.WriteHeader(resp.Status)
+	if len(resp.Trailer) > 0 && r.ProtoMajor == 1 {
+		_ = http.NewResponseController(w).Flush() // or else a small answer gets a length, and no trailers after it
+	}
 	_, _ = io.Copy(w, bytes.NewReader(resp.Body))
+	for name, values := range resp.Trailer {
+		w.Header()[http.TrailerPrefix+name] = values
+	}
 }
 
 // OtherContractError is an emulator that was built for another version of the contract.
@@ -475,6 +614,28 @@ func (p *Proxy) Info(ctx context.Context) (*contract.Info, error) {
 		return nil, fmt.Errorf("%s does not have its format", contract.InfoPath)
 	}
 	return &info, nil
+}
+
+// NeverHit asks the emulator which of the faults that it has hit no call.
+func (p *Proxy) NeverHit(ctx context.Context) ([]contract.Fault, error) {
+	resp, err := p.upstream.send(ctx, &codec.Request{Method: http.MethodGet, Path: contract.FaultsPath}, http.Header{})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Status != http.StatusOK {
+		return nil, fmt.Errorf("%s answers with the status %d", contract.FaultsPath, resp.Status)
+	}
+	list, err := contract.ParsePlantedFaults("faults.json", resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("%s does not have its format", contract.FaultsPath)
+	}
+	var out []contract.Fault
+	for _, f := range list.Faults {
+		if f.Hits == 0 {
+			out = append(out, f.Fault)
+		}
+	}
+	return out, nil
 }
 
 // SameContract tells how the emulator's contract files differ from the proxy's.

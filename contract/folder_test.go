@@ -61,6 +61,25 @@ func TestARouteThatLeadsNowhere(t *testing.T) {
 	}
 }
 
+// Only a GraphQL specification can have an envelope without a schema, and one with a schema fits OpenAPI only.
+func TestEnvelopeOfAFormat(t *testing.T) {
+	m := folder()
+	config := string(m["harness.yaml"].Data)
+	for envelope, want := range map[string]string{
+		`{ template: { message: "{{.Message}}" } }`: "errorEnvelopes.rest: schema is missing", `{ none: true }`: "", `{ schema: "#/components/schemas/x", template: { message: "x" } }`: "",
+		`{ template: { message: "{{.Other}}" } }`: "errorEnvelopes.rest.template.message: may hold", `{ template: {} }`: "errorEnvelopes.rest",
+	} {
+		m["harness.yaml"].Data = []byte(strings.Replace(config, "requiredResponseHeaders", "errorEnvelopes: { rest: "+envelope+" }, requiredResponseHeaders", 1))
+		if _, err := Open(m); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v", envelope, err)
+		}
+	}
+	own := SpecEnvelope{Schema: "#/components/schemas/x", Template: map[string]any{"message": "x"}}
+	if own.Fits(FormatGraphQL) == nil || own.Fits(FormatOpenAPI) != nil {
+		t.Error("an envelope with a schema fits the wrong format")
+	}
+}
+
 // The first issue of an emulator can be one that only sets up its folder.
 func TestOpenAnEmptyScope(t *testing.T) {
 	m := folder()

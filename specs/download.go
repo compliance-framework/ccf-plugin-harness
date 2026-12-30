@@ -56,11 +56,11 @@ func (d *Downloader) file(name string) ([]byte, error) {
 
 // Get downloads one file. The address and every redirect must be https. A path is read from the root.
 func (d *Downloader) Get(ctx context.Context, address string) ([]byte, error) {
+	if err := contract.CheckSource(address); err != nil { // it is wrong, and not out of reach
+		return nil, fmt.Errorf("%s: %w", contract.ShowAddress(address), err)
+	}
 	if contract.IsFile(address) {
 		return d.file(address)
-	}
-	if err := contract.CheckAddress(address); err != nil { // it is wrong, and not out of reach
-		return nil, fmt.Errorf("%s: %w", contract.ShowAddress(address), err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(d.Timeout, 2*time.Minute))
 	defer cancel()
@@ -75,8 +75,16 @@ func (d *Downloader) Get(ctx context.Context, address string) ([]byte, error) {
 	return data, nil
 }
 
-// Spec gets a specification, which has to be there. A server that has it can fail once, so it is asked twice.
+// Spec gets a specification, which has to be there: a file, or a .proto file with all that it imports.
 func (d *Downloader) Spec(ctx context.Context, address string) ([]byte, error) {
+	if isProto(address) {
+		return d.bundle(ctx, address)
+	}
+	return d.twice(ctx, address)
+}
+
+// twice gets a file that has to be there. A server that has it can fail once, so it is asked again.
+func (d *Downloader) twice(ctx context.Context, address string) ([]byte, error) {
 	data, err := d.Get(ctx, address)
 	if _, away := errors.AsType[*UnreachableError](err); !away || ctx.Err() != nil {
 		return data, err

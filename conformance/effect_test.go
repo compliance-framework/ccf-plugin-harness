@@ -12,6 +12,7 @@ import (
 
 // An emulator that ignores a filter can still repeat it, or write something of its own beside the list.
 func TestWhatIsAnEffect(t *testing.T) {
+	t.Parallel()
 	list, one := &contract.CaseExpect{Resource: "member"}, &contract.CaseExpect{Resource: "member", Key: "1"}
 	for name, tc := range map[string]struct {
 		expect *contract.CaseExpect
@@ -35,19 +36,21 @@ func TestWhatIsAnEffect(t *testing.T) {
 		"no JSON":                 {list, `[1]`, `x`, false, "is not JSON"},
 	} {
 		bodies := []string{tc.a, tc.b}
-		reason, err := effect("role", "without role", pairOf(tc.expect), []byte(tc.a), []byte(tc.b), func(side int) ([]byte, error) { return []byte(bodies[side]), nil })
+		reason, err := effect("role", "without role", func(side int, _ bool) ([]any, error) { return listed(tc.expect, bodies[side]) })
 		if got := reason == "" && err == nil; got != tc.want || (err == nil) != (tc.fails == "") || err != nil && !strings.Contains(err.Error(), tc.fails) {
 			t.Errorf("%s: %q, %v", name, reason, err)
 		}
 	}
 }
 
-func pairOf(expect *contract.CaseExpect) [2]contract.OperationCases {
-	return [2]contract.OperationCases{{Expect: expect}, {Expect: expect}}
+func listed(expect *contract.CaseExpect, body string) ([]any, error) {
+	return new(driver[none]).objects(contract.ScopeOperation{}, expect, exchange{body: []byte(body)})
 }
 
 // What an emulator changes by itself from call to call is no effect of a parameter.
 func TestAnAnswerThatChangesByItself(t *testing.T) {
+	t.Parallel()
+	member := &contract.CaseExpect{Resource: "member"}
 	const same, order, others = "the answer has the same objects without role, so", "the same request gives them in another order each time", "the same request gives other objects each time"
 	for name, tc := range map[string]struct {
 		answers func(n, side int) string // the nth
@@ -66,16 +69,18 @@ func TestAnAnswerThatChangesByItself(t *testing.T) {
 		"nothing":                     {func(_, _ int) string { return `[1, 2]` }, same},
 	} {
 		n := -1
-		answer := func(side int) ([]byte, error) { n++; return []byte(tc.answers(n, side)), nil }
-		a, _ := answer(0)
-		b, _ := answer(1)
-		reason, err := effect("role", "without role", pairOf(&contract.CaseExpect{Resource: "member"}), a, b, answer)
+		reason, err := effect("role", "without role", func(side int, _ bool) ([]any, error) { n++; return listed(member, tc.answers(n, side)) })
 		if err != nil || (reason == "") != (tc.want == "") || !strings.Contains(reason, tc.want) {
 			t.Errorf("%s: %q, %v", name, reason, err)
 		}
 	}
-	gone := func(int) ([]byte, error) { return nil, errors.New("gone") }
-	if _, err := effect("role", "", pairOf(&contract.CaseExpect{Resource: "member"}), []byte(`[1]`), []byte(`[2]`), gone); err == nil {
+	gone := func(side int, again bool) ([]any, error) {
+		if again {
+			return nil, errors.New("gone")
+		}
+		return []any{side}, nil
+	}
+	if _, err := effect("role", "", gone); err == nil {
 		t.Error("a call that fails shows nothing")
 	}
 }

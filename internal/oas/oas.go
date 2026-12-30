@@ -29,6 +29,9 @@ var named = map[string]bool{
 	"encoding": true, "requestBodies": true, "securitySchemes": true, "pathItems": true, "paths": true,
 }
 
+// HoldsNames tells whether the keys below this one are names, and no keywords.
+func HoldsNames(key string) bool { return named[key] }
+
 // Walk calls visit for every object of a document, or of a part of one, with its JSON pointer. It leaves
 // out what is data and not specification: examples, defaults, enums and extensions.
 func Walk(node any, pointer string, visit func(pointer string, object map[string]any) error) error {

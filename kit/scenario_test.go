@@ -56,6 +56,47 @@ func load(t *testing.T, name, text string) (*world, *loaded) {
 	return w, l
 }
 
+// A file is parsed once. What became of the objects of one load is not in the next, and a new content is read.
+func TestLoadAScenarioAgain(t *testing.T) {
+	body := scenario("state:\n  organization:\n    - { key: example-org, merge: { plan: { name: free, space: 1, private_repos: 2 } } }\nauth: [{ token: limited, permissions: { members: none } }]\n")
+	fsys := contractWith(t, map[string]string{"scenarios/test.yaml": body}).(fstest.MapFS)
+	w, err := openWorld(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look := func() (l *loaded, org Object, objects string) {
+		t.Helper()
+		l, err := w.load("test", wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, all := w.store.begin(l.state), []any{l.actors}
+		for _, r := range w.folder.Config.Resources {
+			all = append(all, tx.List(r.Name, ""))
+		}
+		data, err := json.Marshal(all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		org = tx.state["organization"].entries["example-org"].object
+		return l, org, string(data)
+	}
+	l, org, before := look()
+	parsed := w.read["scenarios/test.yaml"].scenario
+	org["login"], l.actors[0].Permissions["members"] = "changed", "admin"
+	org["plan"].(map[string]any)["name"] = "changed"
+	if _, _, after := look(); after != before {
+		t.Errorf("got\n%s\nand before\n%s", after, before)
+	}
+	if w.read["scenarios/test.yaml"].scenario != parsed {
+		t.Error("a file that is the same was parsed again")
+	}
+	fsys["scenarios/test.yaml"] = &fstest.MapFile{Data: []byte(strings.Replace(body, "name: free", "name: team", 1))}
+	if _, org, _ := look(); org["plan"].(map[string]any)["name"] != "team" {
+		t.Errorf("a file that changed was not read: %v", org["plan"])
+	}
+}
+
 func TestLoadAScenario(t *testing.T) {
 	w, l := load(t, "test", scenario(`
 state:

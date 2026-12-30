@@ -1,0 +1,29 @@
+# Written by harness spec pin. Do not edit.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: SpecLock
+specs:
+  - id: depot
+    format: protobuf
+    version: "1"
+    source:
+      file: internal/refgrpc/proto/depot/v1/depot.proto
+      revision: ""
+      sha256: 08e2d9ace490fd356781a5e6d77d55c127b960c3f35d3ebf585adc46830e9779
+      bytes: 34275
+    licence:
+      spdx: Apache-2.0
+      source: ""
+      attribution: ""
+      text:
+        url: https://raw.githubusercontent.com/googleapis/googleapis/172e6463a2dfae51c381cbeff940454b04f62bff/LICENSE
+        path: spec/depot.licence.txt
+        sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+    vendored: true
+    subset:
+      path: spec/depot.proto.txt
+      sha256: a595348ac9fc53f86af25dbdf6ea80cb7c20783a889b32ed672de3f52f5d31da
+    index:
+      path: spec/depot.index.json
+      sha256: 32295136db5641a18d3a9bbb3df3ba2cc80900f901d11b6f4eddf9d330dde855
+    transforms: []
+    uncheckedPatterns: []

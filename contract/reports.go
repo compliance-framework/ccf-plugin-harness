@@ -33,7 +33,7 @@ type Record struct {
 	Gap        *Gap              `json:"gap" doc:"What the emulator said it does not have"`
 	GoodFor    int               `json:"goodFor,omitempty" min:"1" doc:"Of an answer with a token: the seconds until it expires, as expires_in says"`
 	Error      string            `json:"error" doc:"Why the exchange could not be judged, such as emulator-unreachable"`
-	Failed     string            `json:"failed,omitempty" doc:"With the error emulator-failed: what the emulator says of it, and the line of its code, such as panic at handlers/teams.go:42"`
+	Failed     string            `json:"failed,omitempty" doc:"With the error emulator-failed: what the emulator says of it, and the line of its code, such as panic at handlers/teams.go:42, and behind message the field that a message cannot hold"`
 }
 
 // EmulatorFailed is the error of an exchange in which the emulator said that it is broken.
@@ -83,6 +83,7 @@ type RecordedAuth struct {
 type RecordedResponse struct {
 	Status      int             `json:"status"`
 	Fault       bool            `json:"fault" doc:"The emulator says that it was told to answer so"`
+	Errors      int             `json:"errors,omitempty" min:"1" doc:"GraphQL: how many errors an answer with the status 200 has"`
 	Headers     []string        `json:"headers"`
 	Fields      []string        `json:"fields"`
 	OtherFields int             `json:"otherFields" min:"0"`
@@ -163,6 +164,7 @@ type CoverageReport struct {
 	Auth       UseCoverage         `json:"auth"`
 	Seed       UseCoverage         `json:"seed"`
 	Operations []OperationCoverage `json:"operations"`
+	NeverHit   []Fault             `json:"neverHit,omitempty" doc:"The faults of the scenario that hit no call, when the emulator could be asked at the end of the run"`
 }
 
 // Of gives the coverage of one use.
@@ -179,7 +181,7 @@ func (c *CoverageReport) Of(use Use) *UseCoverage {
 // UseCoverage says how much of the scope was exercised, for one use.
 type UseCoverage struct {
 	Scoped    int      `json:"scoped" min:"0"`
-	Exercised int      `json:"exercised" min:"0" doc:"Operations with at least one exchange that ended ok and below 400"`
+	Exercised int      `json:"exercised" min:"0" doc:"Operations with at least one exchange that ended ok and below 400, and with every scoped field in an answer"`
 	Missing   []string `json:"missing" doc:"The others"`
 }
 
@@ -187,14 +189,18 @@ type UseCoverage struct {
 type OperationCoverage struct {
 	Op            string   `json:"op"`
 	Use           Use      `json:"use" enum:"read|auth|seed"`
-	OK            int      `json:"ok" min:"0" doc:"Exchanges with the verdict ok and a status below 400; only these exercise the operation"`
+	OK            int      `json:"ok" min:"0" doc:"Exchanges with the verdict ok and a status below 400, and for GraphQL with an answer that is neither null nor beside errors; only these exercise the operation"`
 	Other         int      `json:"other" min:"0" doc:"All others that were judged, so also a declared error"`
 	PagesFollowed int      `json:"pagesFollowed" min:"0" doc:"Requests that ended ok and asked for a page after the first"`
+	NextUnasked   []string `json:"nextUnasked,omitempty" list:"unique" doc:"The lists of which a right answer said that there is a next page, while no call of the run asked for one: of GraphQL the connections, as Type.field, and otherwise the operation itself. Never of one with pagination: none, nor in the run of a conformance suite"`
+	NextUntold    bool     `json:"nextUntold,omitempty" doc:"The operation has pages, no right answer said whether there is a next one where the harness looks, and no call of the run asked for one"`
 	Statuses      []int    `json:"statuses"`
-	FieldsMissing []string `json:"fieldsMissing" doc:"GraphQL: scoped fields that no query selected"`
+	FieldsMissing []string `json:"fieldsMissing" doc:"GraphQL: scoped fields that no right answer had. A null is none"`
 	Unanswered    []string `json:"unanswered,omitempty" doc:"Fields that the specification declares and that no answer had; with a * at its end, a list or an object that nothing was ever in"`
 	Untold        bool     `json:"untold,omitempty" doc:"The specification declares no field of its answers, so nothing tells what was missing in them"`
-	Read          []string `json:"read,omitempty" doc:"Those of them that the plan's policies read, when the run had the plan"`
+	Read          []string `json:"read,omitempty" doc:"Those of them, and of defaults, that the plan's policies read, when the run had the plan"`
+	Defaults      []string `json:"defaults,omitempty" list:"unique" doc:"protobuf: fields that had their default value in every answer, where the wire does not tell a value from a field that the emulator forgot"`
+	Unsure        []string `json:"unsure,omitempty" list:"unique" doc:"protobuf: fields that a request has to have, and that one was sent without or with a value that is 0 or false, which look the same on the wire"`
 }
 
 // RunState is state.json: whether the reports of a run are complete. A run that was killed, or whose
@@ -215,6 +221,7 @@ type Run struct {
 	Gate     string    `json:"gate" enum:"passed|failed|not-judged"`
 	Reasons  []string  `json:"reasons" doc:"Why the gate did not pass"`
 	FailOn   string    `json:"failOn"`
+	Coverage string    `json:"coverage" enum:"read|all|none" doc:"Which operations of the scope had to be exercised, with every list read to its end"`
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 }
@@ -230,6 +237,7 @@ type Creds struct {
 	App    CredsApp          `json:"app"`
 	Basic  *CredsBasic       `json:"basic,omitempty" doc:"For the auth basic"`
 	OAuth2 *CredsOAuth2      `json:"oauth2,omitempty" doc:"For the auth oauth2-client-credentials"`
+	JWT    *CredsJWT         `json:"jwtBearer,omitempty" doc:"For the auth jwt-bearer"`
 	Keys   map[string]string `json:"keys,omitempty" keys:"header" rule:"minted" doc:"For the auth api-key: the key of each header"`
 	Params map[string]string `json:"params,omitempty" keys:"text" rule:"minted" doc:"For the auth api-key: the key of each parameter in the query"`
 	Actors map[string]string `json:"actors,omitempty" keys:"label" rule:"minted" doc:"The tokens of a scenario's actors, by name. One can stand in the place of the password or of a key"`
@@ -266,14 +274,18 @@ type CredsApp struct {
 
 func (c *Creds) check() []Problem {
 	var p problems
-	if c.App.KeyFile == "" || c.App.KeyFile != filepath.Base(c.App.KeyFile) || c.App.KeyFile == ".." {
+	if !besideCreds(c.App.KeyFile) {
 		p.add("app.keyFile", "must be the name of a file beside creds.json")
 	}
 	if c.Basic != nil && !strings.HasPrefix(c.Basic.User, TokenPrefix) {
 		p.add("basic.user", "must start with %s", TokenPrefix)
 	}
+	c.JWT.check(&p)
 	return p
 }
+
+// besideCreds tells whether a name can be that of a file beside creds.json.
+func besideCreds(name string) bool { return name != "" && name == filepath.Base(name) && name != ".." }
 
 // TokenPrefix starts every token that the kit mints or issues.
 const TokenPrefix = "emu_"

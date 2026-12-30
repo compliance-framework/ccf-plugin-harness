@@ -1,6 +1,8 @@
 package specs
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -29,40 +31,82 @@ func (e *UnreadableError) Unwrap() error { return e.Err }
 
 // Diff compares two versions of a specification by their operations and shapes. Descriptions and
 // examples do not count. The operations of the scope are compared in detail; of all others, only those
-// that came and went are listed, and one that has another method or path now did both.
+// that came and went are listed, and one that has another method or path now did both. Without a scope every
+// operation that both versions have is compared. What is not compared at all and differs is named in a note.
 func Diff(from, to Version, scope []contract.ScopeOperation) (*contract.SpecDiff, error) {
-	a, err := document(from.Data)
+	a, err := readVersion(from.Data)
 	if err != nil {
 		return nil, &UnreadableError{"the older version", err}
 	}
-	b, err := document(to.Data)
+	b, err := readVersion(to.Data)
 	if err != nil {
 		return nil, &UnreadableError{"the newer version", err}
 	}
+	if a.format() != b.format() {
+		return nil, &UnreadableError{"the newer version", fmt.Errorf("has the format %s, and the older one %s", b.format(), a.format())}
+	}
+	before, after := a.list(), b.list()
 	out := &contract.SpecDiff{
-		From:   contract.SpecVersion{Version: a.version(from.Name), SHA256: contract.Sum(from.Data)},
-		To:     contract.SpecVersion{Version: b.version(to.Name), SHA256: contract.Sum(to.Data)},
-		Scoped: []contract.SpecChange{}, Added: b.without(a), Removed: a.without(b),
+		From:     contract.SpecVersion{Version: a.version(from.Name), SHA256: contract.Sum(from.Data)},
+		To:       contract.SpecVersion{Version: b.version(to.Name), SHA256: contract.Sum(to.Data)},
+		Compared: contract.ComparedScope, Scoped: []contract.SpecChange{}, Added: without(after, before), Removed: without(before, after),
+	}
+	spent, all, isSame := &budget{}, len(scope) == 0, out.From.SHA256 == out.To.SHA256
+	ids := slices.DeleteFunc(slices.Sorted(maps.Keys(before)), func(id string) bool {
+		_, still := after[id]
+		return !still || !all && !slices.ContainsFunc(scope, func(op contract.ScopeOperation) bool { return op.ID == id })
+	})
+	if all {
+		out.Compared, out.Unscoped = contract.ComparedAll, []contract.SpecChange{}
+	}
+	if !isSame { // or else nothing can have changed, whatever cannot be decided
+		if out.Notes, err = a.uncompared(b, ids, all, spent); err != nil {
+			return nil, err
+		}
+	}
+	if all && !isSame {
+		found, err := a.compareAll(b, ids, spent)
+		if err != nil {
+			return nil, err
+		}
+		out.Unscoped, out.Notes = append(out.Unscoped, found.changes...), append(out.Notes, found.notes...)
 	}
 	for _, s := range scope {
-		before, was := a.operations[s.ID]
-		after, is := b.operations[s.ID]
-		if !was && !is {
+		_, was := before[s.ID]
+		_, is := after[s.ID]
+		switch {
+		case !was && !is:
 			return nil, &UnknownOperationError{ID: s.ID}
+		case !was: // it is under added
+		case !is:
+			out.Scoped = append(out.Scoped, contract.SpecChange{Op: s.ID, Change: contract.OperationRemoved, Breaking: true})
+		default:
+			spent.steps = 0
+			changes, err := a.compare(b, s, spent)
+			if err != nil {
+				return nil, err
+			}
+			out.Scoped = append(out.Scoped, changes...)
 		}
-		if !was {
-			continue // it is under added
-		}
-		d := differ{comparison: newComparison(a, b), op: s.ID, done: map[visit]bool{}}
-		if !is {
-			d.add(contract.OperationRemoved, "", true)
-		} else if err := d.operation(before, after); err != nil {
-			return nil, &UnreadableError{s.ID, err}
-		}
-		out.Scoped = append(out.Scoped, d.changes...)
 	}
-	out.Changed = len(out.Scoped)+len(out.Added)+len(out.Removed) > 0
+	out.Changed = len(out.Scoped)+len(out.Unscoped)+len(out.Added)+len(out.Removed) > 0
 	return out, nil
+}
+
+// without lists the operations that others does not have, or has under another method or path.
+func without(all, others map[string]contract.SpecOperation) []contract.SpecOperation {
+	out := []contract.SpecOperation{}
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		op := all[id]
+		if o, there := others[id]; !there || o.Method != op.Method || o.Path != op.Path {
+			op.Summary = strings.Join(strings.Fields(op.Summary), " ")
+			if r := []rune(op.Summary); len(r) > 200 {
+				op.Summary = string(r[:200])
+			}
+			out = append(out, op)
+		}
+	}
+	return out
 }
 
 func (d *openAPI) version(name string) string {
@@ -73,21 +117,56 @@ func (d *openAPI) version(name string) string {
 	return name
 }
 
-// without lists the operations that other does not have, or has under another method or path.
-func (d *openAPI) without(other *openAPI) []contract.SpecOperation {
-	out := []contract.SpecOperation{}
-	for _, id := range slices.Sorted(maps.Keys(d.operations)) {
-		op := d.operations[id]
-		if o, there := other.operations[id]; !there || o.Method != op.Method || o.Path != op.Path {
+func (d *openAPI) list() map[string]contract.SpecOperation {
+	out := map[string]contract.SpecOperation{}
+	for _, all := range []map[string]operation{d.operations, d.others} {
+		for id, op := range all {
 			summary, _ := op.object["summary"].(string)
-			summary = strings.Join(strings.Fields(summary), " ")
-			if r := []rune(summary); len(r) > 200 {
-				summary = string(r[:200])
-			}
-			out = append(out, contract.SpecOperation{ID: id, Method: op.Method, Path: op.Path, Summary: summary})
+			out[id] = contract.SpecOperation{ID: id, Method: op.Method, Path: op.Path, Summary: summary}
 		}
 	}
 	return out
+}
+
+func (d *openAPI) compare(newer versioned, op contract.ScopeOperation, spent *budget) ([]contract.SpecChange, error) {
+	b, ok := newer.(*openAPI)
+	if !ok {
+		return nil, &UnreadableError{op.ID, errors.New("is in two versions of different formats")}
+	}
+	c := newDiffer(d, b, op.ID)
+	c.spent = spent
+	if err := cmp.Or(c.operation(d.find(op.ID), b.find(op.ID)), c.err); err != nil {
+		return nil, &UnreadableError{op.ID, err}
+	}
+	return c.changes, nil
+}
+
+func (d *openAPI) compareAll(newer versioned, ids []string, spent *budget) (*wideDiff, error) {
+	return compareEach(d, newer, ids, spent)
+}
+
+// wideDiff is what changed in many operations.
+type wideDiff struct {
+	changes []contract.SpecChange
+	notes   []string
+}
+
+// compareEach compares operations one after the other.
+func compareEach(older, newer versioned, ids []string, spent *budget) (*wideDiff, error) {
+	out := &wideDiff{}
+	for _, id := range ids {
+		spent.steps = 0
+		changes, err := older.compare(newer, contract.ScopeOperation{ID: id}, spent)
+		if errors.Is(err, errTooMuch) {
+			return nil, err
+		}
+		if err != nil {
+			changes = []contract.SpecChange{{Op: id, Change: contract.Undecided, Breaking: true}}
+			out.notes = append(out.notes, "undecided: "+err.Error())
+		}
+		out.changes = append(out.changes, changes...)
+	}
+	return out, nil
 }
 
 // differ compares one operation.
@@ -95,6 +174,8 @@ type differ struct {
 	*comparison
 	op      string
 	changes []contract.SpecChange
+	listed  map[contract.SpecChange]bool
+	err     error          // the places that changed have no end
 	found   int            // how many changes were seen, those that were listed already included
 	done    map[visit]bool // what was walked
 	todo    []walk
@@ -109,14 +190,26 @@ type visit struct {
 
 // walk is a pair of schemas whose fields are to be compared.
 type walk struct {
-	at            string
+	at            *spot
 	before, after conj
 }
 
+func newDiffer(a, b *openAPI, op string) *differ {
+	return &differ{comparison: newComparison(a, b), op: op, listed: map[contract.SpecChange]bool{}, done: map[visit]bool{}}
+}
+
 func (d *differ) add(change, at string, breaking bool) {
+	d.mark(change, top(at), breaking)
+}
+
+func (d *differ) mark(change string, at *spot, breaking bool) {
 	d.found++
-	c := contract.SpecChange{Op: d.op, Change: change, At: at, Breaking: breaking}
-	if !slices.Contains(d.changes, c) { // two branches of a oneOf can say the same
+	if d.err = cmp.Or(d.err, d.spent.list(at.length)); d.err != nil {
+		return
+	}
+	c := contract.SpecChange{Op: d.op, Change: change, At: at.String(), Breaking: breaking}
+	if !d.listed[c] { // two branches of a oneOf can say the same
+		d.listed[c] = true
 		d.changes = append(d.changes, c)
 	}
 }
@@ -124,6 +217,12 @@ func (d *differ) add(change, at string, breaking bool) {
 func (d *differ) operation(before, after operation) error {
 	if before.Method != after.Method || before.Path != after.Path {
 		d.add(contract.OperationRemoved, "is now "+after.Method+" "+after.Path, true)
+	}
+	was, is := d.a.serversOf(before), d.b.serversOf(after)
+	if was[0] != is[0] || slices.ContainsFunc(was, func(one string) bool { return !slices.Contains(is, one) }) {
+		d.add(contract.BodyChanged, "servers", true)
+	} else if slices.ContainsFunc(is, func(one string) bool { return !slices.Contains(was, one) }) { // one more place harms nobody
+		d.add(contract.BodyChanged, "servers", false)
 	}
 	if err := d.parameters(before, after); err != nil {
 		return err
@@ -135,17 +234,17 @@ func (d *differ) operation(before, after operation) error {
 	if err := d.body(at.child(before.object["requestBody"], "requestBody"), at.child(after.object["requestBody"], "requestBody")); err != nil {
 		return err
 	}
-	was, is := object(before.object["responses"]), object(after.object["responses"])
-	for _, status := range keys(was, is) {
+	answers, now := object(before.object["responses"]), object(after.object["responses"])
+	for _, status := range keys(answers, now) {
 		var err error
 		switch {
 		case strings.HasPrefix(status, "x-"): // an extension
-		case is[status] == nil: // an emulator that still gives it is wrong now
+		case now[status] == nil: // an emulator that still gives it is wrong now
 			d.add(contract.StatusRemoved, status, true)
-		case was[status] == nil:
+		case answers[status] == nil:
 			d.add(contract.StatusAdded, status, false)
 		default:
-			err = d.response(status, at.child(was[status], "responses", status), at.child(is[status], "responses", status))
+			err = d.response(status, at.child(answers[status], "responses", status), at.child(now[status], "responses", status))
 		}
 		if err != nil {
 			return err
@@ -311,8 +410,8 @@ var (
 // What a client sends may only be asked less. For what it reads there are two readers of the older
 // version, a client and an emulator, so everything but a new field that may be missing breaks one.
 func (d *differ) schemas(content string, before, after conj, s side) error {
-	d.todo = []walk{{content, before, after}}
-	for len(d.todo) > 0 {
+	d.todo = []walk{{top(content), before, after}}
+	for len(d.todo) > 0 && d.err == nil {
 		next := d.todo[0]
 		d.todo = d.todo[1:]
 		if err := d.schema(content, next, s); err != nil {
@@ -339,33 +438,36 @@ func (d *differ) schema(content string, w walk, s side) error {
 		return nil
 	}
 	d.done[this] = true
+	if err := d.spent.step(1 + len(p.fields) + len(q.fields)); err != nil {
+		return err
+	}
 	if s.sent && q.id == "" {
-		d.add(s.changed, w.at, false) // it takes everything now
+		d.mark(s.changed, w.at, false) // it takes everything now
 		return nil
 	}
 	if err := d.value(w, p, q, s); err != nil {
 		return err
 	}
 	for _, name := range keys(p.fields, q.fields) {
-		at := w.at + "/" + name
+		at := w.at.to(name)
 		was, is := p.fields[name], q.fields[name]
 		switch {
 		case is == nil:
-			d.add(s.removed, at, true)
+			d.mark(s.removed, at, true)
 		case was == nil:
 			breaking, err := d.newField(p, is, s)
 			if err != nil {
 				return err
 			}
-			d.add(s.added, at, q.required[name] || breaking)
+			d.mark(s.added, at, q.required[name] || breaking)
 		default:
 			if q.required[name] != p.required[name] {
-				d.add(s.changed, at, q.required[name] || !s.sent)
+				d.mark(s.changed, at, q.required[name] || !s.sent)
 			}
 			d.todo = append(d.todo, walk{at, was, is})
 		}
 	}
-	for _, inner := range []walk{{w.at + "/[]", p.items, q.items}, {w.at + "/{}", p.values, q.values}} {
+	for _, inner := range []walk{{w.at.to("[]"), p.items, q.items}, {w.at.to("{}"), p.values, q.values}} {
 		if inner.before != nil && inner.after != nil {
 			d.todo = append(d.todo, inner)
 		}
@@ -388,7 +490,7 @@ func (d *differ) schema(content string, w walk, s side) error {
 		if apart, err := d.inclusion().apart(q.choices[i]); err != nil {
 			return err
 		} else if !apart {
-			d.add(s.changed, w.at, true)
+			d.mark(s.changed, w.at, true)
 		}
 	}
 	return nil
@@ -438,7 +540,7 @@ func (d *differ) value(w walk, p, q *outline, s side) error {
 			}
 		}
 	}
-	d.add(s.changed, w.at, !harmless)
+	d.mark(s.changed, w.at, !harmless)
 	return nil
 }
 

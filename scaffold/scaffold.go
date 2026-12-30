@@ -30,28 +30,45 @@ type Harness struct {
 
 // Emulator is what the templates of an emulator need.
 type Emulator struct {
+	// Resolvers are for an operation of GraphQL the fields below it that can have a resolver, where they are not those of the
+	// scope.
+	Resolvers map[string][]string
+
 	Plugin, Module string
 	Harness        Harness
 	SDK            string // the plugin's client library, for a comment
 	Scope          *contract.Scope
 	Routes         []Route
-	Envelopes      []Envelope // one for each specification of Routes
-	KeyHeaders     []string   // for the auth api-key, when the operations do not say which headers carry the keys
-	KeyParams      []string   // and which parameters of the query do
-	TokenURL       string     // for the auth oauth2-client-credentials, when neither the plan nor the specification says it
-	TokenFlow      string     // the other flow that the specification has it for; empty when it has still to be written
+	Envelopes      []Envelope          // one for each specification of Routes
+	KeyHeaders     []string            // for the auth api-key, when the operations do not say which headers carry the keys
+	KeyParams      []string            // and which parameters of the query do
+	TokenURL       string              // for the auth oauth2-client-credentials, when neither the plan nor the specification says it
+	TokenFlow      string              // the other flow that the specification has it for; empty when it has still to be written
+	JWTBearer      *contract.JWTBearer // for the auth jwt-bearer
+	Resources      []contract.Resource
+	Pages          map[string]contract.PageParams
+	GRPC           bool // one of the specifications is protobuf
 }
 
-// Envelope is the form of the errors of a specification. An empty schema says that it has none.
+// KeyToWrite tells that nobody knows the header of the API key yet.
+func (e Emulator) KeyToWrite() bool {
+	return slices.Contains(e.KeyHeaders, contract.KeyHeaderToWrite)
+}
+
+// Envelope is the form of the errors of a specification. Without a template it has none, and without a schema
+// alone it is that of a GraphQL specification.
 type Envelope struct {
 	Spec, Schema string
 	Template     any // a JSON value
 }
 
-// Route is an address of the vendor.
+// Route is an address of the vendor: everything below a prefix, or one path.
 type Route struct {
-	Spec, Host, Prefix string
-	BasePath           string // what comes before the paths of the specification, when that does not say it
+	Spec, Host, Prefix, Path string
+	BasePath                 string   // what comes before the paths of the specification, when that does not say it
+	Others                   []string // more hosts
+	EndpointPrefix           string   // what the proxy's address has before the path, when two specifications share one
+	OwnPaths                 bool     // a protobuf specification has its paths itself, and no form of errors
 }
 
 // view is an Emulator as the templates read it.
@@ -59,25 +76,38 @@ type view struct {
 	Emulator
 	HarnessVersion, HarnessPath string
 	Operations                  []contract.ScopeOperation
+	Fields                      []contract.ScopeOperation // the operations of GraphQL, which are fields of its root
 	Bindings                    []string
 	Exchanges                   []string // the operations that the kit answers itself
 	OAuth2                      bool
 	RateLimit                   bool
 	Basic                       bool
+	Signs                       bool      // the scope has jwt-bearer
+	JWTToWrite                  bool      // nobody knows the token address yet
 	Envelope                    *Envelope // the only one, which goes for every specification; nil: each has its own
 }
 
 func (e Emulator) view() view {
 	v := view{Emulator: e, HarnessVersion: e.Harness.Version, HarnessPath: e.Harness.Path, Exchanges: slices.Sorted(maps.Values(e.Scope.Requests.TokenExchange)), OAuth2: slices.Contains(e.Scope.Auth, contract.AuthOAuth2),
 		RateLimit: slices.Contains(e.Scope.Faults, contract.FaultRateLimit), Basic: slices.Contains(e.Scope.Auth, contract.AuthBasic)}
+	alone := len(e.Routes) > 0 && !slices.ContainsFunc(e.Routes, func(r Route) bool { return !r.OwnPaths })
+	v.RateLimit = v.RateLimit && !alone // gRPC has one form for it
+	v.Signs = slices.Contains(e.Scope.Auth, contract.AuthJWTBearer)
+	v.JWTToWrite = e.JWTBearer != nil && e.JWTBearer.TokenURL == contract.TokenURLToWrite
 	switch {
+	case alone:
 	case len(e.Envelopes) == 0: // there is nothing to guess from yet
 		v.Envelope = &Envelope{Schema: "#/components/schemas/error", Template: map[string]any{"message": "{{.Message}}"}}
 	case len(e.Envelopes) == 1 && e.Envelopes[0].Schema != "":
 		v.Envelope = &e.Envelopes[0]
 	}
 	for _, op := range e.Scope.Operations {
-		if !slices.Contains(v.Exchanges, op.ID) {
+		if contract.IsGraphQL(op.ID) {
+			if own, ok := e.Resolvers[op.ID]; ok {
+				op.Fields = own
+			}
+			v.Fields = append(v.Fields, op)
+		} else if !slices.Contains(v.Exchanges, op.ID) {
 			v.Operations = append(v.Operations, op)
 		}
 		if op.Use != contract.UseAuth {

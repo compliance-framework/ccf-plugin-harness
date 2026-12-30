@@ -35,6 +35,21 @@
         "clientSecret": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
       }
     },
+    "jwtBearer": {
+      "description": "For the auth jwt-bearer",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientId", "keyId"],
+      "properties": {
+        "clientId": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+        "keyId": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+        "keyFile": {"description": "The private key alone, as PEM", "type": "string"},
+        "credentialsFile": {
+          "description": "A file with all of them, in the form that the vendor's client libraries read",
+          "type": "string"
+        }
+      }
+    },
     "keys": {
       "description": "For the auth api-key: the key of each header",
       "type": "object",

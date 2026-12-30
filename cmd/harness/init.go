@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -99,6 +102,13 @@ func runInitEmulator(e env, args []string) error {
 		}
 	}
 	fmt.Fprintf(e.stderr, "harness: wrote %s for %d operations. Next: check harness.yaml, then write the resources, the baseline, the handlers and the bindings\n", target, len(scope.Operations))
+	folder, err := contract.Open(os.DirFS(target))
+	if err != nil {
+		return err
+	}
+	if left := folder.ToWrite(); left != nil {
+		fmt.Fprintf(e.stderr, "harness: nothing runs before a person has written this. %v\n", left)
+	}
 	return nil
 }
 
@@ -109,6 +119,7 @@ func (e env) build(ctx context.Context, dir string, values scaffold.Emulator, pl
 	if err := e.propose(ctx, &values, plan, sources); err != nil {
 		return err
 	}
+	e.listResolvers(ctx, &values, plan, sources)
 	if err := values.Write(dir); err != nil {
 		return err
 	}
@@ -176,12 +187,22 @@ type licenceTexts map[string]string
 
 func (l licenceTexts) String() string { return "" }
 
+// Set takes everything, because the flag package repeats what it refuses. check looks at it.
 func (l licenceTexts) Set(text string) error {
-	id, source, ok := strings.Cut(text, "=")
-	if !ok || id == "" || source == "" {
-		return errors.New("must be the id of a specification, = and an address or a path")
-	}
+	id, source, _ := strings.Cut(text, "=")
 	l[id] = source
+	return nil
+}
+
+func (l licenceTexts) check() error {
+	for _, id := range slices.Sorted(maps.Keys(l)) {
+		if !shape.Accepts("slug", id) || l[id] == "" {
+			return errors.New("must be the id of a specification, = and an address or a path")
+		}
+		if err := contract.CheckSource(l[id]); err != nil {
+			return fmt.Errorf("%s: %w", contract.ShowAddress(l[id]), err)
+		}
+	}
 	return nil
 }
 
@@ -209,29 +230,63 @@ func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.
 	}
 	var tokenURLs []string
 	var others []contract.TokenFlow
-	for _, spec := range usedSpecs(plan, values.Scope) {
+	used := usedSpecs(plan, values.Scope)
+	// Each API has its own places for its key, and those of a protobuf specification are known.
+	noKey, messages := slices.Contains(values.Scope.Auth, contract.AuthAPIKey), false
+	var asked []string // the others
+	for _, spec := range used {
+		if spec.Format == contract.FormatProtobuf {
+			messages = true
+		} else {
+			asked = append(asked, spec.ID)
+		}
+	}
+	rest := slices.ContainsFunc(used, func(s contract.ManifestSpec) bool { return s.Format != contract.FormatGraphQL })
+	graph, guessed := graphPath(prefix, rest)
+	if graph == prefix {
+		prefix = path.Dir(prefix) // of another API beside it
+	}
+	hosts := map[string][]string{}         // that a protobuf specification names
+	indexes := map[string]*contract.Spec{} // what is needed to compare the paths
+	index := func(spec contract.ManifestSpec, operations []contract.IndexOperation) {
+		indexes[spec.ID] = &contract.Spec{LockedSpec: contract.LockedSpec{Format: spec.Format}, Index: &contract.Index{Format: spec.Format, Operations: operations}}
+	}
+	endpoint := host // of the plan
+	for _, spec := range used {
+		if spec.Format == contract.FormatProtobuf {
+			proposal, err := e.proposeMessages(ctx, values, spec, endpoint, sources)
+			if err != nil {
+				return err
+			}
+			index(spec, proposal.Operations)
+			hosts[spec.ID] = proposal.Hosts
+			continue
+		}
 		if host == "" {
 			host = "api.example.com"
 			fmt.Fprintln(e.stderr, "harness: note: the plan has no endpoint with a default, so the host in harness.yaml has to be written")
 		}
-		values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: host, Prefix: prefix})
-		if spec.Format != contract.FormatOpenAPI {
-			values.Envelopes = append(values.Envelopes, scaffold.Envelope{Spec: spec.ID})
+		index(spec, nil)
+		if spec.Format == contract.FormatGraphQL { // a schema says neither where it is served nor how the transport fails
+			values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: host, Path: graph})
+			if guessed {
+				fmt.Fprintf(e.stderr, "harness: note: %s: the plan does not say where GraphQL is served, and %s has %s, which is a guess: check it against the vendor's documentation\n", spec.ID, contract.ConfigFile, graph)
+			}
+			values.Envelopes = append(values.Envelopes, scaffold.Envelope{Spec: spec.ID, Template: map[string]any{"message": "{{.Message}}"}})
 			continue
 		}
-		data, err := e.specTool("", sources).Download.Spec(ctx, spec.URL)
+		values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: host, Prefix: prefix})
+		data, ops, err := e.read(ctx, spec, values.Scope, sources)
 		if err != nil {
 			return err
 		}
-		if sum := contract.Sum(data); sum != spec.SHA256 {
-			return disagreed(&specs.MismatchError{Problems: []string{fmt.Sprintf("%s has the SHA-256 %s, and the plan says %s", contract.ShowAddress(spec.URL), sum, spec.SHA256)}})
-		}
-		ops := slices.DeleteFunc(slices.Clone(values.Scope.Operations), func(op contract.ScopeOperation) bool { return op.Spec != spec.ID })
 		proposal, err := specs.Propose(data, ops)
 		if err != nil {
 			return fmt.Errorf("%s: %w", contract.ShowAddress(spec.URL), err)
 		}
+		index(spec, proposal.Operations)
 		e.proposeKeys(values, proposal)
+		noKey = noKey && len(proposal.Keys)+len(proposal.DeclaredKeys) == 0 && proposal.KeyElsewhere == "" && (!messages || saysNothing(values.Scope.Auth, proposal, ops))
 		e.tellWord(values.Scope.Auth, spec.ID, proposal)
 		tokenURLs = append(tokenURLs, proposal.TokenURLs...)
 		others = append(others, proposal.OtherTokenURLs...)
@@ -248,7 +303,23 @@ func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.
 			route.Prefix, route.BasePath = "/", route.Prefix
 		}
 	}
+	if noKey && len(asked) > 0 {
+		values.KeyHeaders = []string{contract.KeyHeaderToWrite}
+		who := "no specification says"
+		if messages {
+			who = "the specification " + strings.Join(asked, ", ") + " does not say"
+		}
+		fmt.Fprintf(e.stderr, "harness: note: the plan says api-key, and %s where the key goes, so a person has to write its header under apiKeyHeaders in %s. Until somebody writes it, nothing runs\n", who, contract.ConfigFile)
+	}
+	for i, r := range values.Routes { // the plan has one endpoint, which is not that of every service
+		isOther := func(id string) bool { return id != r.Spec && slices.Contains(hosts[id], endpoint) }
+		if r.OwnPaths && r.Host == endpoint && len(hosts[r.Spec]) > 0 && !slices.Contains(hosts[r.Spec], endpoint) && slices.ContainsFunc(slices.Collect(maps.Keys(hosts)), isOther) {
+			values.Routes[i].Host, values.Routes[i].Others = r.Others[0], r.Others[1:]
+		}
+	}
+	e.proposePrefixes(values, indexes)
 	slices.Sort(tokenURLs)
+	e.proposeJWT(values, slices.Compact(slices.Clone(tokenURLs)))
 	if s := values.Scope; slices.Contains(s.Auth, contract.AuthOAuth2) && s.Requests.TokenExchange[contract.AuthOAuth2] == "" && len(slices.Compact(tokenURLs)) != 1 {
 		slices.SortFunc(others, func(a, b contract.TokenFlow) int { return cmp.Compare(a.URL, b.URL) })
 		others = slices.CompactFunc(others, func(a, b contract.TokenFlow) bool { return a.URL == b.URL })
@@ -261,6 +332,116 @@ func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.
 		fmt.Fprintf(e.stderr, "harness: note: %s. Until somebody writes it, nothing runs\n", contract.NoTokenURL)
 	}
 	return nil
+}
+
+// graphPath is where GraphQL is served, from the path of the plan's endpoint: with another API beside it the endpoint is
+// mostly that one's. It is a guess when the path does not say graphql.
+func graphPath(endpoint string, rest bool) (at string, guessed bool) {
+	if path.Base(endpoint) == "graphql" {
+		return endpoint, false
+	}
+	if !rest && endpoint != "/" {
+		return endpoint, true
+	}
+	return strings.TrimSuffix(endpoint, "/") + "/graphql", true
+}
+
+// read downloads a specification that a plan names, for the operations that need it.
+func (e env) read(ctx context.Context, spec contract.ManifestSpec, scope *contract.Scope, sources string) ([]byte, []contract.ScopeOperation, error) {
+	data, err := e.specTool("", sources).Download.Spec(ctx, spec.URL)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sum := contract.Sum(data); sum != spec.SHA256 {
+		return nil, nil, disagreed(&specs.MismatchError{Problems: []string{fmt.Sprintf("%s has the SHA-256 %s, and the plan says %s", contract.ShowAddress(spec.URL), sum, spec.SHA256)}})
+	}
+	return data, slices.DeleteFunc(slices.Clone(scope.Operations), func(op contract.ScopeOperation) bool { return op.Spec != spec.ID }), nil
+}
+
+// proposeMessages fills in what a protobuf specification tells, and gives it back. host is that of the plan's endpoint,
+// which can be empty.
+func (e env) proposeMessages(ctx context.Context, values *scaffold.Emulator, spec contract.ManifestSpec, host, sources string) (*specs.ProtobufProposal, error) {
+	data, ops, err := e.read(ctx, spec, values.Scope, sources)
+	if err != nil {
+		return nil, err
+	}
+	proposal, err := specs.ProposeProtobuf(data, ops)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.URL), err)
+	}
+	hosts := proposal.Hosts
+	if host != "" && !slices.Contains(hosts, host) {
+		hosts = append([]string{host}, hosts...)
+	}
+	if len(hosts) == 0 {
+		hosts = []string{"api.example.com"}
+		fmt.Fprintf(e.stderr, "harness: note: %s: neither the plan's endpoint nor the specification has a host, so the one in %s has to be written\n", spec.ID, contract.ConfigFile)
+	}
+	values.GRPC = true
+	values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: hosts[0], Others: hosts[1:], OwnPaths: true})
+	for _, r := range proposal.Resources {
+		if slices.ContainsFunc(values.Resources, func(other contract.Resource) bool { return other.Name == r.Name }) {
+			proposal.Notes = append(proposal.Notes, fmt.Sprintf("another specification has a resource %s too, so the one for %s has to be written", r.Name, r.Schema))
+			continue
+		}
+		values.Resources = append(values.Resources, r)
+	}
+	if values.Pages == nil {
+		values.Pages = map[string]contract.PageParams{}
+	}
+	maps.Copy(values.Pages, proposal.Pages)
+	for _, note := range proposal.Notes {
+		fmt.Fprintf(e.stderr, "harness: note: %s: %s\n", spec.ID, note)
+	}
+	return proposal, nil
+}
+
+// proposePrefixes gives a route an endpointPrefix when its specification has a REST path that another one has too. Without it
+// the folder is refused.
+func (e env) proposePrefixes(values *scaffold.Emulator, specs map[string]*contract.Spec) {
+	folder := &contract.Folder{Scope: values.Scope, Config: &contract.Config{}, Specs: specs}
+	for _, r := range values.Routes {
+		folder.Config.Routes = append(folder.Config.Routes, contract.Route{Spec: r.Spec, Hosts: append([]string{r.Host}, r.Others...), Prefix: r.Prefix, Path: r.Path, BasePath: r.BasePath})
+	}
+	for _, id := range folder.NeedEndpointPrefix() {
+		for i := range values.Routes {
+			if values.Routes[i].Spec == id {
+				values.Routes[i].EndpointPrefix = "/" + id
+			}
+		}
+		fmt.Fprintf(e.stderr, "harness: note: %s: another specification has the same REST path, so its route in %s has endpointPrefix: /%s. A REST client that uses the proxy's own address needs it before the path; a gRPC client does not\n", id, contract.ConfigFile, id)
+	}
+}
+
+// proposeJWT fills in what the vendor takes a signed JWT for. It is known for Google. Others mostly take it in the place of
+// a client's secret.
+func (e env) proposeJWT(values *scaffold.Emulator, tokenURLs []string) {
+	if !slices.Contains(values.Scope.Auth, contract.AuthJWTBearer) || len(values.Routes) == 0 {
+		return
+	}
+	if slices.ContainsFunc(values.Routes, func(r scaffold.Route) bool {
+		return slices.ContainsFunc(append([]string{r.Host}, r.Others...), func(host string) bool { return strings.HasSuffix(host, ".googleapis.com") })
+	}) {
+		values.JWTBearer = &contract.JWTBearer{Uses: []string{contract.JWTAsToken, contract.JWTForGrant}, TokenURL: "https://oauth2.googleapis.com/token", CredentialsFile: contract.GoogleServiceAccount}
+		return
+	}
+	values.JWTBearer = &contract.JWTBearer{Uses: []string{contract.JWTForClient}, TokenURL: contract.TokenURLToWrite}
+	says := "and has no token address: until somebody writes it, nothing runs"
+	if len(tokenURLs) == 1 {
+		values.JWTBearer.TokenURL, says = tokenURLs[0], "with the token address of the specification"
+	}
+	fmt.Fprintf(e.stderr, "harness: note: the plan says %s, and nothing says what the vendor takes the signed JWT for. %s has uses: [client] now, which is a guess, %s\n", contract.AuthJWTBearer, contract.ConfigFile, says)
+}
+
+// saysNothing tells whether a specification has no way to sign in to one of the operations that the plan has a kind for. With
+// one, a key of the plan can be that of a protobuf specification beside it.
+func saysNothing(auth []string, p *specs.Proposal, ops []contract.ScopeOperation) bool {
+	signIn := contract.SignIn{Kinds: auth}
+	return slices.ContainsFunc(ops, func(op contract.ScopeOperation) bool {
+		return !slices.ContainsFunc(p.Ways[op.ID], func(way contract.Way) bool {
+			return way.Token && signIn.HasToken() || way.Basic && signIn.Has(contract.AuthBasic)
+		})
+	})
 }
 
 // proposeKeys fills in which header carries an API key, where the specification does not say it or has the key in another
@@ -280,9 +461,6 @@ func (e env) proposeKeys(values *scaffold.Emulator, p *specs.Proposal) {
 			}
 		}
 		fmt.Fprintf(e.stderr, "harness: note: the plan says api-key, and the operations name another way to sign in. The specification declares keys %s, and %s has them now: check that these operations take them\n", strings.Join(where, " and "), contract.ConfigFile)
-	case len(p.Keys) == 0 && p.KeyElsewhere == "":
-		values.KeyHeaders = []string{"X-Api-Key"}
-		fmt.Fprintf(e.stderr, "harness: note: %s. It says %s now, which is a guess\n", contract.NoKeyHeader(""), values.KeyHeaders[0])
 	case slices.Contains(p.Keys, authorization):
 		words := ""
 		if p.KeyWords != "" {
@@ -308,7 +486,11 @@ func (e env) tellWord(auth []string, spec string, p *specs.Proposal) {
 // vendorAddress is the default of the plugin's endpoint.
 func vendorAddress(plan specs.Plan) (host, prefix string) {
 	for _, c := range plan.Config {
-		if u, err := url.Parse(c.Default); c.Role == "endpoint" && err == nil && u.Host != "" {
+		address := c.Default
+		if _, _, err := net.SplitHostPort(address); err == nil && !strings.Contains(address, "/") { // as clients of gRPC have it
+			address = "https://" + address
+		}
+		if u, err := url.Parse(address); c.Role == "endpoint" && err == nil && u.Host != "" {
 			return strings.ToLower(u.Hostname()), "/" + strings.Trim(u.Path, "/")
 		}
 	}

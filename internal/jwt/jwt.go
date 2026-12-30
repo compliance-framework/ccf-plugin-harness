@@ -1,4 +1,5 @@
-// Package jwt reads the signed tokens that a GitHub App presents, RS256 only.
+// Package jwt reads and signs the tokens that a client signs with its private key, RS256 only: those of a GitHub App, and
+// those of RFC 7523.
 package jwt
 
 import (
@@ -17,8 +18,13 @@ import (
 type Token struct {
 	Issuer            string
 	IssuedAt, Expires time.Time
-	signed            string
-	signature         []byte
+	// ParseClient reads these too.
+	Subject, Scope, KeyID string
+	Audience              []string
+	NotBefore             time.Time // zero when it is not there, as IssuedAt is
+
+	signed    string
+	signature []byte
 }
 
 // Parse reads a token of three parts with the algorithm RS256 and the claims iss, iat and exp. Its

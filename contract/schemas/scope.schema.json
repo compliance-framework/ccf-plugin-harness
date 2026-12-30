@@ -27,7 +27,7 @@
         "required": ["id", "spec", "use", "docs", "pagination", "errors"],
         "properties": {
           "id": {
-            "description": "The operationId; for GraphQL, Query.<field> or Mutation.<field>",
+            "description": "The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>",
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$",
             "maxLength": 300
@@ -70,8 +70,15 @@
       }
     },
     "auth": {
-      "description": "The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key or oauth2-client-credentials",
+      "description": "The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer. Empty: the vendor's server wants none, unless authPending has a kind",
       "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63}
+    },
+    "authPending": {
+      "description": "Only while auth is empty: the kinds of the plan that wait for the operation that gives their token. Until then the emulator takes a token of its own",
+      "type": "array",
+      "minItems": 1,
       "uniqueItems": true,
       "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63}
     },

@@ -269,7 +269,7 @@ func read(t *testing.T, name string) string {
 
 // A specification can have a form for its errors that is not the default, and the log holds no credential.
 func TestOwnEnvelopeAndLog(t *testing.T) {
-	config, line := read(t, "harness.yaml")+"errorEnvelopes: { rest: { schema: \"#/components/schemas/basic-error\", template: { message: \"own: {{.Message}}\" } } }\n", ""
+	config, line := strings.Replace(read(t, "harness.yaml"), "message: \"{{", "message: \"own: {{", 1), ""
 	for level, want := range map[report.Level]string{report.Info: "fails: [value] (*errors.errorString)", report.Warn: "fails: [value] (*errors.errorString)", report.Debug: "fails: no hahaha for [redacted] (*errors.errorString)"} {
 		line = ""
 		s := newServer(t, map[string]string{"harness.yaml": config}, WithLog(func(l string) { line += l }), WithLogLevel(level))

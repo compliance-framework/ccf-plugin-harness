@@ -27,6 +27,7 @@ var rules = map[string]rule{
 	"line":      {`^[^\n\r|<>@]+$`, "", 400, "one line without | < > @"},
 	"template":  {`^([^{}\n\r|<>@]|\{\{ \.[a-z][a-z0-9_]* \}\})+$`, "", 1000, "one line without | < > @, with {{ .label }} for a label"},
 	"label":     {`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`, "", 63, "lower-case words joined by _"},
+	"configkey": {`^[a-z][a-z0-9]*([_-][a-z0-9]+)*$`, "", 63, "lower-case words joined by _ or -"},
 	"policies":  {`^plugin-[a-z0-9]+(-[a-z0-9]+)*-policies$`, "", 100, "a policy repo's name"},
 	"repo":      {`^plugin-[a-z0-9]+(-[a-z0-9]+)*$`, "", 100, "a plugin's or a policy repo's name"},
 	"module":    {`^[a-z0-9.-]+(/[A-Za-z0-9._~-]+)+$`, "", 0, "a Go module's path"},
@@ -42,6 +43,7 @@ var rules = map[string]rule{
 	"pointer":   {`^(/[^/]+)+$`, "", 300, "a JSON pointer such as /meta/next"},
 	"file":      {`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`, "", 500, "a path from the root of the repo, such as plugins/plugin-x/contract/api.yaml, without .. in it"},
 	"text":      {`^[^\n\r]+$`, "", 1000, "one line of text"},
+	"status":    {`^[2-5][0-9][0-9]$`, "", 0, "a status such as 204"},
 	"slug":      {`^[a-z0-9]+(-[a-z0-9]+)*$`, "", 63, "lower-case words joined by -"},
 }
 

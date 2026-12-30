@@ -4,7 +4,7 @@
   "title": "How two versions of a specification differ, the output of harness spec diff",
   "type": "object",
   "additionalProperties": false,
-  "required": ["from", "to", "changed", "scoped", "added", "removed"],
+  "required": ["from", "to", "compared", "changed", "scoped", "added", "removed"],
   "properties": {
     "from": {
       "type": "object",
@@ -18,9 +18,14 @@
       "required": ["version", "sha256"],
       "properties": {"version": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
     },
+    "compared": {
+      "description": "all: every operation that both versions have, because there was no scope, or it has none of this specification. Whatever is not compared and differs is in notes. scope: only the operations of the scope, so nothing is said of a change in another one",
+      "type": "string",
+      "enum": ["all", "scope"]
+    },
     "changed": {"type": "boolean"},
     "scoped": {
-      "description": "What changed in the operations of a scope; empty when none was given",
+      "description": "What changed in the operations of a scope; empty when every operation was compared",
       "type": "array",
       "items": {
         "type": "object",
@@ -41,11 +46,46 @@
               "status-removed",
               "response-field-added",
               "response-field-removed",
-              "response-field-changed"
+              "response-field-changed",
+              "undecided"
             ]
           },
           "at": {
-            "description": "Such as query/per_page, body/name or 200/some_field; [] is an item of a list",
+            "description": "Such as query/per_page, body/name or 200/some_field, of an AWS model input/Filters/[]/Name, output/Users/[]/Arn or 404 NoSuchEntityException/message, of a GraphQL schema Type.field, and of a protobuf specification the full name of a field, as in depot.v1.Crate.name, or rest; [] is an item of a list",
+            "type": "string"
+          },
+          "breaking": {"description": "A client or an emulator of the older version can be wrong now", "type": "boolean"}
+        }
+      }
+    },
+    "unscoped": {
+      "description": "Only when every operation was compared: what changed in the operations that both versions have. A plugin may use none of them. A place in a GraphQL schema is there once, with the operation that is nearest to it",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "change", "at", "breaking"],
+        "properties": {
+          "op": {"type": "string"},
+          "change": {
+            "type": "string",
+            "enum": [
+              "operation-removed",
+              "param-added",
+              "param-removed",
+              "param-changed",
+              "body-changed",
+              "security-changed",
+              "status-added",
+              "status-removed",
+              "response-field-added",
+              "response-field-removed",
+              "response-field-changed",
+              "undecided"
+            ]
+          },
+          "at": {
+            "description": "Such as query/per_page, body/name or 200/some_field, of an AWS model input/Filters/[]/Name, output/Users/[]/Arn or 404 NoSuchEntityException/message, of a GraphQL schema Type.field, and of a protobuf specification the full name of a field, as in depot.v1.Crate.name, or rest; [] is an item of a list",
             "type": "string"
           },
           "breaking": {"description": "A client or an emulator of the older version can be wrong now", "type": "boolean"}
@@ -80,6 +120,11 @@
           "summary": {"description": "The vendor's own text", "type": "string"}
         }
       }
+    },
+    "notes": {
+      "description": "What else a reader has to know: which parts are not compared and differ, and why an operation is undecided",
+      "type": "array",
+      "items": {"type": "string"}
     }
   }
 }

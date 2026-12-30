@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 
@@ -70,7 +71,8 @@ func OpenWithScope(fsys fs.FS, scope []byte) (*Folder, error) {
 	if f.Lock, f.LockSHA256, err = read(fsys, LockFile, ParseLock); err != nil {
 		return nil, err
 	}
-	if f.Config, f.configSHA256, err = read(fsys, ConfigFile, ParseConfig); err != nil {
+	parse := func(name string, data []byte) (*Config, error) { return ParseConfigOf(name, data, f.Lock.format) }
+	if f.Config, f.configSHA256, err = read(fsys, ConfigFile, parse); err != nil {
 		return nil, err
 	}
 	for _, locked := range f.Lock.Specs {
@@ -103,6 +105,9 @@ func OpenWithScope(fsys fs.FS, scope []byte) (*Folder, error) {
 		f.Specs[locked.ID] = spec
 	}
 	if err := f.addTokenEndpoint(); err != nil {
+		return nil, err
+	}
+	if err := f.addJWTEndpoint(); err != nil {
 		return nil, err
 	}
 	if err := f.check(); err != nil {
@@ -161,6 +166,12 @@ func (f *Folder) check() error {
 			add("%s: routes[%d]: %s does not have the specification %s", ConfigFile, i, LockFile, r.Spec)
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(f.Specs)) {
+		own := f.Config.ErrorEnvelopes[id]
+		if err := own.Fits(f.Specs[id].Format); err != nil {
+			add("%s: errorEnvelopes.%s: %v", ConfigFile, id, err)
+		}
+	}
 	for i, op := range f.Scope.Operations {
 		at := ScopeFile + ": " + indexed("operations", i)
 		spec := f.Specs[op.Spec]
@@ -171,14 +182,21 @@ func (f *Folder) check() error {
 		if what, ok := spec.Index.Has(op); !ok {
 			add("%s: %s is not in the specification %s", at, what, op.Spec)
 		}
+		if spec.Format == FormatGraphQL && op.Pagination != PaginationNone && op.Pagination != PaginationConnection {
+			add("%s: %s has the pagination %s, and the harness knows the pages of GraphQL by connections with first and after alone: write pagination: %s, and give the count of a list that is cut under fields in expect of its cases", at, op.ID, op.Pagination, PaginationNone)
+		}
 		if !routed[op.Spec] {
 			add("%s: %s has no route to the specification %s", at, ConfigFile, op.Spec)
 		} else if entry, ok := spec.Index.Operation(op.ID); ok && !slices.ContainsFunc(f.Config.Routes, func(r Route) bool { return r.Spec == op.Spec && r.LeadsTo(entry.Path) }) {
 			add("%s: no route of %s in %s leads to its path, %s, so every call of it would be unknown", at, op.Spec, ConfigFile, entry.Path)
 		}
+		if spec.Format == FormatProtobuf {
+			f.checkCall(op, func(why string) { add("%s: %s %s", at, op.ID, why) })
+		}
 	}
+	f.checkRESTPaths(add)
 	for _, fault := range f.Scope.Faults {
-		if fault == FaultRateLimit && f.Config.RateLimit == nil {
+		if fault == FaultRateLimit && f.Config.RateLimit == nil && !f.onlyProtobuf() {
 			add("%s: rateLimit is missing, and the scope lists the fault %s", ConfigFile, fault)
 		}
 	}

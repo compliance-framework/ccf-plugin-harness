@@ -79,7 +79,12 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "schema": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "schema": {
+            "description": "As for errorEnvelope. A GraphQL specification has none: there the body has to be as the template has it",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
           "template": {},
           "none": {
             "description": "The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema",
@@ -221,6 +226,32 @@
         }
       }
     },
+    "jwtBearer": {
+      "description": "For the auth jwt-bearer: what the vendor takes a signed JWT for, and what a client gets",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["uses"],
+      "properties": {
+        "uses": {
+          "description": "What the vendor takes the signed JWT for: bearer, as the token of a call; grant, in exchange for a token; client, in the place of the client's secret when it asks for a token",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["bearer", "grant", "client"]}
+        },
+        "tokenUrl": {
+          "description": "For grant and client: the vendor's token address, such as https://oauth2.googleapis.com/token",
+          "type": "string",
+          "pattern": "^https://[^\\s|<>@]+$",
+          "maxLength": 500
+        },
+        "credentialsFile": {
+          "description": "The form of the file that a client reads its credentials from; left out, it gets the key alone, as PEM",
+          "type": "string",
+          "enum": ["google-service-account"]
+        }
+      }
+    },
     "resources": {
       "description": "What the emulator stores",
       "type": "array",
@@ -231,7 +262,7 @@
         "properties": {
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
           "schema": {
-            "description": "The schema of its objects, as #/components/schemas/<name>, or a GraphQL type. A resource that is only the parent of others, and that no operation of the scope answers with, needs none",
+            "description": "The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none",
             "type": "string",
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000
@@ -244,7 +275,7 @@
             "items": {"type": "string"}
           },
           "parent": {
-            "description": "The resource that its objects belong to. An object's key is then its parent's, a / and its own",
+            "description": "The resource that its objects belong to. An object's key is then its parent's, a / and its own. The name of a protobuf message can begin with its parent's already, such as depots/north/crates/c-1, and is the key then",
             "type": "string",
             "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
             "maxLength": 63

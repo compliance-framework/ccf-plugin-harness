@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
 	"github.com/compliance-framework/ccf-plugin-harness/specs"
@@ -32,20 +33,27 @@ func (e env) readsOf(folder *contract.Folder, plan *specs.Plan) (map[string][]st
 				if i < 0 {
 					continue
 				}
-				answers, ok := routes[i].Codec.(interface {
+				var places func(op string, names []string) []string
+				switch c := routes[i].Codec.(type) {
+				case *graphql.Codec:
+					places = c.Reads
+				case interface {
 					Places(op string, names []string) []string
-				})
-				if !ok {
+				}:
+					places = c.Places
+				default:
 					continue
 				}
 				known = true
-				for _, at := range answers.Places(id, names[min(1, len(names)-1):]) {
+				for _, at := range places(id, names[min(1, len(names)-1):]) {
 					if fits = true; !slices.Contains(reads[id], at) {
 						reads[id] = append(reads[id], at)
 					}
 				}
 			}
-			if known && !fits {
+			if known && !fits && slices.ContainsFunc(field.From, contract.IsGraphQL) {
+				fmt.Fprintf(e.stderr, "harness: note: the plan reads %s from %s, and nothing that the scope lists there has such a field: nothing tells whether it was there. When the vendor has it, the fields of the operation in the plan have to lead to it\n", field.Path, strings.Join(field.From, ", "))
+			} else if known && !fits {
 				fmt.Fprintf(e.stderr, "harness: note: the plan reads %s from %s, and the specification declares no such field in an answer: nothing tells whether it was there. When the vendor has it, correct a copy of the specification in the repo of the plan, and name that file in the plan\n", field.Path, strings.Join(field.From, ", "))
 			}
 		}

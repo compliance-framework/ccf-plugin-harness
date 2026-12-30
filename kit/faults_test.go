@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -169,6 +170,14 @@ func TestFaultsThatAreRefused(t *testing.T) {
 		{map[string]string{"scope.json": bare}, `{"kind": "rate-limit", "op": "orgs/get", "resetIn": "1s"}`, ""},                              // a 403 is listed
 		{map[string]string{"scope.json": bare}, `{"kind": "disconnect", "op": "*"}`, ""},
 		{map[string]string{"scope.json": bare, "harness.yaml": noLimits}, `{"kind": "rate-limit", "op": "*", "resetIn": "1s"}`, "faults[0].kind: harness.yaml has no rateLimit"},
+		{nil, `{"kind": "status", "op": "repos/get-content", "where": {"repo": "app", "ref": "main"}, "status": 403}`, ""},
+		{nil, `{"kind": "status", "op": "teams/list", "where": {"repo": "app"}, "status": 403}`, "faults[0].where.repo: is no parameter of teams/list, which has org, page, per_page, team_type"},
+		{nil, `{"kind": "latency", "op": "teams/list", "where": {"organization": "app"}, "delay": "1s"}`, "faults[0].where.organization: is no parameter of teams/list"},
+		{nil, `{"kind": "status", "op": "*", "where": {"org": "app"}, "status": 401}`, "faults[0].where.org: is no parameter of repos/get-content, which has owner, path, ref, repo. With op: \"*\" every operation needs it"},
+		{nil, `{"kind": "query-error", "op": "Query.organization", "where": {"login": "app"}}`, ""},
+		{nil, `{"kind": "status", "op": "orgs/get", "where": {}, "status": 403}`, "faults[0].where: names no parameter"},
+		{nil, `{"kind": "status", "op": "orgs/get", "where": {"org": ["app"]}, "status": 403}`, "faults[0].where.org: must be a text, a number, or true or false"},
+		{nil, `{"kind": "status", "op": "orgs/get", "where": {"org": null}, "status": 403}`, "faults[0].where.org: must not be null"},
 	} {
 		h := newServer(t, tc.files).Handler()
 		w := send(t, h, "PUT /_emu/faults", `{"faults": [`+tc.fault+`]}`)
@@ -216,5 +225,101 @@ func TestDisconnect(t *testing.T) {
 	}
 	if status, _ := call(); status != 200 {
 		t.Errorf("afterwards: %d", status)
+	}
+}
+
+// A fault with where is for the calls that have these parameters, and it counts no other one.
+func TestFaultsForOneObject(t *testing.T) {
+	s := newServer(t, nil)
+	s.Handle("orgs/get", func(*Request) (*Response, error) { return JSON(200, map[string]any{}), nil })
+	s.Handle("teams/list", func(r *Request) (*Response, error) { return Page(r, []Object{}) })
+	h := s.Handler()
+	const one, other, teams = "GET /orgs/app", "GET /orgs/quiet", "GET /orgs/app/teams"
+	for _, tc := range []struct {
+		faults string
+		calls  []string // a call and its status
+	}{
+		{`{"kind": "status", "op": "orgs/get", "where": {"org": "app"}, "status": 403}`, []string{other + " 200", one + " 403", teams + " 200", one + " 403"}},
+		{`{"kind": "status", "op": "orgs/get", "where": {"org": "app"}, "times": 1, "status": 403}`, []string{other + " 200", one + " 403", one + " 200"}},
+		{`{"kind": "status", "op": "orgs/get", "where": {"org": "app"}, "after": 1, "status": 403}`, []string{other + " 200", other + " 200", one + " 200", other + " 200", one + " 403"}},
+		{`{"kind": "server-error", "op": "orgs/get", "where": {"org": "a b/c"}, "status": 503}`, []string{"GET /orgs/a%20b%2Fc 503", "GET /orgs/a%20b 200"}},
+		{`{"kind": "disconnect", "op": "orgs/get", "where": {"org": "quiet"}}`, []string{one + " 200"}},
+		// The query has the names and the values that were sent.
+		{`{"kind": "status", "op": "teams/list", "where": {"org": "app", "per_page": 100}, "status": 403}`,
+			[]string{teams + " 200", teams + "?per_page=10 200", teams + "?per_page=100 403", teams + "?page=2&per_page=100 403", "GET /orgs/quiet/teams?per_page=100 200"}},
+	} {
+		plant(t, h, tc.faults)
+		for i, call := range tc.calls {
+			at := strings.LastIndex(call, " ")
+			if w := send(t, h, call[:at], ""); strconv.Itoa(w.Code) != call[at+1:] {
+				t.Errorf("%s, call %d: %s gives %d %s", tc.faults, i+1, call, w.Code, w.Body)
+			}
+		}
+	}
+}
+
+func TestFaultsForOneObjectOfGraphQL(t *testing.T) {
+	s := graphServer(t, []contract.ScopeOperation{{ID: "Query.org", Fields: []string{"Org.teams"}, Errors: []int{401}}, {ID: "Query.search"}})
+	s.Field("Query.org", func(_ *Request, _ Object, args map[string]any) (any, error) {
+		return Object{"login": args["login"]}, nil
+	})
+	h := s.Handler()
+	plant(t, h, `{"kind": "query-error", "op": "Query.org", "where": {"login": "acme"}, "times": 1}`)
+	for i, tc := range []struct{ login, fault string }{{"other", ""}, {"acme", contract.FaultQueryError}, {"acme", ""}} {
+		answer, header := graph(t, h, `query($l: String!) { org(login: $l) { login } }`, map[string]any{"l": tc.login})
+		if got := header.Get(contract.FaultHeader); got != tc.fault {
+			t.Errorf("call %d, for %s: the fault is %q, with %s", i+1, tc.login, got, answer)
+		}
+	}
+	for where, want := range map[string]string{`"Org.teams.first": 2`: "", `"first": 2`: "is no parameter of Query.org, which has Org.teams.after, Org.teams.before, Org.teams.first, Org.teams.kind, Org.teams.last, login"} {
+		w := send(t, h, "PUT /_emu/faults", `{"faults": [{"kind": "query-error", "op": "Query.org", "where": {`+where+`}}]}`)
+		if want == "" && w.Code == 204 {
+			continue
+		}
+		if got := decode(t, w)["error"]; got != want {
+			t.Errorf("%s: %d with %v, want %q", where, w.Code, got, want)
+		}
+	}
+}
+
+// The emulator tells how often each fault answered, as it was planted.
+func TestTheHitsOfFaults(t *testing.T) {
+	s := newServer(t, map[string]string{"scenarios/down.yaml": scenario("faults: [{ kind: status, op: teams/list, where: { org: app, per_page: 100 }, status: 403 }]")})
+	s.Handle("orgs/get", getOrg)
+	h := s.Handler()
+	hits := func(headers ...string) string {
+		t.Helper()
+		w := send(t, h, "GET /_emu/faults", "", headers...)
+		if w.Code != 200 {
+			return strconv.Itoa(w.Code)
+		}
+		list, err := contract.ParsePlantedFaults("faults.json", w.Body.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := ""
+		for _, f := range list.Faults {
+			out += fmt.Sprintf("%s of %s %v: %d; ", f.Kind, f.Op, f.Where, f.Hits)
+		}
+		return out
+	}
+	if got := hits(); got != "" || !strings.Contains(send(t, h, "GET /_emu/faults", "").Body.String(), `"faults": []`) {
+		t.Errorf("without a fault: %s", got)
+	}
+	plant(t, h, `{"kind": "server-error", "op": "orgs/get", "times": 2, "status": 503}, {"kind": "status", "op": "orgs/get", "after": 1, "status": 404}, {"kind": "latency", "op": "*", "delay": "1ms"}`)
+	for range 3 {
+		send(t, h, "GET /orgs/example-org", "")
+	}
+	if got := hits(); got != "server-error of orgs/get map[]: 2; status of orgs/get map[]: 1; latency of * map[]: 3; " {
+		t.Errorf("got %s", got)
+	}
+	send(t, h, "POST /_emu/reset", `{"scenario": "down"}`)
+	if got := hits(); got != "status of teams/list map[org:app per_page:100]: 0; " {
+		t.Errorf("after a reset: %s", got)
+	}
+	for _, header := range []string{"Host: evil.example.com", "Origin: https://evil.example", "Sec-Fetch-Site: cross-site"} {
+		if got := hits(header); got != "403" {
+			t.Errorf("%s: %s", header, got)
+		}
 	}
 }

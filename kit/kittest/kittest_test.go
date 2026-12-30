@@ -1,6 +1,8 @@
 package kittest
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
@@ -193,4 +195,22 @@ func TestMain(m *testing.M) {
 		Trap()
 	}
 	os.Exit(m.Run())
+}
+
+// A client that refuses the certificate of the address never gets to its request. The test fails, also when the client gets
+// over it, and says what helps.
+func TestAClientThatRefusesTheCertificate(t *testing.T) {
+	r := &recorder{TB: t}
+	e := Start(r, refemu.Contract, handlers.Register)
+	if e.GRPC != "" {
+		t.Errorf("there is an address for gRPC, %s, and no specification of it", e.GRPC)
+	}
+	address := strings.TrimSuffix(strings.TrimPrefix(e.URL, "http://"), "/")
+	if _, err := tls.Dial("tcp", address, &tls.Config{RootCAs: x509.NewCertPool()}); err == nil {
+		t.Error("the client trusts nobody, and takes the certificate")
+	}
+	r.end()
+	if len(r.errors) != 1 || !strings.HasPrefix(r.errors[0], "kittest: tls-failed, once: ") || !strings.Contains(r.errors[0], "SSL_CERT_FILE") {
+		t.Errorf("got %q", r.errors)
+	}
 }

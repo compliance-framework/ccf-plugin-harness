@@ -86,6 +86,7 @@ func sessions(t *testing.T, v madeup.Vendor, form url.Values, get func(ctx conte
 }
 
 func TestClientCredentials(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		oauth2 string
 		form   url.Values
@@ -94,25 +95,29 @@ func TestClientCredentials(t *testing.T) {
 		"in the body only":       {", clientAuth: [body]", url.Values{}},
 		"a scope and an address": {", scopes: [read, write], audience: api.vendor.invalid", url.Values{"scope": {"read"}, "audience": {"api.vendor.invalid"}}},
 	} {
-		if fails, reasons := sessions(t, clientVendor(tc.oauth2), tc.form, nil); len(fails)+len(reasons) != 0 {
-			t.Errorf("%s: %q %q", name, fails, reasons)
-		}
-		result := isGreen(t, name+", without a library", ofVendor(t, clientVendor(tc.oauth2), thingCases, things, nil))
-		ids := map[string]bool{}
-		for _, c := range result.Cases {
-			ids[c.ID] = true
-		}
-		for _, id := range []string{"oauth2/token/valid/oauth2-client-credentials", "oauth2/token/error/400", "oauth2/token/error/401", "oauth2/token/renewed", "getThing/error/401/expired", "getThing/error/401/unsigned", "getThing/valid/oauth2-client-credentials", "getThing/error/401"} {
-			if !ids[id] {
-				t.Errorf("%s: there is no case %s", name, id)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if fails, reasons := sessions(t, clientVendor(tc.oauth2), tc.form, nil); len(fails)+len(reasons) != 0 {
+				t.Errorf("%s: %q %q", name, fails, reasons)
 			}
-		}
+			result := isGreen(t, name+", without a library", ofVendor(t, clientVendor(tc.oauth2), thingCases, things, nil))
+			ids := map[string]bool{}
+			for _, c := range result.Cases {
+				ids[c.ID] = true
+			}
+			for _, id := range []string{"oauth2/token/valid/oauth2-client-credentials", "oauth2/token/error/400", "oauth2/token/error/401", "oauth2/token/renewed", "getThing/error/401/expired", "getThing/error/401/unsigned", "getThing/valid/oauth2-client-credentials", "getThing/error/401"} {
+				if !ids[id] {
+					t.Errorf("%s: there is no case %s", name, id)
+				}
+			}
+		})
 	}
 	isGreen(t, "in the header only, as JSON", ofVendor(t, clientVendor(", clientAuth: [header], bodies: [json]"), thingCases, things, nil))
 }
 
 // A plan can name an operation of the vendor's for the token, and an operation can want a key beside the token.
 func TestClientCredentialsOfTheSpecification(t *testing.T) {
+	t.Parallel()
 	v := thing(`{ key: { type: apiKey, in: header, name: X-Api-Key }, token: { type: oauth2, flows: { clientCredentials: { tokenUrl: /login, scopes: {} } } } }`, "security: [{ key: [], token: [] }]")
 	v.Spec = strings.Replace(v.Spec, "paths:\n", `paths:
   /login:
@@ -128,6 +133,7 @@ func TestClientCredentialsOfTheSpecification(t *testing.T) {
 }
 
 func TestClientsThatAreWrongAboutTheirToken(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		get        func(ctx context.Context, s *session, id string) error
 		id, reason string
@@ -178,10 +184,13 @@ func TestClientsThatAreWrongAboutTheirToken(t *testing.T) {
 			return s.signIn(url.Values{})
 		}, "oauth2/token/valid/oauth2-client-credentials", "unknown-operation"},
 	} {
-		fails, _ := sessions(t, clientVendor(""), url.Values{}, tc.get)
-		if !strings.Contains(fails[tc.id], tc.reason) {
-			t.Errorf("%s: got %q", name, fails)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fails, _ := sessions(t, clientVendor(""), url.Values{}, tc.get)
+			if !strings.Contains(fails[tc.id], tc.reason) {
+				t.Errorf("%s: got %q", name, fails)
+			}
+		})
 	}
 	// One that gets another token when a call ends with a 401 is right too, whatever it thinks of expires_in.
 	fails, reasons := sessions(t, clientVendor(""), url.Values{}, func(ctx context.Context, s *session, id string) error {

@@ -12,10 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/protobuf"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/scaffold"
 )
@@ -40,12 +44,21 @@ func runInitConformance(e env, args []string) error {
 	if err != nil {
 		return err
 	}
+	parents, err := otherParents(os.DirFS(emulator), folder)
+	if err != nil {
+		return err
+	}
+	yesOrNo, err := byStatus(folder)
+	if err != nil {
+		return err
+	}
+	proposal = append(append(proposal, parents...), yesOrNo...)
 	ctx := e.context()
 	module, harness, err := e.modulesOf(ctx, emulator)
 	if err != nil {
 		return err
 	}
-	values := scaffold.Emulator{Plugin: folder.Scope.Plugin, Module: module, Harness: harness, Scope: folder.Scope}
+	values := scaffold.Emulator{Plugin: folder.Scope.Plugin, Module: module, Harness: harness, Scope: folder.Scope, GRPC: folder.UsesProtobuf()}
 	if *from != "" {
 		return e.writeValidation(ctx, values, *from, *out, proposal)
 	}
@@ -56,8 +69,11 @@ func runInitConformance(e env, args []string) error {
 		}
 		fmt.Fprintf(e.stderr, "harness: wrote %s\n", suite)
 	}
-	_, err = e.stdout.Write(proposal)
-	return err
+	if _, err = e.stdout.Write(proposal); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stderr, "harness: when the bindings use a client library, get it, and then run: go mod tidy in %s\n", *dir)
+	return nil
 }
 
 // modulesOf reads the go.mod of an emulator: its own name, and where it has the harness from.
@@ -129,7 +145,7 @@ func (e env) writeValidation(ctx context.Context, values scaffold.Emulator, from
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(out)) // it was not there before
 	}
-	fmt.Fprintf(e.stderr, "harness: wrote %s. Fill in its cases and bindings, then: harness conformance run --suite %s --dir %s\n", out, out, from)
+	fmt.Fprintf(e.stderr, "harness: wrote %s. Fill in its cases and bindings, run go mod tidy in it, then: harness conformance run --suite %s --dir %s\n", out, out, from)
 	return nil
 }
 
@@ -172,11 +188,25 @@ func whole(v any) any {
 // proposalOf writes an object for every operation that is read and answers with some.
 func proposalOf(folder *contract.Folder) ([]byte, error) {
 	all := map[string]proposed{}
+	var fields []string
 	for id, spec := range folder.Specs {
-		if spec.Format != contract.FormatOpenAPI {
+		var from interface {
+			Example(id string) (object map[string]any, repairs []string, ok bool)
+		}
+		var err error
+		switch spec.Format {
+		case contract.FormatOpenAPI:
+			from, err = openapi.New(folder, id)
+		case contract.FormatProtobuf:
+			from, err = protobuf.New(folder, id)
+		default:
+			for _, op := range folder.Scope.Operations {
+				if op.Spec == id {
+					fields = append(fields, op.ID)
+				}
+			}
 			continue
 		}
-		codec, err := openapi.New(folder, id)
 		if err != nil {
 			return nil, err
 		}
@@ -184,7 +214,7 @@ func proposalOf(folder *contract.Folder) ([]byte, error) {
 			if op.Spec != id || op.Use != contract.UseRead {
 				continue
 			}
-			if object, repairs, ok := codec.Example(op.ID); ok {
+			if object, repairs, ok := from.Example(op.ID); ok {
 				if repairs == nil {
 					repairs = []string{}
 				}
@@ -195,11 +225,145 @@ func proposalOf(folder *contract.Folder) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	out.WriteString(`# An object for each operation, from the vendor's own example, as a start for scenarios/baseline.yaml.
-# repairs says what did not fit the schema and was changed. Look at every value: change the names to made-up
+`)
+	if folder.UsesProtobuf() {
+		out.WriteString("# A .proto file has no examples, so the values of its messages are made up.\n")
+	}
+	out.WriteString(`# repairs says what did not fit the schema and was changed. Look at every value: change the names to made-up
 # ones such as example-org, and write numbers and node ids as { $id: ... }.
 `)
+	if slices.Sort(fields); len(fields) > 0 {
+		out.WriteString("# A GraphQL schema has no examples, so nothing is proposed for " + strings.Join(fields, ", ") + `. An object of
+# scenarios/baseline.yaml needs each plain field that the plugin's queries ask for: one that is missing is a gap then.
+`)
+	}
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
 	err := enc.Encode(map[string]any{"operations": all})
 	return out.Bytes(), errors.Join(err, enc.Close())
+}
+
+// byStatus proposes a case for each operation whose good answers have no body, so that its status is all that it says. The
+// values are only known to who writes the baseline. It is empty when there is none.
+func byStatus(folder *contract.Folder) ([]byte, error) {
+	cases := map[string]any{}
+	for id, spec := range folder.Specs {
+		if spec.Format != contract.FormatOpenAPI {
+			continue
+		}
+		c, err := openapi.New(folder, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, op := range folder.Scope.Operations {
+			statuses, ok := c.SaysByStatus(op.ID)
+			if op.Spec != id || op.Use != contract.UseRead || !ok {
+				continue
+			}
+			params, last := map[string]any{}, ""
+			for _, p := range c.Params(op.ID) {
+				if p.Required {
+					params[p.Name], last = strings.ToUpper(p.Name), p.Name
+				}
+			}
+			answers := map[int]any{}
+			for _, status := range statuses {
+				answers[status] = map[string]any{}
+				if last != "" {
+					answers[status] = map[string]any{last: fmt.Sprintf("%s-WITH-%d", strings.ToUpper(last), status)}
+				}
+			}
+			delete(params, last)
+			cases[op.ID] = map[string]any{"params": params, "answers": answers}
+		}
+	}
+	if len(cases) == 0 {
+		return nil, nil
+	}
+	var out bytes.Buffer
+	out.WriteString("# For conformance/cases.yaml: the good answers of these operations have no body, so the status is what they say. Give each status\n# values of scenarios/baseline.yaml that lead to it, in the place of the names in capitals.\n")
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	err := enc.Encode(map[string]any{"answers": map[string]any{"operations": cases}})
+	return out.Bytes(), errors.Join(err, enc.Close())
+}
+
+// otherParents proposes a case with another parent for each method that lists what a parent has, when the baseline has two.
+// Without one nothing shows that an emulator looks at more than whether the parent is there. It is empty when there is none.
+func otherParents(emulator fs.FS, folder *contract.Folder) ([]byte, error) {
+	const file = "scenarios/baseline.yaml"
+	data, err := fs.ReadFile(emulator, file)
+	if err != nil {
+		return nil, nil // it is not written yet
+	}
+	baseline, err := contract.ParseScenario(file, data)
+	if err != nil {
+		return nil, nil // scenario check says what is wrong with it
+	}
+	cases := map[string]any{}
+	for id, spec := range folder.Specs {
+		if spec.Format != contract.FormatProtobuf {
+			continue
+		}
+		c, err := protobuf.New(folder, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, op := range folder.Scope.Operations {
+			hasParent := slices.ContainsFunc(c.Params(op.ID), func(p codec.Param) bool { return p.Name == "parent" })
+			if op.Spec != id || op.Use != contract.UseRead || !hasParent {
+				continue
+			}
+			for _, r := range folder.Config.Resources {
+				if r.Parent == "" || r.Schema == "" || len(c.PlacesOf(op.ID, r.Schema, true)) != 1 {
+					continue
+				}
+				if parent, empty := otherParent(baseline, folder.Config.Resources, r); parent != "" {
+					expect := map[string]any{"resource": r.Name, "parent": parent}
+					if empty {
+						expect["empty"] = true
+					}
+					cases[op.ID] = map[string]any{"params": map[string]any{"parent": parent}, "expect": expect}
+				}
+			}
+		}
+	}
+	if len(cases) == 0 {
+		return nil, nil
+	}
+	var out bytes.Buffer
+	out.WriteString("# A start for conformance/cases/other-parent.yaml: without a case for a second parent nothing shows that the emulator follows\n# it. Add what else the method needs, and take the parent that cases.yaml does not have.\n")
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	err = enc.Encode(map[string]any{"cases": map[string]any{"apiVersion": "harness.ccf.dev/v1alpha1", "kind": "ConformanceCases", "operations": cases}})
+	return out.Bytes(), errors.Join(err, enc.Close())
+}
+
+// otherParent finds a parent beside the first one that has objects of a resource: one without any, or else with others.
+func otherParent(baseline *contract.Scenario, all []contract.Resource, of contract.Resource) (parent string, empty bool) {
+	var having, without []string
+	for _, entry := range baseline.State[of.Name] {
+		if entry.Object != nil && entry.Parent != "" && !slices.Contains(having, entry.Parent) {
+			having = append(having, entry.Parent)
+		}
+	}
+	for _, r := range all {
+		if r.Name != of.Parent || len(r.Key) != 1 {
+			continue
+		}
+		for _, entry := range baseline.State[r.Name] {
+			if name, _ := entry.Object[r.Key[0]].(string); name != "" && entry.Repeat == 0 && r.Parent == "" && !slices.Contains(having, name) {
+				without = append(without, name)
+			}
+		}
+	}
+	switch {
+	case len(having) == 0:
+		return "", false
+	case len(without) > 0:
+		return without[0], true
+	case len(having) > 1:
+		return having[1], false
+	}
+	return "", false
 }

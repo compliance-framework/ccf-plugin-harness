@@ -59,3 +59,13 @@ func levels(findings []codec.Finding) []contract.Finding {
 	}
 	return out
 }
+
+// overLimit gives the name of the limit of the harness that a message is over, by the findings of its codec; empty for none.
+func overLimit(findings []codec.Finding) string {
+	for _, f := range findings {
+		if f.Kind == codec.OverLimit {
+			return f.Rule
+		}
+	}
+	return ""
+}
