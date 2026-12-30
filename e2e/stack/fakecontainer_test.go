@@ -189,12 +189,17 @@ func (f *fake) unlocked() error {
 	return errors.Join(f.save(), syscall.Flock(int(f.lock.Fd()), syscall.LOCK_UN))
 }
 
+// save replaces the file in one step, so that a fake which is killed while it writes leaves the old one, and not an empty one.
 func (f *fake) save() error {
 	data, err := json.Marshal(f.fakeState)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(f.dir, "state.json"), data, 0o600)
+	name := filepath.Join(f.dir, "state.json")
+	if err := os.WriteFile(name+".new", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(name+".new", name)
 }
 
 func at(list []fakeThing, id string) int {

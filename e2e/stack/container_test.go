@@ -372,6 +372,7 @@ func TestContainerAnswers(t *testing.T) {
 func TestChoose(t *testing.T) {
 	c, dir := fakeContainer(t)
 	bin := strings.Split(os.Getenv("PATH"), ":")[0]
+	t.Setenv("PATH", bin) // this machine can have a docker of its own
 	docker := func(text string) {
 		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n"+text+"\n"), 0o755); err != nil {
 			t.Fatal(err)
