@@ -21,10 +21,14 @@
     "error"
   ],
   "properties": {
-    "seq": {"type": "integer", "minimum": 1},
-    "time": {"type": "string", "format": "date-time"},
-    "durationMs": {"type": "integer", "minimum": 0},
-    "mode": {"type": "string", "enum": ["endpoint", "forward"]},
+    "seq": {"description": "The number of the exchange. Other reports name an exchange by it", "type": "integer", "minimum": 1},
+    "time": {"description": "When the request came", "type": "string", "format": "date-time"},
+    "durationMs": {"description": "From the request until the answer was judged", "type": "integer", "minimum": 0},
+    "mode": {
+      "description": "By which listener the request came: endpoint, or forward for a client that has the vendor's own address",
+      "type": "string",
+      "enum": ["endpoint", "forward"]
+    },
     "case": {"description": "The conformance case that made the request", "type": "string"},
     "spec": {"description": "Empty when no specification answers for the address", "type": "string"},
     "op": {"description": "Empty when the operation is unknown", "type": "string"},
@@ -43,11 +47,12 @@
       ]
     },
     "request": {
+      "description": "What the client sent, by its names",
       "type": "object",
       "additionalProperties": false,
       "required": ["method", "host", "path", "query", "headers", "fields", "otherFields", "auth"],
       "properties": {
-        "method": {"type": "string"},
+        "method": {"description": "The HTTP method", "type": "string"},
         "host": {"description": "The vendor's host", "type": "string"},
         "path": {
           "description": "Of the operation, as the specification writes it, such as /orgs/{org}. As it was sent when the operation is unknown, but for what has the shape of a credential",
@@ -66,6 +71,7 @@
           "minimum": 0
         },
         "auth": {
+          "description": "How the client signed in",
           "type": "object",
           "additionalProperties": false,
           "required": ["kind", "scheme", "wellFormed"],
@@ -78,7 +84,7 @@
               "description": "In lower case; empty when there is no Authorization header, other when it is none that is known",
               "type": "string"
             },
-            "wellFormed": {"type": "boolean"}
+            "wellFormed": {"description": "The credential has the form that the scope and harness.yaml want", "type": "boolean"}
           }
         },
         "values": {
@@ -88,10 +94,18 @@
           "required": ["headers", "body", "truncated"],
           "properties": {
             "path": {"description": "As it was sent", "type": "string"},
-            "query": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
-            "headers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+            "query": {
+              "description": "Every parameter with its values",
+              "type": "object",
+              "additionalProperties": {"type": "array", "items": {"type": "string"}}
+            },
+            "headers": {
+              "description": "Every header with its values",
+              "type": "object",
+              "additionalProperties": {"type": "array", "items": {"type": "string"}}
+            },
             "body": {"description": "null when there is none; a text when it is no JSON, or when truncated"},
-            "truncated": {"type": "boolean"}
+            "truncated": {"description": "The body was longer than what a record holds", "type": "boolean"}
           }
         }
       }
@@ -102,12 +116,12 @@
       "additionalProperties": false,
       "required": ["status", "fault", "headers", "fields", "otherFields"],
       "properties": {
-        "status": {"type": "integer"},
+        "status": {"description": "The HTTP status", "type": "integer"},
         "fault": {"description": "The emulator says that it was told to answer so", "type": "boolean"},
         "errors": {"description": "GraphQL: how many errors an answer with the status 200 has", "type": "integer", "minimum": 1},
-        "headers": {"type": "array", "items": {"type": "string"}},
-        "fields": {"type": "array", "items": {"type": "string"}},
-        "otherFields": {"type": "integer", "minimum": 0},
+        "headers": {"description": "The names of its headers", "type": "array", "items": {"type": "string"}},
+        "fields": {"description": "As for the request", "type": "array", "items": {"type": "string"}},
+        "otherFields": {"description": "As for the request", "type": "integer", "minimum": 0},
         "values": {
           "description": "Only at the log level debug",
           "type": "object",
@@ -115,23 +129,39 @@
           "required": ["headers", "body", "truncated"],
           "properties": {
             "path": {"description": "As it was sent", "type": "string"},
-            "query": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
-            "headers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+            "query": {
+              "description": "Every parameter with its values",
+              "type": "object",
+              "additionalProperties": {"type": "array", "items": {"type": "string"}}
+            },
+            "headers": {
+              "description": "Every header with its values",
+              "type": "object",
+              "additionalProperties": {"type": "array", "items": {"type": "string"}}
+            },
             "body": {"description": "null when there is none; a text when it is no JSON, or when truncated"},
-            "truncated": {"type": "boolean"}
+            "truncated": {"description": "The body was longer than what a record holds", "type": "boolean"}
           }
         }
       }
     },
     "findings": {
+      "description": "What was wrong; empty when nothing was",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["kind", "level", "at", "rule"],
         "properties": {
-          "kind": {"type": "string"},
-          "level": {"type": "string", "enum": ["fail", "record"]},
+          "kind": {
+            "description": "What sort of mistake it is, such as res.body-invalid. contract/bar.yaml has all of them",
+            "type": "string"
+          },
+          "level": {
+            "description": "fail: it makes the exchange a violation. record: it is only listed",
+            "type": "string",
+            "enum": ["fail", "record"]
+          },
           "at": {
             "description": "Where: a JSON pointer in the body, with * for a name that the specification does not declare unless the log level is debug, or query/<name>, path/<name>, header/<name>, status",
             "type": "string"
@@ -145,7 +175,10 @@
       "type": ["object", "null"],
       "additionalProperties": false,
       "required": ["op", "fields"],
-      "properties": {"op": {"type": "string"}, "fields": {"type": "array", "items": {"type": "string"}}}
+      "properties": {
+        "op": {"description": "The operation without a handler", "type": "string"},
+        "fields": {"description": "GraphQL: the fields without a resolver", "type": "array", "items": {"type": "string"}}
+      }
     },
     "goodFor": {
       "description": "Of an answer with a token: the seconds until it expires, as expires_in says",

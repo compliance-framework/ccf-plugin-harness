@@ -1,0 +1,155 @@
+# The end-to-end stack. `harness env up ccf-e2e` writes this file to DIR/emu and starts it, with every variable set. On its
+# own it does not start. Nothing in it is a secret: those come as variables, made anew for each stack.
+#
+# With Apple's container there is no compose, and the harness reads this file itself: services.go. What only that engine needs
+# stands in x-container, which compose does not look at:
+#   memory   the limit of the service, each of which is a virtual machine there
+#   root     the user is root, who is so in that machine only
+#   files    a folder in the container, in the place of the binds. It gets the files of "in" before the program begins
+#   out      a folder that is copied to DIR when the service answers
+#   command  in the place of the one above, and args behind it
+#   relay    ADDRESS=URL: the container has the API at ADDRESS, and `harness env wait` sends on what comes there. Each container
+#            has a clock of its own, and the API refuses evidence that is ahead of its one: internal/relay
+# The HOST variables are the names of services by default. That engine has no names for them, and gives their addresses.
+name: ccf-harness-e2e
+
+# Down takes away what has the id of its start, and nothing else.
+x-start: &start
+  ccf-harness.start: ${HARNESS_E2E_START:?}
+
+networks:
+  default:
+    labels: *start
+  # The agent is in this one alone, which has no way out: a plugin whose client does not take the proxy ends here, and not at the
+  # vendor. What it talks to is in the default one too, because a port of this machine leads to nothing that is in this one only.
+  # Apple's container has one network for all, and that is closed.
+  closed:
+    internal: true
+    labels: *start
+
+services:
+  registry:
+    image: registry:2
+    labels: *start
+    ports: ["127.0.0.1:50000:5000"]
+    networks:
+      default: {}
+      closed: { aliases: [registry.localhost] } # the agent's client of registries takes plain HTTP from such a name
+    x-container: { memory: 256M }
+
+  postgres:
+    image: postgres:18.7 # as in the smoke test of compliance-framework/workflows
+    labels: *start
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HARNESS_E2E_DATABASE_PASSWORD:?}
+      POSTGRES_DB: ccf
+    healthcheck:
+      # With an address: the server of the image's first start has only a socket, and goes away again.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d ccf"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+    x-container: { memory: 512M }
+
+  api:
+    image: ${HARNESS_E2E_API_IMAGE:?}
+    labels: *start
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports: ["127.0.0.1:18000:8080"]
+    networks: { default: {}, closed: {} }
+    environment:
+      APP_PORT: "8080"
+      CCF_DB_DRIVER: postgres
+      CCF_DB_CONNECTION: host=${HARNESS_E2E_POSTGRES_HOST:-postgres} user=postgres password=${HARNESS_E2E_DATABASE_PASSWORD:?} dbname=ccf port=5432 sslmode=disable
+      CCF_JWT_SECRET: ${HARNESS_E2E_JWT_SECRET:?} # without a key pair the API makes one in memory
+      CCF_API_ALLOWED_ORIGINS: http://127.0.0.1:18000
+    x-container: { memory: 512M }
+
+  emulator:
+    image: ${HARNESS_E2E_EMULATOR_IMAGE:?}
+    labels: *start
+    command: ${HARNESS_E2E_EMULATOR_ARGS-}
+    user: ${HARNESS_E2E_USER:?}
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:18090:18090"]
+    volumes:
+      - { type: bind, source: "${HARNESS_E2E_DIR:?}/creds", target: /creds }
+    x-container: { memory: 512M, root: true, out: /creds }
+
+  proxy:
+    image: ${HARNESS_E2E_HARNESS_IMAGE:?}
+    labels: *start
+    entrypoint: ["/harness"]
+    command:
+      - proxy
+      - --contract=/work/emu/contract
+      - --upstream=http://${HARNESS_E2E_EMULATOR_HOST:-emulator}:18090
+      - --allow-private-upstream
+      - --creds=/work/emu/creds/creds.json
+      - --out=/work/emu/reports/${HARNESS_E2E_RUN:?}
+      - --ca-out=/work/emu/ca.pem
+      - --mode=${HARNESS_E2E_MODE:-endpoint}
+      - --listen=0.0.0.0:18080
+      - --forward=0.0.0.0:18081
+      - --name=proxy
+      - --log-level=${HARNESS_E2E_LOG_LEVEL:?}
+    user: ${HARNESS_E2E_USER:?}
+    read_only: true
+    tmpfs: [/tmp]
+    stop_grace_period: 2m # an answer can take 90 seconds, and the reports are written after it
+    ports: ["127.0.0.1:18080:18080", "127.0.0.1:18081:18081"]
+    networks: { default: {}, closed: {} }
+    volumes:
+      - { type: bind, source: "${HARNESS_E2E_DIR:?}", target: /work/emu }
+    x-container:
+      memory: 512M
+      root: true
+      files: /work/emu
+      in:
+        - { source: "${HARNESS_E2E_DIR:?}/contract", target: contract }
+        - { source: "${HARNESS_E2E_DIR:?}/creds", target: creds }
+      args: [--own-addresses]
+
+  # One container for each run, by `docker compose run`.
+  agent:
+    image: ${HARNESS_E2E_AGENT_IMAGE:?}
+    labels: *start
+    profiles: [agent]
+    networks: { closed: {} }
+    environment:
+      CCF_API_AUTH_CLIENT_ID: ${HARNESS_E2E_AGENT_CLIENT_ID-}
+      CCF_API_AUTH_CLIENT_SECRET: ${HARNESS_E2E_AGENT_CLIENT_SECRET-}
+      CCF_STATE_DIR: /tmp/ccf-agent-state
+      # A call that misses the endpoint ends in the trap. With --mode=forward that is the way in for the vendor's own hosts,
+      # with a certificate of the authority in SSL_CERT_FILE, and a trap for all others. A plugin inherits this.
+      HTTPS_PROXY: &trap http://${HARNESS_E2E_PROXY_HOST:-proxy}:18081
+      HTTP_PROXY: *trap
+      ALL_PROXY: *trap
+      https_proxy: *trap
+      http_proxy: *trap
+      all_proxy: *trap
+      NO_PROXY: &direct localhost,127.0.0.1,${HARNESS_E2E_API_HOST:-api},${HARNESS_E2E_PROXY_HOST:-proxy},${HARNESS_E2E_REGISTRY_HOST:-registry.localhost}
+      no_proxy: *direct
+      SSL_CERT_FILE: /work/emu/ca.pem
+      # The ways of Google's libraries past the proxy variables, as in `harness run`.
+      GCE_METADATA_HOST: ${HARNESS_E2E_PROXY_HOST:-proxy}:18081
+      GOOGLE_API_USE_CLIENT_CERTIFICATE: "false"
+      GOOGLE_API_USE_MTLS_ENDPOINT: never
+      GOOGLE_CLOUD_DISABLE_DIRECT_PATH: "true"
+    volumes:
+      - { type: bind, source: "${HARNESS_E2E_AGENT_CONFIG:-/dev/null}", target: /app/config.yml, read_only: true }
+      - { type: bind, source: "${HARNESS_E2E_DIR:?}/creds", target: /work/emu/creds, read_only: true }
+      - { type: bind, source: "${HARNESS_E2E_DIR:?}/ca.pem", target: /work/emu/ca.pem, read_only: true }
+    x-container:
+      memory: 2G
+      files: /work/emu
+      in:
+        - { source: "${HARNESS_E2E_AGENT_CONFIG:-/dev/null}", target: config.yml }
+        - { source: "${HARNESS_E2E_DIR:?}/creds", target: creds }
+        - { source: "${HARNESS_E2E_DIR:?}/ca.pem", target: ca.pem }
+      relay: 127.0.0.1:18000=http://${HARNESS_E2E_API_HOST:-api}:8080
+      command: [./concom, agent, -c, /work/emu/config.yml] # as in the image, with the file in the folder

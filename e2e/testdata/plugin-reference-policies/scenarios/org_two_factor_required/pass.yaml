@@ -1,0 +1,7 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: org-two-factor-required-pass, description: "An organization that requires a second factor" }
+extends: baseline
+state:
+  organization: [{ key: example-org, merge: { two_factor_requirement_enabled: true } }]
+check: { id: org_two_factor_required, outcome: pass, subject: { organization: example-org } }

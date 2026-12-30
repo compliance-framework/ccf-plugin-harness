@@ -9,8 +9,10 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,6 +47,21 @@ func TestMain(m *testing.M) {
 
 func testClient(what string, args []string) int {
 	switch what {
+	case "hold": // sends the start of some evidence to the address, says so by closing its output, and leaves its caller's group
+		at, err := url.Parse(args[0])
+		if err != nil {
+			return 9
+		}
+		conn, err := net.Dial("tcp", at.Host)
+		if err != nil {
+			return 9
+		}
+		_, _ = fmt.Fprintf(conn, "POST %s/api/evidence HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 99\r\n\r\n", at.Path)
+		_, _ = conn.Read(make([]byte, 1)) // the receiver reads the body now
+		_, _ = syscall.Setsid()
+		_, _ = os.Stdout.Close(), os.Stderr.Close()
+		_, _ = io.Copy(io.Discard, conn)
+		return 0
 	case "get": // the address, after the variables in it are filled in, and the token
 		req, err := http.NewRequest(http.MethodGet, os.ExpandEnv(args[0]), nil)
 		if err != nil {
@@ -62,6 +79,19 @@ func testClient(what string, args []string) int {
 		if resp.StatusCode != http.StatusOK {
 			return 7
 		}
+	case "teams": // the token; asks GraphQL, and does not look at what the answer has
+		req, err := http.NewRequest(http.MethodPost, os.Getenv("EMU_GRAPHQL_URL"), strings.NewReader(`{"query": "{ organization(login: \"example-org\") { teams(first: 9) { nodes { slug } } } }"}`))
+		if err != nil {
+			return 9
+		}
+		req.Header.Set("Authorization", "Bearer "+os.ExpandEnv(args[0]))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 7
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
 	case "give-up": // the address; a plugin that gets over an answer that does not come
 		c := &http.Client{Timeout: 300 * time.Millisecond}
 		req, err := http.NewRequest(http.MethodGet, os.ExpandEnv(args[0]), nil)

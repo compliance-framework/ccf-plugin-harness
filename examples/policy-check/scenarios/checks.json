@@ -1,0 +1,12 @@
+{
+  "apiVersion": "harness.ccf.dev/v1alpha1",
+  "kind": "PolicyChecks",
+  "plugin": "plugin-example",
+  "repo": "plugin-example-policies",
+  "subjects": [
+    { "type": "organization", "identityLabels": ["organization"], "labels": ["type"] }
+  ],
+  "checks": [
+    { "id": "org_settings_reviewed", "package": "compliance_framework.org_settings_reviewed", "subject": "organization", "violations": ["review_overdue"] }
+  ]
+}

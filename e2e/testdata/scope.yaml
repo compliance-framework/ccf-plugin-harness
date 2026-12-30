@@ -1,0 +1,129 @@
+# The plan of the plugin in plugin-reference, for tests. Its operations are those of the reference emulator.
+apiVersion: plugins.ccf.dev/v1alpha1
+kind: PluginScope
+metadata: { name: plugin-reference, category: scm, mode: new }
+vendor:
+  product: GitHub organizations
+  docs: [{ title: GitHub REST API, url: "https://docs.github.com/en/rest" }]
+  specs:
+    - id: rest
+      format: openapi
+      url: https://raw.githubusercontent.com/github/rest-api-description/60dbd8d9cee2f5525c96fd058bbbbbf0633108d1/descriptions/api.github.com/api.github.com.json
+      version: 60dbd8d9cee2f5525c96fd058bbbbbf0633108d1
+      sha256: 58602456601bcbc91719ab9538d251c5cd249acd4eff84d7140e3f3ca64a8979
+      licence: MIT
+      vendored: true
+    - id: graphql
+      format: graphql
+      url: https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198a1edbf70005/src/graphql/data/fpt/schema.docs.graphql
+      version: ccfc6c70f93de0ad357f5471c2198a1edbf70005
+      sha256: eaa0503910c1b5f7e03eae4cd0835d5e3c11fb7b27feebd04285ec365e634992
+      licence: CC-BY-4.0
+      vendored: true
+  auth:
+    - { kind: pat, configKeys: [token] }
+    - { kind: github-app, configKeys: [app_id, installation_id, private_key_file], exchange: apps/create-installation-access-token }
+  sdk: { language: go, modules: [github.com/bradleyfalzon/ghinstallation/v2] }
+  guidance: [vendor-guide]
+repos:
+  plugin: { name: plugin-reference, create: true }
+  policies: [{ name: plugin-reference-policies, subject: organization, create: true }]
+config:
+  - { key: base_url, type: string, role: endpoint, required: false, default: "https://api.github.com/", description: Address of the API }
+  - { key: organization, type: string, role: scope, required: true, description: Login of the organization }
+  - { key: repository, type: string, role: scope, required: true, description: Name of the repository }
+  - { key: token, type: string, role: auth, required: false, secret: true, description: Personal access token }
+  - { key: app_id, type: string, role: auth, required: false, description: Id of the App }
+  - { key: installation_id, type: string, role: auth, required: false, description: Id of the App's installation }
+  - { key: private_key_file, type: string, role: auth, required: false, description: File with the App's private key }
+emulator:
+  path: emulator
+  operations:
+    - { id: orgs/get, spec: rest, use: read, docs: "https://docs.github.com/rest/orgs/orgs#get-an-organization", pagination: none, errors: [401, 403, 404] }
+    - { id: orgs/list-members, spec: rest, use: read, docs: "https://docs.github.com/rest/orgs/members#list-organization-members", pagination: link-header, errors: [401, 403, 404, 422] }
+    - { id: teams/list, spec: rest, use: read, docs: "https://docs.github.com/rest/teams/teams#list-teams", pagination: link-header, errors: [401, 403, 404] }
+    - { id: repos/get-content, spec: rest, use: read, docs: "https://docs.github.com/rest/repos/contents#get-repository-content", pagination: none, errors: [401, 403, 404] }
+    - { id: orgs/list, spec: rest, use: read, docs: "https://docs.github.com/rest/orgs/orgs#list-organizations", pagination: link-header, errors: [401, 403] }
+    - { id: Query.organization, spec: graphql, use: read, docs: "https://docs.github.com/graphql/reference/queries#organization", pagination: graphql-connection, fields: [Organization.ipAllowListEntries, Organization.teams], errors: [401] }
+    - { id: Query.node, spec: graphql, use: read, docs: "https://docs.github.com/graphql/reference/queries#node", pagination: none, fields: [IpAllowListEntry.name], errors: [401] }
+    - { id: apps/create-installation-access-token, spec: rest, use: auth, docs: "https://docs.github.com/rest/apps/apps#create-an-installation-access-token-for-an-app", pagination: none, errors: [401, 403, 404, 422] }
+  faults: [rate-limit, server-error]
+subjects:
+  - type: organization
+    template:
+      name: reference-organization
+      title: "Organization {{ .organization }}"
+      description: "The organization {{ .organization }}"
+      purpose: An organization that is monitored
+      labels: [{ key: organization, description: Login of the organization }]
+    identityLabels: [organization]
+    input: { schema: schemas/input/organization.schema.json, goldens: testdata/golden/organization }
+    fields:
+      - { path: settings.two_factor_requirement_enabled, type: boolean, from: [orgs/get] }
+      - { path: known, type: boolean, from: [orgs/list] }
+      - { path: "members[].role", type: string, from: [orgs/list-members] }
+      - { path: "teams[].slug", type: string, from: [teams/list, Query.organization] }
+      - { path: "addresses[].name", type: string, from: [Query.organization, Query.node], absentWhen: The address has no name }
+  - type: repository
+    template:
+      name: reference-repository
+      title: "Repository {{ .organization }}/{{ .repository }}"
+      description: "The repository {{ .repository }} of {{ .organization }}"
+      purpose: A repository that is monitored
+      labels: [{ key: organization, description: Login of the organization }, { key: repository, description: Name of the repository }]
+    identityLabels: [organization, repository]
+    input: { schema: schemas/input/repository.schema.json, goldens: testdata/golden/repository }
+    fields:
+      - { path: code_owners, type: string, from: [repos/get-content], absentWhen: The repository has no such file }
+checks:
+  - id: org_two_factor_required
+    repo: plugin-reference-policies
+    subject: organization
+    title: The organization requires a second factor
+    practice: authentication
+    why: A stolen password must not be enough to sign in
+    inputs: [settings.two_factor_requirement_enabled]
+    violations: [{ id: two_factor_not_required, when: A second factor is not required }]
+    cwe: [CWE-308]
+    risk: { likelihood: high, impact: high }
+    parameters: []
+    scenarios: { pass: An organization that requires it, fail: An organization that does not }
+  - id: org_owners_limited
+    repo: plugin-reference-policies
+    subject: organization
+    title: The organization has few owners
+    practice: least-privilege
+    why: An owner can change everything
+    inputs: ["members[].role"]
+    violations: [{ id: too_many_owners, when: There are more than max_owners }]
+    cwe: [CWE-250]
+    risk: { likelihood: moderate, impact: high }
+    parameters: [{ key: max_owners, type: integer, default: 3, description: How many owners are allowed }]
+    scenarios: { pass: An organization with three owners, fail: An organization with four }
+  - id: org_addresses_named
+    repo: plugin-reference-policies
+    subject: organization
+    title: Every allowed address has a name
+    practice: network
+    why: Nobody can tell whether an address without a name is still needed
+    inputs: ["addresses[].name"]
+    violations: [{ id: address_without_name, when: An allowed address has no name, cwe: [CWE-1059] }]
+    cwe: [CWE-1059]
+    risk: { likelihood: low, impact: moderate }
+    parameters: []
+    scenarios: { pass: Allowed addresses with names, fail: An allowed address without one }
+  - id: repo_code_owners_present
+    package: compliance_framework.code_owners # another name than the id gives
+    repo: plugin-reference-policies
+    subject: repository
+    title: The repository says who owns its code
+    practice: review
+    why: A change has to be seen by someone who knows the code
+    inputs: [code_owners]
+    violations: [{ id: no_code_owners, when: There is no CODEOWNERS file }]
+    cwe: [CWE-1059]
+    risk: { likelihood: low, impact: low }
+    parameters: []
+    scenarios: { pass: A repository with the file, fail: A repository without it }
+skipped: []
+fidelityRisks: []

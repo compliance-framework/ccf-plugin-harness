@@ -1,0 +1,37 @@
+{
+  "apiVersion": "harness.ccf.dev/v1alpha1",
+  "kind": "PolicyChecks",
+  "plugin": "plugin-github-settings",
+  "repo": "plugin-github-settings-policies",
+  "manifest": {
+    "commit": "3333333333333333333333333333333333333333",
+    "sha256": "b8a52fe205a21cedd41142f3a0f95149a4bcdcb9af3d5c327ffa2bbb2d741364"
+  },
+  "subjects": [
+    {
+      "type": "organization",
+      "identityLabels": [
+        "organization"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "gh_org_mfa_enabled",
+      "package": "compliance_framework.mfa_enabled",
+      "subject": "organization",
+      "violations": [
+        "mfa_not_enforced",
+        "mfa_setting_not_visible"
+      ]
+    },
+    {
+      "id": "gh_org_public_repos",
+      "package": "compliance_framework.public_repos",
+      "subject": "organization",
+      "violations": [
+        "public_repos_present"
+      ]
+    }
+  ]
+}

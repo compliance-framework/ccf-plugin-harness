@@ -2,8 +2,20 @@
 version: 2
 
 builds:
-  - main: ./cmd/harness
+  - id: harness
+    main: ./cmd/harness
     binary: harness
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version=v{{ .Version }}"]
+  # A module of its own. `harness policy check` looks for it beside harness, and refuses one of another release.
+  - id: harness-policy
+    dir: policycheck
+    main: ./harness-policy
+    binary: harness-policy
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin]

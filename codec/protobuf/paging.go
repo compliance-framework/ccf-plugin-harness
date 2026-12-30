@@ -3,8 +3,10 @@ package protobuf
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
@@ -54,14 +56,49 @@ func pagingOf(op *operation, names contract.PageParams) (codec.Paging, error) {
 	return codec.Paging{Cursor: cursor.JSONName(), Size: size.JSONName(), Next: "/" + next.JSONName()}, nil
 }
 
-// nextPage tells whether a request asks for a page after the first. A body that cannot be read is the matter of the check.
-func (c *Codec) nextPage(id string, req *codec.Request) bool {
-	op := c.operations[id]
+// page tells which page of which list a request asks for. The list is all that the request says beside the page and its size.
+// A body that cannot be read is the matter of the check.
+func (c *Codec) page(id string, req *codec.Request) codec.Page {
+	out, op := codec.Page{List: id}, c.operations[id]
 	if op == nil || op.Pagination == contract.PaginationNone {
-		return false
+		return out
 	}
 	m := c.request(op, req)
-	return m != nil && m.Get(fieldOf(op.method.Input(), op.paging.Cursor)).String() != ""
+	if m == nil {
+		return out
+	}
+	cursor := fieldOf(op.method.Input(), op.paging.Cursor)
+	out.At = m.Get(cursor).String()
+	list := proto.Clone(m).ProtoReflect()
+	list.Clear(cursor)
+	list.Clear(fieldOf(op.method.Input(), op.paging.Size))
+	if of, err := (proto.MarshalOptions{Deterministic: true}).Marshal(list.Interface()); err == nil {
+		out.Of = string(of)
+	}
+	var names []string
+	for field := range list.Range {
+		names = append(names, field.JSONName())
+	}
+	slices.Sort(names)
+	out.Names = strings.Join(names, ", ") // one of them is the parent of the list, and nothing tells which
+	out.Filter = out.Names
+	return out
+}
+
+// Next implements codec.Pager.
+func (c *Codec) Next(id string, _ *codec.Request, resp *codec.Response) []string {
+	op := c.operations[id]
+	if op == nil || op.Pagination == contract.PaginationNone {
+		return nil
+	}
+	messages, ok := c.good(op, resp)
+	if !ok || len(messages) != 1 {
+		return nil
+	}
+	if next := messages[0].Get(fieldOf(op.method.Output(), strings.TrimPrefix(op.paging.Next, "/"))).String(); next != "" {
+		return []string{next}
+	}
+	return nil
 }
 
 // More implements codec.Pager.

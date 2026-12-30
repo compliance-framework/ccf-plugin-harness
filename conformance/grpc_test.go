@@ -576,6 +576,7 @@ const timesOfNorth = `{ "*.time": { depots/north/crates/open: "2026-01-10T08:00:
 // What stands beside an object in its message is held against that object, and not against the whole stream.
 func TestWhatAStreamHasBesideAnObject(t *testing.T) {
 	const times = timesOfNorth
+	const formOfAKey = "A key is written as in a scenario: that of an object with a parent has the parent's before it, as PARENT/KEY"
 	const id, value = "depot.v1.Depot/WatchCrates/valid/bearer", "2026-01-10T08:00:00Z"
 	change := func(all []kit.Object, do func(first, last kit.Object)) []kit.Object {
 		do(all[0], all[len(all)-1])
@@ -598,8 +599,9 @@ func TestWhatAStreamHasBesideAnObject(t *testing.T) {
 			return append(all[:2:2], append([]kit.Object{{"time": value}}, all[2:]...)...)
 		}, "message 3 of the stream has nothing at /crate, and every message has to have an object there"},
 		"no value of one":               {strings.Replace(times, `, depots/north/crates/c-4: "2026-01-12T08:00:00Z"`, "", 1), nil, "expect: *.time under fields has no value for depots/north/crates/c-4, and that object has the field beside it: only one that does not have it is left out"},
-		"a key that is written wrong":   {strings.Replace(times, "depots/north/crates/c-4", "depots/north/crates/c-5", 1), nil, "expect: *.time under fields has a value for depots/north/crates/c-5, which is no object of the answer"},
-		"one of another object":         {strings.Replace(times, " } }", ", depots/south/crates/x: y } }", 1), nil, "expect: *.time under fields has a value for depots/south/crates/x, which is no object of the answer"},
+		"a key that is written wrong":   {strings.Replace(times, "depots/north/crates/c-4", "depots/north/crates/c-5", 1), nil, "expect: *.time under fields has a value for depots/north/crates/c-5, which is no object of the answer. " + formOfAKey},
+		"a key without its parent's":    {strings.Replace(times, "depots/north/crates/c-4", "c-4", 1), nil, "expect: *.time under fields has a value for c-4, which is no object of the answer. " + formOfAKey},
+		"one of another object":         {strings.Replace(times, " } }", ", depots/south/crates/x: y } }", 1), nil, "expect: *.time under fields has a value for depots/south/crates/x, which is no object of the answer. " + formOfAKey},
 		"a list":                        {`{ "*.time": [x] }`, nil, "expect: *.time under fields has to have a value for each object, by its key"},
 		"a field that is in no message": {`{ time: x }`, nil, "/time is not as expect has it"},
 	} {

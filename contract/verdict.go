@@ -70,11 +70,11 @@ const (
 
 // Bar is the fidelity bar: which verdicts and which findings fail a run.
 type Bar struct {
-	APIVersion string `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
-	Kind       string `json:"kind" enum:"FidelityBar"`
+	APIVersion string `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
+	Kind       string `json:"kind" enum:"FidelityBar" doc:"What the file is"`
 	Version    int    `json:"version" min:"1" doc:"Goes up with every change of a value"`
 	Verdicts   struct {
-		Fail []Verdict `json:"fail" list:"nonempty unique" enum:"unknown-operation|unscoped-operation|not-implemented|request-violation|response-violation"`
+		Fail []Verdict `json:"fail" list:"nonempty unique" enum:"unknown-operation|unscoped-operation|not-implemented|request-violation|response-violation" doc:"Each of these fails a run. Only ok is not among them"`
 	} `json:"verdicts" doc:"The verdicts that fail a run"`
 	Findings map[string]string `json:"findings" enum:"fail|record" doc:"fail: the finding makes the exchange a violation. record: it is only listed. Every kind is here"`
 }

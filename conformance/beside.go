@@ -164,7 +164,14 @@ func (o *outcome) unseen(path string, value any) {
 		}
 		return
 	}
-	o.wary = append(o.wary, "/"+o.known.path(path)+": beside the list, and not compared; fields of expect can give the value")
+	how := ""
+	if step, name, _ := strings.Cut(path, "."); name != "" && strings.Trim(step, "0123456789") == "" {
+		how = `. at of expect leads to one item of a list: without key, and with the place in the item for at, every item is compared, and fields can have "*.` + o.known.path(name) + `" with a value for each object by its key`
+	}
+	if name, ofEach := strings.CutPrefix(path, "*."); ofEach {
+		how = ` for each object by its key: fields: { "*.` + o.known.path(name) + `": { KEY: VALUE } }`
+	}
+	o.wary = append(o.wary, "/"+o.known.path(path)+": beside the list, and not compared; fields of expect can give the value"+how)
 }
 
 // isCount tells whether a field beside a list counts all objects, by the names that are usual.

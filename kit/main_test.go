@@ -17,9 +17,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/offline"
+	"github.com/compliance-framework/ccf-plugin-harness/kit/auth"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
 
@@ -192,5 +195,60 @@ func TestFilesOfOthersStay(t *testing.T) {
 	}
 	if block, _ := pem.Decode([]byte(first["app-key.pem"])); block == nil {
 		t.Error("the key cannot be read")
+	}
+}
+
+// Whoever waits for creds.json is not to find that of an emulator that ran before. So the old files go before anything
+// else is done, also before the contract files are read, and those of somebody else stay.
+func TestTheOldFilesGoFirst(t *testing.T) {
+	dir := t.TempDir()
+	signIn := contract.SignIn{Kinds: []string{contract.AuthJWTBearer}, JWT: &contract.JWTCall{}}
+	write := func(name string) {
+		t.Helper()
+		issuer, err := auth.NewIssuer(signIn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := issuer.Write(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("creds.json") // with a key alone
+	signIn.JWT.CredentialsFile = contract.GoogleServiceAccount
+	write("creds.json") // and with the file of Google's libraries
+	names := func() (out []string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range entries {
+			out = append(out, one.Name())
+		}
+		return out
+	}
+	if got := names(); !slices.Equal(got, []string{"app-key.pem", "client-key.pem", "creds.json", "service-account.json"}) {
+		t.Fatalf("the test begins with %v", got)
+	}
+	start := func(args ...string) {
+		t.Helper()
+		args = append(args, "--listen", "127.0.0.1:0", "--creds-out", filepath.Join(dir, "creds.json"))
+		if code := run(t.Context(), flag.NewFlagSet("emulator", flag.ContinueOnError), args, fstest.MapFS{}, func(*Server) {}, io.Discard); code != 2 {
+			t.Errorf("exit code %d without contract files", code)
+		}
+	}
+	if start("--check"); len(names()) != 4 {
+		t.Errorf("--check, which writes nothing, leaves %v", names())
+	}
+	if start(); len(names()) != 0 {
+		t.Errorf("a start leaves %v", names())
+	}
+	theirs := []string{"app-key.pem", "client-key.pem", "creds.json", "service-account.json"}
+	for _, name := range theirs {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"type": "service_account", "client_email": "a@example.com"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if start(); !slices.Equal(names(), theirs) {
+		t.Errorf("of the files of somebody else only %v are left", names())
 	}
 }

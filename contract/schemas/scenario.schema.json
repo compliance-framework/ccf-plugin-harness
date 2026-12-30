@@ -21,15 +21,26 @@
     }
   ],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["Scenario"]},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["Scenario"]},
     "metadata": {
+      "description": "What the scenario is called, and what it is for",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "description"],
       "properties": {
-        "name": {"type": "string", "pattern": "^[a-z0-9]+([_-][a-z0-9]+)*$", "maxLength": 120},
-        "description": {"type": "string", "pattern": "^[^\\n\\r|<>@]+$", "maxLength": 400}
+        "name": {
+          "description": "What it is called, for a reader. --scenario and POST /_emu/reset take the name of its file",
+          "type": "string",
+          "pattern": "^[a-z0-9]+([_-][a-z0-9]+)*$",
+          "maxLength": 120
+        },
+        "description": {
+          "description": "The state in one line, for a reader",
+          "type": "string",
+          "pattern": "^[^\\n\\r|<>@]+$",
+          "maxLength": 400
+        }
       }
     },
     "extends": {"description": "The scenario this one is applied on", "type": "string", "enum": ["baseline"]},
@@ -44,13 +55,38 @@
       "additionalProperties": false,
       "required": ["id", "outcome", "subject"],
       "properties": {
-        "id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
-        "outcome": {"type": "string", "enum": ["pass", "fail"]},
+        "id": {
+          "description": "The check, as the plan calls it",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "maxLength": 63
+        },
+        "outcome": {
+          "description": "What its policy has to find for the subject. For harness policy check it can be skip too, when the skip_reason of the policy has to hold, and not-sent, when the plugin may send nothing of the policy, because it could not read the data",
+          "type": "string",
+          "enum": ["pass", "fail", "skip", "not-sent"]
+        },
         "subject": {
           "description": "The identity labels of the subject",
           "type": "object",
           "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
           "additionalProperties": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}
+        },
+        "at": {
+          "description": "The time that the policy takes for the present one. Only the policy gets it, and not the plugin. Without it the outcome is that of the evidence that was sent. It does not go with not-sent",
+          "type": "string",
+          "format": "date-time"
+        },
+        "as": {
+          "description": "For harness policy check: the credential of auth, by its name, that the plugin signs in with in this scenario. It stands in the place of the one that may do everything, in ${EMU_TOKEN} and the other variables with a credential",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "maxLength": 63
+        },
+        "agent": {
+          "description": "For harness policy check: the plugin has to end with an error, such as one that sends what it could read, and says at the end what it could not. What it sent is judged as in any other scenario. Without it such a run is not judged",
+          "type": "string",
+          "enum": ["fails"]
         }
       }
     },
@@ -62,8 +98,14 @@
         "additionalProperties": false,
         "required": ["token", "permissions"],
         "properties": {
-          "token": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+          "token": {
+            "description": "The name of the credential. creds.json has its value under actors",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "maxLength": 63
+          },
           "permissions": {
+            "description": "By area of the vendor's product, how much it may do there. An area that is not listed is not limited. Handlers ask for it",
             "type": "object",
             "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
             "additionalProperties": {"type": "string", "enum": ["none", "read", "write", "admin"]}
@@ -93,7 +135,12 @@
               "pattern": "^[^\\n\\r]+$",
               "maxLength": 1000
             },
-            "parent": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+            "parent": {
+              "description": "The key of the object that a new one belongs to, for a resource with a parent",
+              "type": "string",
+              "pattern": "^[^\\n\\r]+$",
+              "maxLength": 1000
+            },
             "repeat": {
               "description": "Adds the object this many times; {{n}} counts from 1",
               "type": "integer",
@@ -106,16 +153,17 @@
               "additionalProperties": {}
             },
             "merge": {
-              "description": "A JSON merge patch on the object that has the key",
+              "description": "A JSON merge patch on the object that has the key. A null takes the field away; a field that is required and null needs a whole object",
               "type": "object",
               "additionalProperties": {}
             },
-            "remove": {"type": "boolean"}
+            "remove": {"description": "Takes the object with the key away", "type": "boolean"}
           }
         }
       }
     },
     "faults": {
+      "description": "Failures that the emulator plays",
       "type": "array",
       "items": {
         "type": "object",

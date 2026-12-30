@@ -8,11 +8,21 @@
     "additionalProperties": false,
     "required": ["round", "check", "repo", "policy", "labels", "expect", "scenario"],
     "properties": {
-      "round": {"type": "integer", "minimum": 1},
-      "check": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
-      "repo": {"type": "string", "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*-policies$", "maxLength": 100},
+      "round": {"description": "The round whose evidence has to show it", "type": "integer", "minimum": 1},
+      "check": {
+        "description": "The check, by its id in the plan",
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+        "maxLength": 63
+      },
+      "repo": {
+        "description": "The policy repo that the check is in",
+        "type": "string",
+        "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*-policies$",
+        "maxLength": 100
+      },
       "policy": {
-        "description": "The package of the check's policy",
+        "description": "The package of the check's policy, which is the label _policy on the evidence",
         "type": "string",
         "pattern": "^compliance_framework(\\.[a-z][a-z0-9_]*)+$"
       },
@@ -22,8 +32,12 @@
         "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
         "additionalProperties": {"type": "string"}
       },
-      "expect": {"type": "string", "enum": ["pass", "fail"]},
-      "scenario": {"type": "string"}
+      "expect": {
+        "description": "pass wants evidence that is satisfied, fail wants evidence that is not-satisfied",
+        "type": "string",
+        "enum": ["pass", "fail"]
+      },
+      "scenario": {"description": "The file with the scenario, in the policy repo", "type": "string"}
     }
   }
 }

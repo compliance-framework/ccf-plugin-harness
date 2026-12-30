@@ -1,0 +1,22 @@
+{
+  "protocol": 4,
+  "bundles": {
+    "b": "eA=="
+  },
+  "documents": {
+    "in": {
+      "id": 12345678901234567890
+    },
+    "data": {}
+  },
+  "evaluations": [
+    {
+      "bundle": "b",
+      "input": "in",
+      "data": "data",
+      "times": [
+        "2026-01-17T09:00:00.000000001Z"
+      ]
+    }
+  ]
+}

@@ -14,23 +14,32 @@
         "additionalProperties": false,
         "required": ["verdict", "spec", "op", "fields", "count", "sampleSeq", "sample"],
         "properties": {
-          "verdict": {"type": "string", "enum": ["unknown-operation", "unscoped-operation", "not-implemented"]},
-          "spec": {"type": "string"},
-          "op": {"type": "string"},
-          "fields": {"type": "array", "items": {"type": "string"}},
-          "count": {"type": "integer", "minimum": 1},
+          "verdict": {
+            "description": "Which of the three it is: not in the specification, not in the plan, or without a handler",
+            "type": "string",
+            "enum": ["unknown-operation", "unscoped-operation", "not-implemented"]
+          },
+          "spec": {"description": "The id of the specification; empty when none answers for the address", "type": "string"},
+          "op": {"description": "The operation; empty when the call is in no specification", "type": "string"},
+          "fields": {
+            "description": "GraphQL: the fields that are not in the scope, or have no resolver",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "count": {"description": "How many calls there were", "type": "integer", "minimum": 1},
           "sampleSeq": {
             "description": "The seq of the sample's record; 0 for a call to a host that is not mapped, which has none",
             "type": "integer",
             "minimum": 0
           },
           "sample": {
+            "description": "The first of them",
             "type": "object",
             "additionalProperties": false,
             "required": ["method", "host", "path", "query"],
             "properties": {
-              "method": {"type": "string"},
-              "host": {"type": "string"},
+              "method": {"description": "The HTTP method", "type": "string"},
+              "host": {"description": "The host that the client meant", "type": "string"},
               "path": {"description": "As in a record of the transcript", "type": "string"},
               "query": {"description": "The names of its parameters", "type": "array", "items": {"type": "string"}}
             }

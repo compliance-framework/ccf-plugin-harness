@@ -32,6 +32,7 @@ type Request struct {
 	server    *Server
 	base      string // what the client's address has before the path
 	path      string // escaped, without the query
+	split     bool   // Cut gave a page with a Link header that is shorter than was asked for
 	message   *call  // of a protobuf specification, which makes a message of an answer
 }
 

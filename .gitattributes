@@ -1,3 +1,5 @@
 contract/schemas/*.json linguist-generated
 **/spec/*.json linguist-generated
 **/spec.lock linguist-generated
+docs/formats/*.md linguist-generated
+docs/commands.md linguist-generated

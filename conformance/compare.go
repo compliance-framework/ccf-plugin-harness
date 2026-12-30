@@ -90,7 +90,9 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 		}
 		instead := d.instead(op, expect)
 		list, others, err := itemsOf(body, expect, instead...)
-		if err != nil {
+		if err != nil && d.protos[op.Spec] == nil {
+			return ofList(err.Error())
+		} else if err != nil {
 			return err.Error()
 		}
 		if note := otherKinds(body, expect.At, instead); note != "" {
@@ -130,6 +132,7 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 			o.wary = append(o.wary, at+": the emulator stores no such field of the "+expect.Resource+", so it was not compared; as in expect can say which one it is")
 		}
 	}
+	stored := slices.Clone(want)
 	for i := range want {
 		want[i] = d.shown(op, pages[0], want[i], expect)
 	}
@@ -139,11 +142,19 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 		return sameObjects(want, items, d.resource(expect.Resource).Key, o.known) + ", and nothing in the answer leads to a next page"
 	}
 	if apart, isStream := beside["*"].(each); isStream {
-		return o.compareEach(want, keys, items, apart, expect.Fields, d.resource(expect.Resource).Key, d.protos[op.Spec] != nil)
+		reason := o.compareEach(want, keys, items, apart, expect.Fields, d.resource(expect.Resource).Key, d.protos[op.Spec] != nil)
+		if d.protos[op.Spec] == nil {
+			reason = ofList(reason)
+		}
+		return reason
 	}
 	if reason := sameObjects(want, items, d.resource(expect.Resource).Key, o.known); reason != "" {
 		if at := inside(want, items); expect.Key != "" && expect.At == "" && at != "" {
 			reason += ". The answer has an object like it at " + o.known.pointer(at) + ": at: " + o.known.pointer(at) + " in expect says that this is the one"
+		}
+		if at := insideEach(stored, items); expect.Key == "" && expect.At == "" && at != "" {
+			at = o.known.pointer(at)
+			reason += ". Each item of the answer has an object like it at " + at + ": at: " + at + " in expect says that these are the ones, and fields can have what stands beside each"
 		}
 		return reason
 	}
@@ -460,6 +471,16 @@ func (d *driver[C]) shown(op contract.ScopeOperation, page exchange, object any,
 	if c == nil {
 		return object
 	}
+	if body, _ := decoded(page.body); expect.At != "" && expect.Key == "" && at(body, expect.At) == nil {
+		if _, isList := body.([]any); isList { // each item has one there
+			if list, _ := c.OnlyDeclared(op.ID, status, []any{nested(object, expect.At, false)}).([]any); len(list) == 1 {
+				if shown, ok := at(list[0], expect.At).(map[string]any); ok {
+					return shown
+				}
+			}
+			return object
+		}
+	}
 	if expect.At != "" {
 		if shown := at(c.OnlyDeclared(op.ID, status, nested(object, expect.At, expect.Key == "")), expect.At); shown != nil {
 			if list, isList := shown.([]any); isList && len(list) == 1 {
@@ -507,6 +528,24 @@ func sameObjects(want, got []any, key []string, known names) string {
 		left = slices.Delete(left, i, i+1)
 	}
 	return ""
+}
+
+// ofList says of a list what is said of the messages of a stream: its items can have the objects inside too.
+func ofList(reason string) string {
+	return strings.NewReplacer("in its message", "in its item", "of the stream", "of the list", "every message", "every item", "message ", "item ").Replace(reason)
+}
+
+// insideEach looks for the field that has the stored objects in every item of a list. It is empty when they do not agree on one.
+func insideEach(want, got []any) (at string) {
+	for i, item := range got {
+		// Whichever of the objects it is, all of a resource have about the same fields.
+		one := inside(want[:min(1, len(want))], []any{item})
+		if one == "" || i > 0 && one != at {
+			return ""
+		}
+		at = one
+	}
+	return at
 }
 
 // inside looks for the field of an answer that is more like the object than the answer itself is.

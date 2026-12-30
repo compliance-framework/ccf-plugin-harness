@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -225,6 +224,9 @@ func (d *openAPI) success(op operation) ([]conj, error) {
 	return nil, fmt.Errorf("%s has no JSON answer in the specification", op.ID)
 }
 
+// projectAgain repairs a scope.json that is not as the plan has it.
+const projectAgain = "harness scope project --manifest FILE --commit SHA --out " + contract.ScopeFile + ", with --operations when it has those of some issues only; then harness spec pin, when the operations or their fields are others"
+
 // CheckProjection derives the scope of an emulator's folder from the plan again. Without operations the
 // two have to be equal, the pins of the specifications included. With the operations of one issue those
 // have to be as the plan has them, and the plan has to have all the others; a pin that is not the plan's is
@@ -241,8 +243,8 @@ func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, n
 	for _, op := range want.Operations {
 		if got, there := have.Operation(op.ID); !there {
 			add("%s: %s of the plan is missing", contract.ScopeFile, op.ID)
-		} else if !reflect.DeepEqual(got, op) {
-			add("%s: %s is not as the plan has it", contract.ScopeFile, op.ID)
+		} else if differs := notAsPlanned(op, got); differs != "" {
+			add("%s: %s is not as the plan has it: %s", contract.ScopeFile, op.ID, differs)
 		}
 	}
 	for _, op := range have.Operations {
@@ -250,15 +252,20 @@ func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, n
 			add("%s: %s is not in the plan", contract.ScopeFile, op.ID)
 		}
 	}
-	for name, pair := range map[string][2]any{
-		"auth": {have.Auth, want.Auth}, "authPending": {have.AuthPending, want.AuthPending}, "requests": {have.Requests, want.Requests}, "faults": {have.Faults, want.Faults},
+	for name, pair := range map[string][2]string{
+		"auth": {listed(want.Auth), listed(have.Auth)}, "authPending": {listed(want.AuthPending), listed(have.AuthPending)},
+		"requests": {exchanges(want), exchanges(have)}, "faults": {listed(want.Faults), listed(have.Faults)},
 	} {
-		if !reflect.DeepEqual(pair[0], pair[1]) {
-			add("%s: %s is not as the plan gives it", contract.ScopeFile, name)
+		if pair[0] != pair[1] {
+			add("%s: %s is not as the plan gives it: %s", contract.ScopeFile, name, bothWays("it", pair[0], pair[1], contract.ScopeFile))
 		}
 	}
-	if len(problems) == 0 && !reflect.DeepEqual(have.Operations, want.Operations) {
+	if len(problems) == 0 && !slices.EqualFunc(have.Operations, want.Operations, func(a, b contract.ScopeOperation) bool { return a.ID == b.ID }) {
 		add("%s: the operations are not in the plan's order", contract.ScopeFile)
+	}
+	repair := ""
+	if len(problems) > 0 {
+		repair = "write " + contract.ScopeFile + " anew: " + projectAgain
 	}
 	for _, spec := range plan.Vendor.Specs {
 		locked, there := folder.Lock.Spec(spec.ID)
@@ -284,6 +291,9 @@ func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, n
 	}
 	if len(problems) > 0 {
 		slices.Sort(problems)
+		if repair != "" { // the last line
+			problems = append(problems, repair)
+		}
 		return &MismatchError{Problems: problems}
 	}
 	return nil

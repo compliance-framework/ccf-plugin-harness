@@ -6,20 +6,27 @@
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "plugin", "manifest", "operations", "requests", "auth", "faults"],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["EmulatorScope"]},
-    "plugin": {"type": "string", "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*$", "not": {"pattern": "-policies$"}, "maxLength": 80},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["EmulatorScope"]},
+    "plugin": {
+      "description": "The plugin that the emulator is for",
+      "type": "string",
+      "pattern": "^plugin-[a-z0-9]+(-[a-z0-9]+)*$",
+      "not": {"pattern": "-policies$"},
+      "maxLength": 80
+    },
     "manifest": {
       "description": "The plan this was projected from",
       "type": "object",
       "additionalProperties": false,
       "required": ["commit", "sha256"],
       "properties": {
-        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "commit": {"description": "Of the repo with the plan", "type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "sha256": {"description": "Of the scope.yaml", "type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "operations": {
+      "description": "What the emulator has to answer, as far as it is built",
       "type": "array",
       "items": {
         "type": "object",
@@ -38,9 +45,28 @@
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
             "maxLength": 63
           },
-          "use": {"type": "string", "enum": ["read", "auth", "seed"]},
-          "docs": {"type": "string", "pattern": "^https://[^\\s|<>@]+$", "maxLength": 500},
-          "pagination": {"type": "string", "enum": ["none", "link-header", "cursor-param", "page-param", "graphql-connection"]},
+          "use": {
+            "description": "read: the plugin calls it to collect. auth: it gives a token for a credential. seed: a write of the vendor's own API, which the plugin never calls",
+            "type": "string",
+            "enum": ["read", "auth", "seed"]
+          },
+          "docs": {
+            "description": "The vendor's page about it",
+            "type": "string",
+            "pattern": "^https://[^\\s|<>@]+$",
+            "maxLength": 500
+          },
+          "pagination": {
+            "description": "How a client gets the next page: by the Link header, by a cursor or an id from the answer, by a number that it counts itself, or by the connections of GraphQL. none: nobody looks for one",
+            "type": "string",
+            "enum": ["none", "link-header", "cursor-param", "page-param", "graphql-connection"]
+          },
+          "stopsEarly": {
+            "description": "Why the plugin does not read every list of this operation to its end, such as: newest first, until older than 90 days. Then a next page that nobody asked for is a note with this reason, and no failure. Only with pages",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
           "fields": {
             "description": "GraphQL only: each selected Type.field whose type is an object, an interface or a union",
             "type": "array",
@@ -58,6 +84,7 @@
       }
     },
     "requests": {
+      "description": "Operations whose requests are judged in a way of their own",
       "type": "object",
       "additionalProperties": false,
       "properties": {

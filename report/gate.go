@@ -74,10 +74,48 @@ func (g *Gate) failsVerdict(v contract.Verdict) bool {
 // Result is what a gate says of a run.
 type Result struct {
 	Reasons   []string // why it failed
+	Causes    []Cause  // the same, for a program: one for each of Reasons
 	NotJudged []string // why it could not be judged; a run that has one did not pass and did not fail
 	Summary   string   // how much there was to judge, in one line
 	Notes     []string // what the specification declares and nobody saw
 }
+
+// Forgive takes away the causes with a word, and gives their texts.
+func (r *Result) Forgive(word string) (out []string) {
+	var causes []Cause
+	var reasons []string
+	for i, c := range r.Causes {
+		if c.Word == word {
+			out = append(out, c.Text)
+			continue
+		}
+		causes, reasons = append(causes, c), append(reasons, r.Reasons[i])
+	}
+	r.Causes, r.Reasons = causes, reasons
+	return out
+}
+
+// Cause is a reason of a gate by its parts.
+type Cause struct {
+	Word    string           // verdict, escape, token, credential, errors, not-exercised or next-page
+	Op      string           // the operation; empty when no operation has the call, and for an escape
+	Verdict contract.Verdict // for verdict
+	Kind    string           // for verdict: the finding's, if there is one
+	Host    string           // for escape
+	Seq     int              // the first record of it, when there is one
+	Text    string           // the reason as a person reads it
+}
+
+// The words of a Cause.
+const (
+	ByVerdict      = "verdict"
+	ByEscape       = "escape"
+	ByToken        = "token"
+	ByCredential   = "credential"
+	ByErrors       = "errors"
+	ByNotExercised = "not-exercised"
+	ByNextPage     = "next-page"
+)
 
 // Judge reads the reports of a run in a folder.
 func (g *Gate) Judge(dir string) (*Result, error) {
@@ -121,7 +159,10 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 		out.NotJudged = append(out.NotJudged, fmt.Sprintf("%s, %s", e, times(found.errors[e])))
 	}
 	out.Summary, out.Notes = found.summary(violations), slices.Concat(neverHit(coverage), unasked(coverage, g.coverage), unanswered(coverage), defaults(coverage), unsure(coverage), found.emptyNotes(coverage), found.tokenNotes(coverage))
-	fail := func(format string, args ...any) { out.Reasons = append(out.Reasons, fmt.Sprintf(format, args...)) }
+	fail := func(c Cause, format string, args ...any) {
+		c.Text = fmt.Sprintf(format, args...)
+		out.Reasons, out.Causes = append(out.Reasons, c.Text), append(out.Causes, c)
+	}
 	for _, e := range gaps.Gaps {
 		if g.failsVerdict(e.Verdict) {
 			what := e.Op
@@ -135,11 +176,11 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 			if e.Hint != "" {
 				how += ": " + e.Hint
 			}
-			fail("%s: %s, %s", e.Verdict, what, how)
+			fail(Cause{Word: ByVerdict, Op: e.Op, Verdict: e.Verdict, Seq: e.SampleSeq}, "%s: %s, %s", e.Verdict, what, how)
 		}
 	}
 	count := func(v contract.Violation) {
-		fail("%s: %s: %s at %s: %s, %s, first in record %d", v.Verdict, cmp.Or(v.Op, "a call that no operation has"), v.Kind, v.At, v.Rule, times(v.Count), v.SampleSeq)
+		fail(Cause{Word: ByVerdict, Op: v.Op, Verdict: v.Verdict, Kind: v.Kind, Seq: v.SampleSeq}, "%s: %s: %s at %s: %s, %s, first in record %d", v.Verdict, cmp.Or(v.Op, "a call that no operation has"), v.Kind, v.At, v.Rule, times(v.Count), v.SampleSeq)
 	}
 	for _, v := range violations.Violations {
 		if contract.AlwaysFails(v.Kind) || g.failsVerdict(v.Verdict) || slices.Contains(g.kinds, v.Kind) {
@@ -156,25 +197,25 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 		if e.Hint != "" {
 			why += "; " + e.Hint
 		}
-		fail("%s: %s, %s: %s", contract.RunEscape, e.Host, times(e.Count), why)
+		fail(Cause{Word: ByEscape, Host: e.Host}, "%s: %s, %s: %s", contract.RunEscape, e.Host, times(e.Count), why)
 	}
 	if g.name != "none" {
-		for _, why := range g.signedOut(found, coverage) {
-			fail("%s", why)
+		for _, c := range g.signedOut(found, coverage) {
+			fail(c, "%s", c.Text)
 		}
 	}
 	for _, use := range g.coverage {
 		for _, op := range coverage.Of(use).Missing {
 			i := slices.IndexFunc(coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == op })
 			if i >= 0 && coverage.Operations[i].OK > 0 {
-				fail("coverage: %s, with use: %s: no right answer had %s, which the scope lists", op, use, strings.Join(coverage.Operations[i].FieldsMissing, ", "))
+				fail(Cause{Word: ByNotExercised, Op: op}, "coverage: %s, with use: %s: no right answer had %s, which the scope lists", op, use, strings.Join(coverage.Operations[i].FieldsMissing, ", "))
 				continue
 			}
 			what := "no exchange with the verdict ok and a status below 400"
 			if contract.IsGraphQL(op) {
 				what = "no right answer without errors that is not null"
 			}
-			fail("coverage: %s, with use: %s, was never exercised: %s", op, use, what)
+			fail(Cause{Word: ByNotExercised, Op: op}, "coverage: %s, with use: %s, was never exercised: %s", op, use, what)
 		}
 		for _, o := range coverage.Operations {
 			for _, list := range o.NextUnasked {
@@ -182,8 +223,8 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 				if list != o.Op {
 					of = " of " + list
 				}
-				if o.Use == use {
-					fail("coverage: %s, with use: %s: an answer said that there is a next page%s, and no call of the run asked for it", o.Op, use, of)
+				if o.Use == use && o.StopsEarly == "" {
+					fail(Cause{Word: ByNextPage, Op: o.Op}, "coverage: %s, with use: %s: an answer said that there is a next page%s, and no call of the run asked for it", o.Op, use, of)
 				}
 			}
 		}
@@ -197,26 +238,29 @@ func (g *Gate) Judge(dir string) (*Result, error) {
 //
 // GraphQL tells of every error with the status 200, so that a client which looks at the status alone takes each of them
 // for an answer. There the last answer of an operation may have none at all.
-func (g *Gate) signedOut(found *tally, coverage *contract.CoverageReport) []string {
-	var out []string
+func (g *Gate) signedOut(found *tally, coverage *contract.CoverageReport) []Cause {
+	var out []Cause
 	exchanges := slices.ContainsFunc(coverage.Operations, func(o contract.OperationCoverage) bool { return o.Use == contract.UseAuth })
 	for _, o := range coverage.Operations {
 		last := found.lastOf(o.Op, coverage)
+		add := func(word, format string, args ...any) {
+			out = append(out, Cause{Word: word, Op: o.Op, Seq: last.Seq, Text: word + ": " + fmt.Sprintf(format, args...)})
+		}
 		switch {
 		case last == nil || slices.Contains(g.refused, o.Op):
 		case o.Use == contract.UseAuth && last.Response == nil && last.Error == "": // the proxy did not send it on
-			out = append(out, fmt.Sprintf("token: the last call of %s was refused (%s, record %d), so the client went on without a token, or not at all", o.Op, last.Verdict, last.Seq))
+			add(ByToken, "the last call of %s was refused (%s, record %d), so the client went on without a token, or not at all", o.Op, last.Verdict, last.Seq)
 		case o.Use == contract.UseAuth && last.Response == nil:
-			out = append(out, fmt.Sprintf("token: the last call of %s had no answer (%s, record %d), so the client went on without a token, or not at all", o.Op, last.Error, last.Seq))
+			add(ByToken, "the last call of %s had no answer (%s, record %d), so the client went on without a token, or not at all", o.Op, last.Error, last.Seq)
 		case o.Use == contract.UseAuth && last.Response.Status >= 400:
-			out = append(out, fmt.Sprintf("token: the last call of %s was refused (status %d, record %d), so the client went on without a token, or not at all", o.Op, last.Response.Status, last.Seq))
+			add(ByToken, "the last call of %s was refused (status %d, record %d), so the client went on without a token, or not at all", o.Op, last.Response.Status, last.Seq)
 		case o.Use != contract.UseAuth && last.Response != nil && last.Response.Errors > 0 && !last.Response.Fault && last.Verdict == contract.OK:
-			out = append(out, fmt.Sprintf("errors: the last answer of %s had %s with the status 200 (record %d): a client that looks at the status or at the data alone goes on with nothing", o.Op, some(last.Response.Errors, "error"), last.Seq))
+			add(ByErrors, "the last answer of %s had %s with the status 200 (record %d): a client that looks at the status or at the data alone goes on with nothing", o.Op, some(last.Response.Errors, "error"), last.Seq)
 		case o.Use == contract.UseAuth || last.Response == nil || last.Response.Status != 401 || last.Response.Fault:
 		case exchanges:
-			out = append(out, fmt.Sprintf("token: the last call of %s was refused (status 401, record %d): its token had run out, or it had none that is good", o.Op, last.Seq))
+			add(ByToken, "the last call of %s was refused (status 401, record %d): its token had run out, or it had none that is good", o.Op, last.Seq)
 		default:
-			out = append(out, fmt.Sprintf("credential: the last call of %s was refused (status 401, record %d): the client had no good credential. A key or a user that stands in the place of another gives this too", o.Op, last.Seq))
+			add(ByCredential, "the last call of %s was refused (status 401, record %d): the client had no good credential. A key or a user that stands in the place of another gives this too", o.Op, last.Seq)
 		}
 	}
 	return out
@@ -252,15 +296,48 @@ func neverHit(c *contract.CoverageReport) (out []string) {
 	return out
 }
 
+// stops says of an operation whose lists the plugin need not read to their end what it did in this run.
+func stops(o contract.OperationCoverage) []string {
+	var lists []string
+	for _, list := range o.NextUnasked {
+		if list != o.Op {
+			lists = append(lists, list)
+		}
+	}
+	switch {
+	case len(lists) > 0:
+		return []string{fmt.Sprintf("%s (%s): a list was not read to its end, and the plan says why: %s", o.Op, strings.Join(lists, ", "), o.StopsEarly)}
+	case len(o.NextUnasked) > 0:
+		return []string{fmt.Sprintf("%s: a list was not read to its end, and the plan says why: %s", o.Op, o.StopsEarly)}
+	case HadPages(&o):
+		return []string{NotNeeded(o.Op)}
+	}
+	return nil
+}
+
+// HadPages tells whether a right answer to an operation said that there is a next page.
+func HadPages(o *contract.OperationCoverage) bool {
+	return o.PagesFollowed > 0 || slices.ContainsFunc(o.Lists, func(l contract.ListsRead) bool { return l.Paged > 0 })
+}
+
+// NotNeeded is the note on an operation of which every list was read to its end, while the plan says that this does not happen.
+func NotNeeded(op string) string {
+	return op + ": every list with a next page was read to its end, so stopsEarly in the plan was not needed here. Leave it out when that is always so: with it nobody sees a client that has forgotten the next page"
+}
+
 // unasked names in one note the lists that have a next page for which no call of the run asked, and in another the operations
 // of which nobody knows whether they have one. held are the uses for which the gate fails over such a page: for any other the
 // note says how to have it do so.
 func unasked(c *contract.CoverageReport, held []contract.Use) []string {
-	var out, notes, untold []string
+	var out, early, notes, untold []string
 	hint := ""
 	for _, o := range c.Operations {
 		if o.NextUntold {
 			untold = append(untold, o.Op)
+		}
+		if o.StopsEarly != "" {
+			early = append(early, stops(o)...)
+			continue
 		}
 		if len(o.NextUnasked) > 0 && !slices.Contains(held, o.Use) {
 			if o.Use == contract.UseRead {
@@ -282,6 +359,7 @@ func unasked(c *contract.CoverageReport, held []contract.Use) []string {
 		}
 		notes = append(notes, "a next page that no call asked for: "+shortened(out)+". An answer said that there is more, so the client goes on with a part of the list, unless that is all it wants"+hint)
 	}
+	notes = append(notes, early...)
 	if untold != nil {
 		notes = append(notes, "nobody looked for a next page: "+shortened(untold)+". No call asked for one, and no answer said whether there is one where the harness looks. For REST next under pages in "+contract.ConfigFile+" says where an answer has it, and a query of GraphQL has to ask for hasNextPage")
 	}

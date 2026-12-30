@@ -18,22 +18,22 @@ const (
 
 // Lock is emulator/spec.lock. Only `harness spec pin` writes it.
 type Lock struct {
-	APIVersion string       `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
-	Kind       string       `json:"kind" enum:"SpecLock"`
-	Specs      []LockedSpec `json:"specs"`
+	APIVersion string       `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
+	Kind       string       `json:"kind" enum:"SpecLock" doc:"What the file is"`
+	Specs      []LockedSpec `json:"specs" doc:"The pinned specifications, one for each API of the vendor"`
 }
 
 // LockedSpec is one pinned specification.
 type LockedSpec struct {
-	ID                string     `json:"id" rule:"slug"`
-	Format            string     `json:"format" enum:"openapi|graphql|protobuf"`
+	ID                string     `json:"id" rule:"slug" doc:"How scope.json and harness.yaml name it. Its files are spec/<id>.*"`
+	Format            string     `json:"format" enum:"openapi|graphql|protobuf" doc:"What the file is written in"`
 	Version           string     `json:"version" rule:"text" doc:"As the vendor names it"`
-	Source            SpecSource `json:"source"`
-	Licence           Licence    `json:"licence"`
+	Source            SpecSource `json:"source" doc:"Where the full file is from"`
+	Licence           Licence    `json:"licence" doc:"What lets its subset be committed, or forbids it"`
 	Vendored          bool       `json:"vendored" doc:"false: the licence or the plan does not let the subset be committed, and harness spec fetch builds it again"`
 	Subset            LockedFile `json:"subset" doc:"The scoped operations and what they reach"`
 	Index             LockedFile `json:"index" doc:"Every operation of the full specification"`
-	Transforms        []string   `json:"transforms" list:"unique" enum:"graphql-strip-deprecated"`
+	Transforms        []string   `json:"transforms" list:"unique" enum:"graphql-strip-deprecated" doc:"What was changed in the file before the subset was taken. graphql-strip-deprecated: @deprecated is left out, because vendors put it where GraphQL forbids it"`
 	UncheckedPatterns []string   `json:"uncheckedPatterns" list:"unique" doc:"JSON pointers in the subset of the patterns that Go cannot compile, which nothing checks"`
 }
 
@@ -44,7 +44,7 @@ type SpecSource struct {
 	Upstream string `json:"upstream,omitempty" rule:"url" doc:"The address that moves with the vendor's newest version; a file has none"`
 	Revision string `json:"revision" doc:"The commit in the URL; empty when the vendor has no immutable address"`
 	SHA256   string `json:"sha256" rule:"sha256" doc:"Of the full file"`
-	Bytes    int64  `json:"bytes" min:"1"`
+	Bytes    int64  `json:"bytes" min:"1" doc:"The size of the full file"`
 }
 
 // SourceOf tells an address from a file.
@@ -66,7 +66,7 @@ func (t LicenceText) Address() string { return t.URL + t.File }
 
 // Licence is a specification's licence, as whoever pinned it stated it.
 type Licence struct {
-	SPDX        string       `json:"spdx" rule:"text"`
+	SPDX        string       `json:"spdx" rule:"text" doc:"Its name in the list of SPDX, such as MIT"`
 	Source      string       `json:"source" doc:"The licence's page; empty when it was not given"`
 	Attribution string       `json:"attribution" doc:"Who made the specification, for a licence that asks for it"`
 	Text        *LicenceText `json:"text,omitempty" doc:"The licence itself, which stays with every copy. There is one when the subset is vendored"`
@@ -74,15 +74,15 @@ type Licence struct {
 
 // LicenceText is the text of a licence, beside the lock.
 type LicenceText struct {
-	URL  string `json:"url,omitempty" rule:"url"`
+	URL  string `json:"url,omitempty" rule:"url" doc:"Where the text was downloaded"`
 	File string `json:"file,omitempty" rule:"file" doc:"As for a source"`
 	LockedFile
 }
 
 // LockedFile is a file beside the lock.
 type LockedFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256" rule:"sha256"`
+	Path   string `json:"path" doc:"Relative to the folder of spec.lock"`
+	SHA256 string `json:"sha256" rule:"sha256" doc:"Of the file. harness spec verify compares it"`
 }
 
 // ParseLock reads a spec.lock.

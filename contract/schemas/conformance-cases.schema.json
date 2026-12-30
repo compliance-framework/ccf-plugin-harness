@@ -6,9 +6,10 @@
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "operations"],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["ConformanceCases"]},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["ConformanceCases"]},
     "operations": {
+      "description": "By the id of an operation: a valid request, and what the answer has to hold",
       "type": "object",
       "propertyNames": {"pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$", "maxLength": 300},
       "additionalProperties": {
@@ -26,11 +27,26 @@
             "additionalProperties": false,
             "required": ["resource"],
             "properties": {
-              "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
-              "key": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
-              "parent": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+              "resource": {
+                "description": "The resource of harness.yaml that the objects belong to",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+                "maxLength": 63
+              },
+              "key": {
+                "description": "The key of the one object that the answer is about. Without it the answer is a list",
+                "type": "string",
+                "pattern": "^[^\\n\\r]+$",
+                "maxLength": 1000
+              },
+              "parent": {
+                "description": "For a list: the key of the object that all of them belong to",
+                "type": "string",
+                "pattern": "^[^\\n\\r]+$",
+                "maxLength": 1000
+              },
               "at": {
-                "description": "Where the answer has the object or the list, as a JSON pointer such as /data, when the specification does not show it",
+                "description": "Where the answer has the object or the list, as a JSON pointer such as /data, when the specification does not show it. When each item of a list has the object inside it, that is the place in the item, such as /user",
                 "type": "string",
                 "pattern": "^(/[^/]+)+$",
                 "maxLength": 300
@@ -50,7 +66,7 @@
                 "type": "boolean"
               },
               "fields": {
-                "description": "The values of fields beside the list, such as a count, by their name or their path. protobuf: what the messages of a stream have beside their objects, by a path such as *.time, with a value for each object by its key",
+                "description": "The values of fields beside the list, such as a count, by their name or their path. What stands beside each object, in the item of a list or in the message of a stream, has a path such as *.time, and a value for each object by its key",
                 "type": "object",
                 "additionalProperties": {}
               }
@@ -76,13 +92,24 @@
             }
           },
           "paginate": {
+            "description": "For an operation with pages: how the driver gets more than one",
             "type": "object",
             "additionalProperties": false,
             "required": ["pageSize", "repeat", "resource"],
             "properties": {
-              "pageSize": {"type": "integer", "minimum": 1, "maximum": 100},
+              "pageSize": {
+                "description": "How many objects the driver asks for on one page. It has to be less than repeat",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
               "repeat": {"description": "How many objects to seed", "type": "integer", "minimum": 2, "maximum": 1000},
-              "resource": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+              "resource": {
+                "description": "The resource whose objects are seeded. The baseline needs an entry of it with repeat",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+                "maxLength": 63
+              },
               "ofPage": {
                 "description": "The numbers beside the list, by their paths such as meta.count, that count the objects of the page and not all of them",
                 "type": "array",

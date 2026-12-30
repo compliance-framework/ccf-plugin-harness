@@ -6,15 +6,26 @@
   "additionalProperties": false,
   "required": ["token", "bearer", "app"],
   "properties": {
-    "token": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200},
-    "bearer": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200},
+    "token": {
+      "description": "May do everything. EMU_TOKEN has it",
+      "type": "string",
+      "pattern": "^emu_[A-Za-z0-9_]{16,}$",
+      "maxLength": 200
+    },
+    "bearer": {
+      "description": "A second one that may do everything",
+      "type": "string",
+      "pattern": "^emu_[A-Za-z0-9_]{16,}$",
+      "maxLength": 200
+    },
     "app": {
+      "description": "For the auth github-app",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "installationId", "keyFile"],
       "properties": {
-        "id": {"type": "integer", "minimum": 1},
-        "installationId": {"type": "integer", "minimum": 1},
+        "id": {"description": "The App's id, which its JWT names", "type": "integer", "minimum": 1},
+        "installationId": {"description": "The installation that a token is asked for", "type": "integer", "minimum": 1},
         "keyFile": {"description": "The private key, beside creds.json", "type": "string"}
       }
     },
@@ -23,7 +34,18 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["user", "password"],
-      "properties": {"user": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}, "password": {"type": "string"}}
+      "properties": {
+        "user": {
+          "description": "The user, or the key of a vendor that wants it there",
+          "type": "string",
+          "pattern": "^[^\\n\\r]+$",
+          "maxLength": 1000
+        },
+        "password": {
+          "description": "The password, or what the vendor wants beside a key; empty when that is nothing",
+          "type": "string"
+        }
+      }
     },
     "oauth2": {
       "description": "For the auth oauth2-client-credentials",
@@ -31,8 +53,18 @@
       "additionalProperties": false,
       "required": ["clientId", "clientSecret"],
       "properties": {
-        "clientId": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200},
-        "clientSecret": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
+        "clientId": {
+          "description": "What the client is called at the token address",
+          "type": "string",
+          "pattern": "^emu_[A-Za-z0-9_]{16,}$",
+          "maxLength": 200
+        },
+        "clientSecret": {
+          "description": "Its secret, which is good at the token address only",
+          "type": "string",
+          "pattern": "^emu_[A-Za-z0-9_]{16,}$",
+          "maxLength": 200
+        }
       }
     },
     "jwtBearer": {
@@ -41,8 +73,18 @@
       "additionalProperties": false,
       "required": ["clientId", "keyId"],
       "properties": {
-        "clientId": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
-        "keyId": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+        "clientId": {
+          "description": "What a JWT has to name in iss and sub",
+          "type": "string",
+          "pattern": "^[^\\n\\r]+$",
+          "maxLength": 1000
+        },
+        "keyId": {
+          "description": "The id of the client's key, for the kid of a JWT",
+          "type": "string",
+          "pattern": "^[^\\n\\r]+$",
+          "maxLength": 1000
+        },
         "keyFile": {"description": "The private key alone, as PEM", "type": "string"},
         "credentialsFile": {
           "description": "A file with all of them, in the form that the vendor's client libraries read",

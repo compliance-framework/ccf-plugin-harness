@@ -67,7 +67,7 @@ func (c *Credentials) isClient(op string, signIn contract.SignIn, req *codec.Req
 	if id != c.OAuth2.ClientID {
 		return false
 	}
-	for _, actor := range c.Actors {
+	for _, actor := range c.actors() {
 		if secret == actor {
 			return true
 		}

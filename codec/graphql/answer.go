@@ -28,12 +28,22 @@ type judge struct {
 	call      *query.Call
 	variables map[string]any
 	tries     *int
-	shown     map[string]bool // the coordinates that the answer has; nil: nobody asks
-	has       map[string]bool // the places that it has something at
-	place     string          // where the judge is, with the names of the schema
-	more      map[string]bool // the connections that have a next page
-	turns     *turns          // what the answer says of them all
-	from      string          // the field that the judge is in, as more has it
+	shown     map[string]bool          // the coordinates that the answer has; nil: nobody asks
+	has       map[string]bool          // the places that it has something at
+	place     string                   // where the judge is, with the names of the schema
+	seen      map[codec.ShownPage]bool // those of connections that say whether there is a next one
+	turns     *turns                   // what the answer says of them all
+	from      string                   // the field that the judge is in, as more has it
+	at        within                   // the same with what is around it
+	text      string                   // as codec.ShownPage has it in Query
+}
+
+// within is where a field is by the names and the arguments of the fields around it, with the items of their lists in place
+// and without them in in. The outer ones leave out the field itself.
+type within struct{ in, place, outerIn, outerPlace string }
+
+func (w within) field(step string) within {
+	return within{w.in + step, w.place + step, w.in, w.place}
 }
 
 // judge is nil for a request that is wrong itself: nothing tells then what the answer has to be.
@@ -91,13 +101,16 @@ func (j *judge) object(kind string, asked *query.Fields, sets []ast.SelectionSet
 		if def == nil {
 			continue // the request is judged by the subset, which has every field of a query that is right
 		}
-		outer, from := j.place, j.from
+		outer, from, was := j.place, j.from, j.at
 		j.place, j.from = j.place+j.step(kind, field.Name), kind+"."+field.Name
 		if v != nil {
 			j.show(kind, field)
 		}
+		if j.seen != nil {
+			j.at = j.at.field(around(j.call, field.All[0]))
+		}
 		j.value(def.Type, field, v, in)
-		j.place, j.from = outer, from
+		j.place, j.from, j.at = outer, from, was
 	}
 	for _, name := range slices.Sorted(maps.Keys(value)) {
 		if !known[name] {
@@ -133,9 +146,14 @@ func (j *judge) value(t *ast.Type, field *query.Fields, v any, at string) {
 			j.wrong(at, "must be a list")
 			return
 		}
+		place := j.at.place
 		for i, item := range list {
+			if j.seen != nil {
+				j.at.place = place + "/" + strconv.Itoa(i)
+			}
 			j.value(t.Elem, field, item, at+"/"+strconv.Itoa(i))
 		}
+		j.at.place = place
 		return
 	}
 	def := j.schema.Types[t.NamedType]
@@ -200,13 +218,13 @@ func (j *judge) abstract(name string, field *query.Fields, value map[string]any,
 		try := *j
 		try.findings = &findings{}
 		if j.shown != nil {
-			try.shown, try.has, try.more = map[string]bool{}, map[string]bool{}, map[string]bool{}
+			try.shown, try.has, try.seen = map[string]bool{}, map[string]bool{}, map[codec.ShownPage]bool{}
 		}
 		try.object(kind, field, field.Sets(), value, at)
 		if len(try.list) == 0 {
 			maps.Copy(j.shown, try.shown)
 			maps.Copy(j.has, try.has)
-			maps.Copy(j.more, try.more)
+			maps.Copy(j.seen, try.seen)
 			return
 		}
 		if best == nil || len(try.list) < len(best) {
@@ -257,6 +275,27 @@ type edge struct {
 	asked        bool // for the cursor
 }
 
+// cursorOf is the cursor of the edge at an end of a page; nil when the query does not ask for it.
+func (j *judge) cursorOf(edges *query.Fields, connection map[string]any, first bool) any {
+	if edges == nil {
+		return nil
+	}
+	list, _ := connection[edges.Key].([]any)
+	if len(list) == 0 {
+		return nil
+	}
+	one, _ := list[len(list)-1].(map[string]any)
+	if first {
+		one, _ = list[0].(map[string]any)
+	}
+	for _, f := range j.call.Collect(edges.Sets(), func(string) bool { return true }, j.variables) {
+		if f.Name == "cursor" {
+			return one[f.Key]
+		}
+	}
+	return nil
+}
+
 // connection checks what one page of a list can show.
 func (j *judge) connection(kind string, asked *query.Fields, fields []*query.Fields, value map[string]any, at string) {
 	page := func(rule string) { j.add(contract.ResPagination, at, rule) }
@@ -301,15 +340,24 @@ func (j *judge) connection(kind string, asked *query.Fields, fields []*query.Fie
 	if one := asked.All[0]; one.Definition != nil {
 		arguments, _ = query.Arguments(j.schema, one.Definition, one, j.variables)
 	}
-	behind := end // whoever goes from the end to the start finds the next page before this one
-	if arguments["last"] != nil && arguments["first"] == nil {
-		behind = start
+	behind, direction := end, "after" // whoever goes from the end to the start finds the next page before this one
+	backwards := arguments["last"] != nil && arguments["first"] == nil
+	if backwards {
+		behind, direction = start, "before"
 	}
-	if j.more != nil {
-		_, told := behind.more.(bool)
+	if behind.cursor == nil { // the edges have them too
+		behind.cursor = j.cursorOf(lists["edges"], value, backwards)
+	}
+	if j.seen != nil {
+		more, told := behind.more.(bool)
 		j.turns.lists, j.turns.told = true, j.turns.told || told
-		if behind.more == true {
-			j.more[j.from] = true
+		if told {
+			page := codec.ShownPage{Page: pageOf(j.call, asked.All[0]), Place: j.at.outerPlace, Query: j.text, More: more}
+			page.List, page.In = j.from, j.at.outerIn
+			if cursor, isText := behind.cursor.(string); isText && cursor != "" && more {
+				page.Next = asText(map[string]any{direction: cursor})
+			}
+			j.seen[page] = true
 		}
 	}
 	for _, name := range []string{"first", "last"} {

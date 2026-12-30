@@ -3,11 +3,13 @@ package report
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -73,10 +75,23 @@ func TestCoverageOfGraphQL(t *testing.T) {
 // one that has no good answer.
 func TestNextPagesThatNobodyAskedFor(t *testing.T) {
 	more := func(e *Exchange) { e.More = true }
-	page := func(e *Exchange) { e.Match.NextPage = true }
+	// at is a page of the list that of names; page is one after the first, and the last.
+	at := func(of, page string) func(*Exchange) {
+		return func(e *Exchange) {
+			e.Match.NextPage, e.Match.Pages = page != "", []codec.Page{{List: e.Match.Op, Of: of, At: page}}
+		}
+	}
+	loose := func(of, page string) func(*Exchange) {
+		return func(e *Exchange) { at(of, page)(e); e.Match.Pages[0].Loose = true }
+	}
+	page := at("", "9")
 	lists := func(asked ...string) func(*Exchange) {
 		return func(e *Exchange) {
-			e.Match.NextPage, e.Match.Lists, e.Shown = true, asked, &codec.Shown{Ops: []string{e.Match.Op}}
+			e.Match.NextPage, e.Match.Pages, e.Shown = true, nil, &codec.Shown{Ops: []string{e.Match.Op}}
+			for _, list := range asked {
+				name, of, _ := strings.Cut(list, "?")
+				e.Match.Pages = append(e.Match.Pages, codec.Page{List: name, Of: of, At: "9"})
+			}
 		}
 	}
 	keepsSilent := func(e *Exchange) { e.Shown = &codec.Shown{Ops: []string{"Query.org"}, Silent: []string{"Query.org"}} }
@@ -84,7 +99,8 @@ func TestNextPagesThatNobodyAskedFor(t *testing.T) {
 		return func(e *Exchange) {
 			e.Shown = &codec.Shown{Ops: []string{"Query.org"}}
 			for _, f := range fields {
-				e.Shown.More = append(e.Shown.More, codec.ShownField{Op: "Query.org", Field: f})
+				name, of, _ := strings.Cut(f, "?")
+				e.Shown.Pages = append(e.Shown.Pages, codec.ShownPage{Op: "Query.org", Page: codec.Page{List: name, Of: of}, More: true})
 			}
 		}
 	}
@@ -92,30 +108,45 @@ func TestNextPagesThatNobodyAskedFor(t *testing.T) {
 	refused := func(e *Exchange) { e.Response.Status = 429 }
 	gone := func(e *Exchange) { e.Verdict, e.Response, e.Error = "", nil, contract.DisconnectPlanned }
 	const inner = "Query.org (Team.members)"
+	unread := []string{"coverage: list, with use: read: an answer said that there is a next page, and no call of the run asked for it"}
 	for name, tc := range map[string]struct {
 		exchanges []Exchange
 		cases     bool
 		note      string // what it names, and after a ? what it says of operations for which nobody looked
 		reasons   []string
 	}{
-		"nobody asked":            {[]Exchange{exchange("list", contract.OK, more)}, false, "list", []string{"coverage: list, with use: read: an answer said that there is a next page, and no call of the run asked for it"}},
-		"the last page":           {[]Exchange{exchange("list", contract.OK)}, false, "", nil},
-		"somebody asked":          {[]Exchange{exchange("list", contract.OK, more), exchange("list", contract.OK, more, page)}, false, "", nil},
-		"asked before":            {[]Exchange{exchange("list", contract.OK, page), exchange("list", contract.OK, more)}, false, "", nil},
-		"asked, and refused":      {[]Exchange{exchange("list", contract.OK, more), exchange("list", contract.OK, page, refused)}, false, "", nil},
-		"asked, and cut off":      {[]Exchange{exchange("list", contract.OK, more), exchange("list", "", page, gone)}, false, "", nil},
-		"asked of another":        {[]Exchange{exchange("list", contract.OK, more), exchange("other", contract.OK, page)}, false, "list", []string{"coverage: list,"}},
-		"an answer that is bad":   {[]Exchange{exchange("list", contract.ResponseViolation, more), exchange("list", contract.OK)}, false, "", nil},
-		"an error":                {[]Exchange{exchange("list", contract.OK, more, refused), exchange("list", contract.OK)}, false, "", nil},
-		"a conformance suite":     {[]Exchange{exchange("list", contract.OK, more)}, true, "", nil},
-		"a list in a list":        {[]Exchange{exchange("Query.org", contract.OK, says("Query.org", "Team.members")), exchange("Query.org", contract.OK, lists("Query.org"))}, false, inner, []string{"coverage: Query.org, with use: read: an answer said that there is a next page of Team.members, and no call"}},
-		"asked of an inner list":  {[]Exchange{exchange("Query.org", contract.OK, says("Query.org")), exchange("Query.org", contract.OK, lists("Team.members"))}, false, "Query.org", []string{"coverage: Query.org,"}},
-		"asked by another query":  {[]Exchange{exchange("Query.org", contract.OK, says("Team.members")), exchange("Query.user", contract.OK, lists("Team.members"))}, false, "", nil},
-		"nobody tells":            {[]Exchange{exchange("list", contract.OK, silent), exchange("Query.org", contract.OK, keepsSilent)}, false, "?list, Query.org", nil},
-		"one answer tells":        {[]Exchange{exchange("list", contract.OK, silent), exchange("list", contract.OK)}, false, "", nil},
-		"one of GraphQL tells":    {[]Exchange{exchange("Query.org", contract.OK, says()), exchange("Query.org", contract.OK, keepsSilent)}, false, "", nil},
-		"asked all the same":      {[]Exchange{exchange("list", contract.OK, silent), exchange("list", contract.OK, silent, page)}, false, "", nil},
-		"asked for one of two":    {[]Exchange{exchange("Query.org", contract.OK, keepsSilent), exchange("Query.org", contract.OK, keepsSilent, func(e *Exchange) { e.Match.NextPage, e.Match.Lists = true, []string{"Team.members"} })}, false, "", nil},
+		"nobody asked":             {[]Exchange{exchange("list", contract.OK, more)}, false, "list", []string{"coverage: list, with use: read: an answer said that there is a next page, and no call of the run asked for it"}},
+		"the last page":            {[]Exchange{exchange("list", contract.OK)}, false, "", nil},
+		"somebody asked":           {[]Exchange{exchange("list", contract.OK, more), exchange("list", contract.OK, page)}, false, "", nil},
+		"asked, and not on":        {[]Exchange{exchange("list", contract.OK, more), exchange("list", contract.OK, more, page)}, false, "list", unread},
+		"asked for all of three":   {[]Exchange{exchange("list", contract.OK, more), exchange("list", contract.OK, more, at("", "8")), exchange("list", contract.OK, page)}, false, "", nil},
+		"three, in any order":      {[]Exchange{exchange("list", contract.OK, page), exchange("list", contract.OK, more, at("", "8")), exchange("list", contract.OK, more)}, false, "", nil},
+		"asked of another path":    {[]Exchange{exchange("list", contract.OK, more, at("/a??", "")), exchange("list", contract.OK, more, at("/b??", "")), exchange("list", contract.OK, at("/a??", "2"))}, false, "list", unread},
+		"asked of another filter":  {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, more, at("/a?role=member?", "")), exchange("list", contract.OK, at("/a?role=admin?", "2"))}, false, "list", unread},
+		"asked of both":            {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, more, at("/a?role=member?", "")), exchange("list", contract.OK, at("/a?role=admin?", "2")), exchange("list", contract.OK, at("/a?role=member?", "2"))}, false, "", nil},
+		"a cursor that says all":   {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, more, loose("/a??", "2")), exchange("list", contract.OK, loose("/a??", "3"))}, false, "", nil},
+		"such a one, and not on":   {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, more, loose("/a??", "2"))}, false, "list", unread},
+		"one of a list of its own": {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, more, at("/a??", "")), exchange("list", contract.OK, loose("/a??", "2"))}, false, "list", unread},
+		"one of another filter":    {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, loose("/a?role=member?", "2"))}, false, "list", unread},
+		"a page that says less":    {[]Exchange{exchange("list", contract.OK, more, at("/a?role=admin?", "")), exchange("list", contract.OK, at("/a??", "2"))}, false, "list", unread},
+		"asked before":             {[]Exchange{exchange("list", contract.OK, page), exchange("list", contract.OK, more)}, false, "", nil},
+		"asked, and refused":       {[]Exchange{exchange("list", contract.OK, more), exchange("list", contract.OK, page, refused)}, false, "", nil},
+		"asked, and cut off":       {[]Exchange{exchange("list", contract.OK, more), exchange("list", "", page, gone)}, false, "", nil},
+		"asked of another":         {[]Exchange{exchange("list", contract.OK, more), exchange("other", contract.OK, page)}, false, "list", []string{"coverage: list,"}},
+		"an answer that is bad":    {[]Exchange{exchange("list", contract.ResponseViolation, more), exchange("list", contract.OK)}, false, "", nil},
+		"an error":                 {[]Exchange{exchange("list", contract.OK, more, refused), exchange("list", contract.OK)}, false, "", nil},
+		"a conformance suite":      {[]Exchange{exchange("list", contract.OK, more)}, true, "", nil},
+		"a list in a list":         {[]Exchange{exchange("Query.org", contract.OK, says("Query.org", "Team.members")), exchange("Query.org", contract.OK, lists("Query.org"))}, false, inner, []string{"coverage: Query.org, with use: read: an answer said that there is a next page of Team.members, and no call"}},
+		"asked of an inner list":   {[]Exchange{exchange("Query.org", contract.OK, says("Query.org")), exchange("Query.org", contract.OK, lists("Team.members"))}, false, "Query.org", []string{"coverage: Query.org,"}},
+		"an inner one, filtered":   {[]Exchange{exchange("Query.org", contract.OK, says("Team.members?a", "Team.members?b")), exchange("Query.org", contract.OK, lists("Team.members?a"))}, false, inner, []string{"coverage: Query.org, with use: read: an answer said that there is a next page of Team.members, and no call"}},
+		"asked by another query":   {[]Exchange{exchange("Query.org", contract.OK, says("Team.members")), exchange("Query.user", contract.OK, lists("Team.members"))}, false, "", nil},
+		"nobody tells":             {[]Exchange{exchange("list", contract.OK, silent), exchange("Query.org", contract.OK, keepsSilent)}, false, "?list, Query.org", nil},
+		"one answer tells":         {[]Exchange{exchange("list", contract.OK, silent), exchange("list", contract.OK)}, false, "", nil},
+		"one of GraphQL tells":     {[]Exchange{exchange("Query.org", contract.OK, says()), exchange("Query.org", contract.OK, keepsSilent)}, false, "", nil},
+		"asked all the same":       {[]Exchange{exchange("list", contract.OK, silent), exchange("list", contract.OK, silent, page)}, false, "", nil},
+		"asked for one of two": {[]Exchange{exchange("Query.org", contract.OK, keepsSilent), exchange("Query.org", contract.OK, keepsSilent, func(e *Exchange) {
+			e.Match.NextPage, e.Match.Pages = true, []codec.Page{{List: "Team.members", At: "9"}}
+		})}, false, "", nil},
 		"asked by two at once":    {[]Exchange{exchange("Query.org", contract.OK, keepsSilent), exchange("Query.org+Query.user", contract.OK, lists("Team.members"))}, false, "", nil},
 		"an error that is silent": {[]Exchange{exchange("list", contract.OK, silent, refused), exchange("other", contract.OK)}, false, "", nil},
 		"a silent suite":          {[]Exchange{exchange("list", contract.OK, silent)}, true, "", nil},
@@ -313,5 +344,26 @@ func TestTheLastAnswerOfAnOperation(t *testing.T) {
 	}
 	if found.lastOf("Query.c", coverage) != nil {
 		t.Error("an operation that nobody called has a last answer")
+	}
+}
+
+// A client can have thousands of lists, and what is unread is counted at each call.
+func TestManyLists(t *testing.T) {
+	s := newLists()
+	const n = 20000
+	start := time.Now()
+	for i := range n {
+		of := fmt.Sprint(i)
+		s.turn("a", codec.Page{List: "a", Of: of}, nil, true, true, []string{"c" + of})
+		if got := s.unasked("a"); !slices.Equal(got, []string{"a"}) {
+			t.Fatalf("%d: %v", i, got)
+		}
+		s.turn("a", codec.Page{List: "a", Of: "other", At: "2"}, []string{"c" + of}, true, false, nil)
+		if got := s.unasked("a"); got != nil {
+			t.Fatalf("%d, read: %v", i, got)
+		}
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("%d lists take %v", n, took)
 	}
 }

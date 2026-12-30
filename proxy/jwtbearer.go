@@ -186,7 +186,7 @@ func (c *Credentials) isJWTClient(req *codec.Request, op string, signIn contract
 	}
 	// Of another token only the emulator knows for what it gave it. An App gets one too, and then it is counted for the App.
 	fixed := value == c.Token || value == c.Bearer || strings.HasPrefix(value, contract.TokenPrefix+"bad_")
-	for _, actor := range c.Actors {
+	for _, actor := range c.actors() {
 		fixed = fixed || value == actor
 	}
 	return strings.HasPrefix(value, contract.TokenPrefix) && !fixed && signIn.JWT.Op != "" && !signIn.Has(contract.AuthGitHubApp)

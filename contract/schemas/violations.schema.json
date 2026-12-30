@@ -14,14 +14,18 @@
         "additionalProperties": false,
         "required": ["verdict", "spec", "op", "kind", "at", "rule", "count", "sampleSeq"],
         "properties": {
-          "verdict": {"type": "string", "enum": ["request-violation", "response-violation"]},
-          "spec": {"type": "string"},
-          "op": {"type": "string"},
-          "kind": {"type": "string"},
-          "at": {"type": "string"},
-          "rule": {"type": "string"},
-          "count": {"type": "integer", "minimum": 1},
-          "sampleSeq": {"type": "integer", "minimum": 1}
+          "verdict": {
+            "description": "Whether the client or the emulator broke it",
+            "type": "string",
+            "enum": ["request-violation", "response-violation"]
+          },
+          "spec": {"description": "The id of the specification", "type": "string"},
+          "op": {"description": "The operation", "type": "string"},
+          "kind": {"description": "As in a finding of the transcript", "type": "string"},
+          "at": {"description": "Where, as in a finding of the transcript", "type": "string"},
+          "rule": {"description": "What is broken, as in a finding of the transcript", "type": "string"},
+          "count": {"description": "How many times", "type": "integer", "minimum": 1},
+          "sampleSeq": {"description": "The seq of the first record that has it", "type": "integer", "minimum": 1}
         }
       }
     },
@@ -33,14 +37,18 @@
         "additionalProperties": false,
         "required": ["verdict", "spec", "op", "kind", "at", "rule", "count", "sampleSeq"],
         "properties": {
-          "verdict": {"type": "string", "enum": ["request-violation", "response-violation"]},
-          "spec": {"type": "string"},
-          "op": {"type": "string"},
-          "kind": {"type": "string"},
-          "at": {"type": "string"},
-          "rule": {"type": "string"},
-          "count": {"type": "integer", "minimum": 1},
-          "sampleSeq": {"type": "integer", "minimum": 1}
+          "verdict": {
+            "description": "Whether the client or the emulator broke it",
+            "type": "string",
+            "enum": ["request-violation", "response-violation"]
+          },
+          "spec": {"description": "The id of the specification", "type": "string"},
+          "op": {"description": "The operation", "type": "string"},
+          "kind": {"description": "As in a finding of the transcript", "type": "string"},
+          "at": {"description": "Where, as in a finding of the transcript", "type": "string"},
+          "rule": {"description": "What is broken, as in a finding of the transcript", "type": "string"},
+          "count": {"description": "How many times", "type": "integer", "minimum": 1},
+          "sampleSeq": {"description": "The seq of the first record that has it", "type": "integer", "minimum": 1}
         }
       }
     },
@@ -52,9 +60,9 @@
         "additionalProperties": false,
         "required": ["host", "count", "firstTime"],
         "properties": {
-          "host": {"type": "string"},
-          "count": {"type": "integer", "minimum": 1},
-          "firstTime": {"type": "string", "format": "date-time"},
+          "host": {"description": "The host that the client wanted, with the port", "type": "string"},
+          "count": {"description": "How many connections there were", "type": "integer", "minimum": 1},
+          "firstTime": {"description": "When the first one came", "type": "string", "format": "date-time"},
           "hint": {
             "description": "What the calls can be, such as those for a token whose address is not that of harness.yaml",
             "type": "string"

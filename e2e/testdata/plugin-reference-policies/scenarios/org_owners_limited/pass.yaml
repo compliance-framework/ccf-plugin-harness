@@ -1,0 +1,7 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: org-owners-limited-pass, description: "An organization with three owners" }
+extends: baseline
+state:
+  member: [{ key: example-org/member-1, merge: { role: member } }]
+check: { id: org_owners_limited, outcome: pass, subject: { organization: example-org } }

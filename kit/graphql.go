@@ -156,6 +156,10 @@ func (s *Server) graphql(c *call, g *graphql.Codec) (*Response, error) {
 // execute answers a document from the resolvers.
 func (s *Server) execute(c *call, g *graphql.Codec, call *query.Call, variables map[string]any) (*Response, error) {
 	var broken error
+	split := c.splits() && slices.ContainsFunc(c.operations(), func(id string) bool {
+		op, _ := s.world.folder.Scope.Operation(id)
+		return op.Pagination == contract.PaginationConnection
+	})
 	schema, index := g.Schema()
 	answer, err := gql.Execute(schema, index, call, variables, func(f gql.Field) (value any, known bool, err error) {
 		resolve := s.fields[f.Coordinate]
@@ -172,6 +176,8 @@ func (s *Server) execute(c *call, g *graphql.Codec, call *query.Call, variables 
 		value, err, broken = s.resolved(resolve, c.Request, f)
 		if err != nil { // the others of the document go on, without what this one changed
 			c.Store.state = before
+		} else if split {
+			value = splitConnection(value, f.Args)
 		}
 		return value, true, err
 	})
@@ -192,6 +198,29 @@ func (s *Server) execute(c *call, g *graphql.Codec, call *query.Call, variables 
 		s.log(fmt.Sprintf("the answer of %s has something in it that cannot be sent: %v", c.Op, err))
 	}
 	return resp, err
+}
+
+// splitConnection gives the start of a connection that has all the rest of its list on this page. The cursor of its last edge
+// leads on, whatever made the cursors. It splits the rest again, until there is one item: nothing tells it that this is one.
+func splitConnection(value any, args map[string]any) any {
+	whole, _ := value.(map[string]any)
+	info, _ := whole["pageInfo"].(map[string]any)
+	edges, _ := whole["edges"].([]any)
+	if info["hasNextPage"] != false || args["last"] != nil || args["before"] != nil || len(edges) < 2 {
+		return value
+	}
+	size := third(len(edges))
+	last, _ := edges[size-1].(map[string]any)
+	if last["cursor"] == nil {
+		return value
+	}
+	out, first := maps.Clone(whole), maps.Clone(info)
+	first["hasNextPage"], first["endCursor"] = true, last["cursor"]
+	out["pageInfo"], out["edges"] = first, edges[:size]
+	if nodes, _ := whole["nodes"].([]any); len(nodes) == len(edges) {
+		out["nodes"] = nodes[:size]
+	}
+	return out
 }
 
 // resolved calls a resolver. broken is a fault of the emulator itself.

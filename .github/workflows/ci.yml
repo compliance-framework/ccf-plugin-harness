@@ -1,5 +1,5 @@
-# The organization's CI for Go libraries, pinned to a release of compliance-framework/workflows.
-# The status check to require is `ci / required`.
+# The organization's CI for Go libraries, pinned to a release of compliance-framework/workflows, and the jobs that only
+# this repo has. The status check to require is `ci / required`, the job at the end.
 name: ci
 
 on:
@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
-    needs: googletest # when it fails there is no `ci / required`, and without that nothing can be merged
+  # Not named `ci`: its own last job would then be `ci / required` too, and that knows nothing of the jobs below.
+  lib:
     uses: compliance-framework/workflows/.github/workflows/ci-go-lib.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
     permissions:
       actions: read
@@ -24,9 +24,31 @@ jobs:
       pull-requests: read
       security-events: write
 
-  # internal/googletest is a module of its own, which `ci` does not see. The shared workflow makes `ci / required` out of
-  # its own jobs alone, so `ci` waits for this one.
-  googletest:
+  harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: the module and the generated files are current
+        run: |
+          go mod tidy -diff
+          go generate ./...
+          git add --intent-to-add .
+          git diff --exit-code || { echo "::error::run go generate ./... and commit what it writes"; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -timeout 30m ./...
+      - name: shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 -r shellcheck
+
+  # The real agent, against which `harness policy check` holds its own evaluator.
+  policy-agent:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -37,7 +59,133 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: internal/googletest/go.mod
-          cache-dependency-path: internal/googletest/go.sum
-      - run: go vet ./... && go test -race ./... && go mod tidy -diff
-        working-directory: internal/googletest
+          go-version-file: policycheck/go.mod
+          cache-dependency-path: policycheck/go.sum
+      - run: GOBIN="$RUNNER_TEMP" go install github.com/compliance-framework/agent@v0.10.0
+      # The test builds these two modules, and tests reach no network.
+      - run: go -C policycheck mod download && go -C examples/policy-check/plugin mod download
+      # A test that is skipped or has another name now is no failure for go test, so its PASS is looked for.
+      - shell: bash # with pipefail
+        run: |
+          HARNESS_TEST_AGENT="$RUNNER_TEMP/agent" go test -race -run '^TestPolicyCheckWithTheAgent$' -v ./cmd/harness | tee "$RUNNER_TEMP/log"
+          grep -q '^--- PASS: TestPolicyCheckWithTheAgent ' "$RUNNER_TEMP/log"
+
+  # Modules of their own, which `lib` does not see.
+  modules:
+    name: ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [internal/googletest, policycheck, examples/policy-check/plugin]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+      - run: go mod tidy -diff
+      - run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      # As `lib` lints the module of the root: the same config, action and version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: compliance-framework/workflows
+          ref: 683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+          path: .ccf-workflows
+          sparse-checkout: .golangci.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          working-directory: ${{ matrix.module }}
+          args: --config=${{ github.workspace }}/.ccf-workflows/.golangci.yml
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: docker build --build-arg VERSION=0.0.0-ci -t ccf-harness:ci .
+      - shell: bash # with pipefail
+        run: |
+          go test ./internal/tools -run '^TestTheImage$' -v -image ccf-harness:ci -release v0.0.0-ci | tee "$RUNNER_TEMP/log"
+          grep -q '^--- PASS: TestTheImage ' "$RUNNER_TEMP/log"
+      # Nothing else builds this one. It is for a trial of the stack without a plugin.
+      - run: docker build -f internal/refemu/Dockerfile -t ccf-harness-refemu .
+
+  # The whole stack with the image of this commit, and on it a plugin with its policies, as they are and with each fault.
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      ROOT: ${{ github.workspace }}/../stack
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: docker build -t ccf-harness:ci .
+      - run: go build -o "$RUNNER_TEMP/harness" ./cmd/harness
+      - run: |
+          "$RUNNER_TEMP/harness" env up ccf-e2e --plugin plugin-reference --emulator-dir internal/refemu \
+            --harness-image ccf-harness:ci --root "$ROOT" --api 0.23.0 --agent 0.10.0
+      - shell: bash # with pipefail
+        run: |
+          HARNESS_E2E_ROOT="$ROOT" go test -v -run '^TestLive$' -timeout 45m ./e2e | tee "$RUNNER_TEMP/log"
+          grep -q '^--- PASS: TestLive ' "$RUNNER_TEMP/log"
+      - if: always()
+        run: '"$RUNNER_TEMP/harness" env down --root "$ROOT"'
+      # These start and stop both Environments by themselves, on the same ports.
+      - shell: bash # with pipefail
+        run: |
+          HARNESS_TEST_STACK=1 go test -v -run '^TestLive' -timeout 30m ./env | tee "$RUNNER_TEMP/log"
+          go test -list '^TestLive' ./env | grep '^TestLive' | while read -r test; do
+            grep -q "^--- PASS: $test " "$RUNNER_TEMP/log" || { echo "::error::$test did not pass"; exit 1; }
+          done
+
+  required:
+    name: ci / required
+    needs: [lib, harness, policy-agent, modules, image, stack]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # No job above is ever skipped, so anything but success is a failure.
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<< "$NEEDS")"
+          if [ -n "$failed" ]; then
+            echo "::error::these jobs did not succeed: $failed"
+            exit 1
+          fi

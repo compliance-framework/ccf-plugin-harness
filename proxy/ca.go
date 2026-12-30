@@ -11,9 +11,11 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -30,12 +32,22 @@ type Authority struct {
 	cert  *x509.Certificate
 	key   *ecdsa.PrivateKey
 	hosts map[string]bool
+	names []string // of the endpoint
+	ips   []net.IP // the same
 
 	mu     sync.Mutex
 	leaves map[string]*tls.Certificate
 }
 
-func newAuthority(hosts []string) (*Authority, error) {
+// newAuthority makes one that can sign for a vendor's hosts, and for this machine under localhost and other names.
+func newAuthority(hosts []string, names ...string) (*Authority, error) {
+	return authorityOf(hosts, names, nil)
+}
+
+// authorityOf makes one that can sign for some addresses of this machine too.
+func authorityOf(hosts, names []string, addresses []net.IP) (*Authority, error) {
+	ips := slices.Concat(loopback, addresses)
+	names = append([]string{"localhost"}, names...)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -45,15 +57,15 @@ func newAuthority(hosts []string) (*Authority, error) {
 	template.MaxPathLen, template.MaxPathLenZero = 0, true
 	template.KeyUsage = x509.KeyUsageCertSign
 	// Without a constraint for each kind of name it could sign for every host.
-	template.PermittedDNSDomains, template.PermittedDNSDomainsCritical = append(slices.Clone(hosts), "localhost"), true
-	for _, ip := range loopback {
+	template.PermittedDNSDomains, template.PermittedDNSDomainsCritical = slices.Concat(hosts, names), true
+	for _, ip := range ips {
 		template.PermittedIPRanges = append(template.PermittedIPRanges, &net.IPNet{IP: ip, Mask: net.CIDRMask(8*len(ip), 8*len(ip))})
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		return nil, err
 	}
-	a := &Authority{key: key, hosts: map[string]bool{}, leaves: map[string]*tls.Certificate{}}
+	a := &Authority{key: key, names: names, ips: ips, hosts: map[string]bool{}, leaves: map[string]*tls.Certificate{}}
 	for _, h := range hosts {
 		a.hosts[h] = true
 	}
@@ -88,6 +100,39 @@ func (a *Authority) Trusted() error {
 	return err
 }
 
+// oneWord is a name that no host of a vendor has.
+var oneWord = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// checkNames refuses a name of the endpoint that could be a vendor's host.
+func checkNames(names []string) error {
+	for _, name := range names {
+		if !oneWord.MatchString(name) {
+			return fmt.Errorf("%q is no name for the endpoint: want one word without a dot, such as proxy", name)
+		}
+	}
+	return nil
+}
+
+// privateAddresses are those of this machine that no host on the internet has.
+func privateAddresses() ([]net.IP, error) {
+	all, err := net.InterfaceAddrs()
+	return privateOf(all), err
+}
+
+func privateOf(all []net.Addr) []net.IP {
+	var out []net.IP
+	for _, address := range all {
+		if network, ok := address.(*net.IPNet); ok && network.IP.IsPrivate() {
+			ip := network.IP
+			if four := ip.To4(); four != nil {
+				ip = four
+			}
+			out = append(out, ip)
+		}
+	}
+	return out
+}
+
 func certificate(name string) *x509.Certificate {
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120)) // the reader never fails
 	start := time.Now().Add(-5 * time.Minute)                                // a client's clock can be a little behind
@@ -115,7 +160,7 @@ func (a *Authority) machine() (*tls.Certificate, error) {
 	if leaf := a.leaves[name]; leaf != nil {
 		return leaf, nil
 	}
-	return a.sign(name, []string{"localhost"}, loopback)
+	return a.sign(name, a.names, a.ips)
 }
 
 // sign makes a certificate and keeps it under a name. The caller has the lock.

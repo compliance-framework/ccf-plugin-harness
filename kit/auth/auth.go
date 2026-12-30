@@ -176,6 +176,17 @@ func (i *Issuer) Write(name string) error {
 	return err
 }
 
+// RemoveOld takes away what an emulator that ran before wrote for a path of creds.json. An emulator does it before anything
+// else, so that whoever waits for the file gets the new one. A file of somebody else stays, and Write refuses it.
+func RemoveOld(name string) error {
+	dir := filepath.Dir(name)
+	return errors.Join( // the first one is the one that others wait for
+		files.RemoveKnown(dir, filepath.Base(name), isCreds),
+		files.RemoveKnown(dir, keyFile, files.HasMark),
+		files.RemoveKnown(dir, clientKeyFile, files.HasMark),
+		files.RemoveKnown(dir, serviceAccountFile, isServiceAccount))
+}
+
 // isCreds knows the credentials of an emulator: nobody else has a token that the kit made.
 func isCreds(data []byte) bool {
 	creds, err := contract.ParseCreds("creds.json", data)

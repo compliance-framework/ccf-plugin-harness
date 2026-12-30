@@ -1,0 +1,58 @@
+# The plan of the plugin in this example. Its emulator is the reference emulator of the harness, internal/refemu.
+apiVersion: plugins.ccf.dev/v1alpha1
+kind: PluginScope
+metadata: { name: plugin-example, category: scm, mode: new }
+vendor:
+  product: GitHub organizations
+  docs: [{ title: GitHub REST API, url: "https://docs.github.com/en/rest" }]
+  specs:
+    - id: rest
+      format: openapi
+      url: https://raw.githubusercontent.com/github/rest-api-description/60dbd8d9cee2f5525c96fd058bbbbbf0633108d1/descriptions/api.github.com/api.github.com.json
+      version: 60dbd8d9cee2f5525c96fd058bbbbbf0633108d1
+      sha256: 58602456601bcbc91719ab9538d251c5cd249acd4eff84d7140e3f3ca64a8979
+      licence: MIT
+      vendored: true
+  auth: [{ kind: pat, configKeys: [token] }]
+  sdk: { language: go, modules: [] }
+  guidance: [vendor-guide]
+repos:
+  plugin: { name: plugin-example, create: true }
+  policies: [{ name: plugin-example-policies, subject: organization, create: true }]
+config:
+  - { key: base_url, type: string, role: endpoint, required: true, description: Address of the API }
+  - { key: token, type: string, role: auth, required: true, secret: true, description: Personal access token }
+  - { key: organizations, type: list, role: scope, required: true, description: Logins of the organizations }
+emulator:
+  path: emulator
+  operations:
+    - { id: orgs/get, spec: rest, use: read, docs: "https://docs.github.com/rest/orgs/orgs#get-an-organization", pagination: none, errors: [401, 403, 404] }
+  faults: [rate-limit, server-error]
+subjects:
+  - type: organization
+    template:
+      name: example-organization
+      title: "Organization {{ .organization }}"
+      description: "The organization {{ .organization }}"
+      purpose: An organization that is monitored
+      labels: [{ key: organization, description: Login of the organization }]
+    identityLabels: [organization]
+    input: { schema: schemas/input/organization.schema.json, goldens: testdata/golden/organization }
+    fields:
+      - { path: updated_at, type: timestamp, from: [orgs/get] }
+      - { path: archived_at, type: timestamp, from: [orgs/get], absentWhen: The organization is not archived }
+checks:
+  - id: org_settings_reviewed
+    repo: plugin-example-policies
+    subject: organization
+    title: The settings of an organization were reviewed in the last five days
+    practice: change-management
+    why: Nobody looked at a change
+    inputs: [updated_at]
+    violations: [{ id: review_overdue, when: The last review is older }]
+    cwe: [CWE-1059]
+    risk: { likelihood: moderate, impact: moderate }
+    parameters: []
+    scenarios: { pass: Settings that were reviewed in time, fail: Settings that nobody reviewed }
+skipped: []
+fidelityRisks: []

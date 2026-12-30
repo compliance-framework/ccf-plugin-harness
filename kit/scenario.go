@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
@@ -92,6 +93,7 @@ type loaded struct {
 	actors []contract.ScenarioActor
 	faults []contract.Fault
 	notes  []string // what the author of the scenarios should know
+	split  bool     // splitPages of the reset
 }
 
 // load reads a scenario of the folder and applies it on nothing, or on the baseline when it extends it.
@@ -204,7 +206,50 @@ func applyEntry(tx *Tx, r contract.Resource, e contract.StateEntry, wire time.Ti
 	if err == nil && key != e.Key {
 		err = &InvalidObjectError{Rule: "a merge cannot change the key"}
 	}
+	if invalid, ok := errors.AsType[*InvalidObjectError](err); ok && invalid.Rule == "required" && nullAt(e.Merge, invalid.At) {
+		withNull, _ := mergeNulls(object, patch).(Object)
+		stays := func(b codec.Finding) bool {
+			return strings.ReplaceAll(strings.TrimPrefix(b.At, "/"), "/", ".") == invalid.At
+		}
+		if !slices.ContainsFunc(tx.store.schemas[r.Name].CheckObject(r.Schema, withNull, r.Own), stays) { // the null itself is right there
+			err = &InvalidObjectError{At: invalid.At, Rule: "required, and a null in merge takes a field away. To have the null itself, write the whole object with object in the place of merge"}
+		}
+	}
 	return 1, err
+}
+
+// nullAt tells whether a patch has a null at a path with dots.
+func nullAt(patch any, path string) bool {
+	for step := range strings.SplitSeq(path, ".") {
+		fields, _ := patch.(map[string]any)
+		value, there := fields[step]
+		if !there {
+			return false
+		}
+		patch = value
+	}
+	return patch == nil
+}
+
+// mergeNulls gives a merged object with the nulls of the patch in it.
+func mergeNulls(object, patch any) any {
+	changes, ok := patch.(map[string]any)
+	if !ok {
+		return object
+	}
+	fields, _ := object.(map[string]any)
+	out := maps.Clone(fields)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for name, v := range changes {
+		if v == nil {
+			out[name] = nil
+		} else {
+			out[name] = mergeNulls(out[name], v)
+		}
+	}
+	return out
 }
 
 // filler replaces what a scenario writes in the place of a value: {{n}}, $id and $ago.
@@ -318,6 +363,29 @@ func CheckScenario(fsys fs.FS, name string, data []byte) error {
 	return err
 }
 
+// checkActor looks for the credential that a check names, in the scenario and in the one that it extends.
+func (w *world) checkActor(l *loaded, s *contract.Scenario) error {
+	as := s.Check.As
+	if as == "" {
+		return nil
+	}
+	if !w.folder.SignIn.TakesActors() {
+		return &InvalidObjectError{At: "check.as", Rule: "the plan has no kind of auth with which a credential that may do less can sign in"}
+	}
+	var names []string
+	for _, a := range l.actors {
+		if a.Token == as {
+			return nil
+		}
+		names = append(names, a.Token)
+	}
+	have := "there is none"
+	if len(names) > 0 {
+		have = "there is " + strings.Join(names, ", ")
+	}
+	return &InvalidObjectError{At: "check.as", Rule: "auth has no credential " + as + ": " + have}
+}
+
 // NotesOnScenario is CheckScenario, and gives what is no error and what the scenario's author should know.
 func NotesOnScenario(fsys fs.FS, name string, data []byte) ([]string, error) {
 	w, err := openWorld(fsys)
@@ -337,6 +405,14 @@ func NotesOnScenario(fsys fs.FS, name string, data []byte) ([]string, error) {
 	base.notes = nil // those of the baseline are said where that is checked
 	if _, err := w.apply(base, s, now); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	if s.Check != nil {
+		if err := w.checkActor(base, s); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if len(s.Auth) > 0 && s.Check.As == "" {
+			base.notes = append(base.notes, "auth has the credential "+s.Auth[0].Token+", and nothing says that the plugin signs in with it. With as: "+s.Auth[0].Token+" under check harness policy check gives it to the plugin, and without it the scenario is not judged when no call has it")
+		}
 	}
 	for i, note := range base.notes {
 		base.notes[i] = name + ": " + note

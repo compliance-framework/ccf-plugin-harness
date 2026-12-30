@@ -1,0 +1,8 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: PluginE2E
+runs:
+  - name: token
+    config: { organization: example-org, repository: example-app, base_url: "${EMU_URL}", token: "${EMU_TOKEN}" }
+  - name: app
+    rounds: first
+    config: { organization: example-org, repository: example-app, base_url: "${EMU_URL}", app_id: "${EMU_APP_ID}", installation_id: "${EMU_INSTALLATION_ID}", private_key_file: "${EMU_APP_KEY_FILE}" }

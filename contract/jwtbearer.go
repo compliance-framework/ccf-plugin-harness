@@ -96,8 +96,8 @@ func (f *Folder) jwtCall() *JWTCall {
 // CredsJWT is a client with a private key. The key is in one of two files beside creds.json, by credentialsFile in
 // harness.yaml.
 type CredsJWT struct {
-	ClientID        string `json:"clientId" rule:"text"`
-	KeyID           string `json:"keyId" rule:"text"`
+	ClientID        string `json:"clientId" rule:"text" doc:"What a JWT has to name in iss and sub"`
+	KeyID           string `json:"keyId" rule:"text" doc:"The id of the client's key, for the kid of a JWT"`
 	KeyFile         string `json:"keyFile,omitempty" doc:"The private key alone, as PEM"`
 	CredentialsFile string `json:"credentialsFile,omitempty" doc:"A file with all of them, in the form that the vendor's client libraries read"`
 }

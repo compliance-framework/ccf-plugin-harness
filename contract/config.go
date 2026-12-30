@@ -10,8 +10,8 @@ import (
 
 // Config is emulator/harness.yaml: what the vendor documents and its specifications leave out.
 type Config struct {
-	APIVersion              string                  `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
-	Kind                    string                  `json:"kind" enum:"HarnessConfig"`
+	APIVersion              string                  `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
+	Kind                    string                  `json:"kind" enum:"HarnessConfig" doc:"What the file is"`
 	Routes                  []Route                 `json:"routes" doc:"The host map: which specification answers for which address. Empty while the scope has no operation"`
 	ErrorEnvelope           ErrorEnvelope           `json:"errorEnvelope,omitzero" doc:"The form of the errors, for each specification that errorEnvelopes does not name"`
 	ErrorEnvelopes          map[string]SpecEnvelope `json:"errorEnvelopes,omitempty" keys:"slug" doc:"By specification, for a vendor whose products have errors of different forms"`
@@ -30,8 +30,8 @@ type Config struct {
 // Route sends the calls of one address to a specification. It has a prefix or a path, but for a protobuf
 // specification, which knows its own paths and has neither.
 type Route struct {
-	Spec           string   `json:"spec" rule:"slug"`
-	Hosts          []string `json:"hosts" list:"nonempty unique" rule:"host"`
+	Spec           string   `json:"spec" rule:"slug" doc:"The id of a specification in spec.lock"`
+	Hosts          []string `json:"hosts" list:"nonempty unique" rule:"host" doc:"The vendor's hosts that the specification describes. Forward mode answers for them"`
 	Prefix         string   `json:"prefix,omitempty" rule:"path" doc:"Every path below it"`
 	Path           string   `json:"path,omitempty" rule:"path" doc:"This path only"`
 	BasePath       string   `json:"basePath,omitempty" rule:"path" doc:"What the vendor's address has before the paths of the specification, such as /v2, when its servers do not say it"`
@@ -47,7 +47,7 @@ type ErrorEnvelope struct {
 // SpecEnvelope is the error envelope of one specification, or the word that there is none.
 type SpecEnvelope struct {
 	Schema   string `json:"schema,omitempty" rule:"text" doc:"As for errorEnvelope. A GraphQL specification has none: there the body has to be as the template has it"`
-	Template any    `json:"template,omitempty"`
+	Template any    `json:"template,omitempty" doc:"As for errorEnvelope"`
 	None     bool   `json:"none,omitempty" doc:"The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema"`
 }
 
@@ -91,20 +91,20 @@ func (c *Config) ErrorBody(spec string, status int, message, docsURL string) ([]
 // RateLimit says how the vendor tells a client that it calls too often.
 type RateLimit struct {
 	Headers struct {
-		Limit     string `json:"limit" rule:"header"`
-		Remaining string `json:"remaining" rule:"header"`
-		Reset     string `json:"reset" rule:"header"`
-		Used      string `json:"used,omitempty" rule:"header"`
-		Resource  string `json:"resource,omitempty" rule:"header"`
-	} `json:"headers"`
-	Status    int                 `json:"status" min:"400" max:"599"`
-	Secondary *SecondaryRateLimit `json:"secondary,omitempty"`
+		Limit     string `json:"limit" rule:"header" doc:"The name of the header with how many calls a client has for each window"`
+		Remaining string `json:"remaining" rule:"header" doc:"The header with how many of them are left"`
+		Reset     string `json:"reset" rule:"header" doc:"The header with when the window ends, in seconds since 1970"`
+		Used      string `json:"used,omitempty" rule:"header" doc:"The header with how many calls were made, when the vendor has one"`
+		Resource  string `json:"resource,omitempty" rule:"header" doc:"The header with the name of the budget, when the vendor has several. The kit says core"`
+	} `json:"headers" doc:"The names of the headers with the budget of a client. The kit writes them"`
+	Status    int                 `json:"status" min:"400" max:"599" doc:"The status of an answer to a client that has used up its budget"`
+	Secondary *SecondaryRateLimit `json:"secondary,omitempty" doc:"A second limit without a budget, for a vendor that has one. The fault secondary-rate-limit needs it"`
 }
 
 // SecondaryRateLimit is a limit that has no budget in the headers.
 type SecondaryRateLimit struct {
-	Status                 int    `json:"status" min:"400" max:"599"`
-	DocumentationURLSuffix string `json:"documentationUrlSuffix" rule:"text"`
+	Status                 int    `json:"status" min:"400" max:"599" doc:"The status of such an answer, which comes with Retry-After"`
+	DocumentationURLSuffix string `json:"documentationUrlSuffix" rule:"text" doc:"The part behind # in the documentation address of such an error, by which a client can tell it from the other limit"`
 }
 
 // BasicAuth says what a client puts into the header of HTTP's Basic. Without it that is a user and a password.
@@ -119,15 +119,15 @@ func (b BasicAuth) IsSigned() bool { return b.User == "key" }
 
 // UndeclaredParam is a query parameter that is accepted although the specification lacks it.
 type UndeclaredParam struct {
-	Op   string `json:"op" rule:"operation"`
-	Name string `json:"name" rule:"text"`
+	Op   string `json:"op" rule:"operation" doc:"The operation that takes it"`
+	Name string `json:"name" rule:"text" doc:"The name of the parameter"`
 	Docs string `json:"docs" rule:"url" doc:"Where the vendor documents it"`
 }
 
 // Resource is a collection of the emulator's store. It is in a file and not in the emulator's code, so
 // that a scenario can be checked by whoever has the contract files.
 type Resource struct {
-	Name   string   `json:"name" rule:"label"`
+	Name   string   `json:"name" rule:"label" doc:"How scenarios, cases and handlers call it, such as team"`
 	Schema string   `json:"schema,omitempty" rule:"text" doc:"The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none"`
 	Key    []string `json:"key" list:"nonempty unique" doc:"The fields that name an object; they are joined with /"`
 	Parent string   `json:"parent,omitempty" rule:"label" doc:"The resource that its objects belong to. An object's key is then its parent's, a / and its own. The name of a protobuf message can begin with its parent's already, such as depots/north/crates/c-1, and is the key then"`

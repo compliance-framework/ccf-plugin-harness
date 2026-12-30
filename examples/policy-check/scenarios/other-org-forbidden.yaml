@@ -1,0 +1,11 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: other-org-forbidden, description: The credential may not read the other organization }
+extends: baseline
+check:
+  id: org_settings_reviewed
+  outcome: not-sent                          # nobody could read it, so the plugin has nothing to say of it
+  agent: fails                               # and it says so with an error
+  subject: { organization: other-org }
+faults:
+  - { kind: status, op: orgs/get, status: 403, where: { org: other-org } }

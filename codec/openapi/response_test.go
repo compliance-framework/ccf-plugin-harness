@@ -113,6 +113,8 @@ func TestCheckResponse(t *testing.T) {
 		{"a list in an object that is too long", request(search+"?limit=1", ""), answer(200, `{"total": 9, "items": [{}, {}]}`), "res.pagination body has more items than the page size"},
 		{"the same with no size asked", request(search, ""), answer(200, `{"total": 9, "items": [{}, {}]}`), ""},
 		{"next after a short page", request(list+"?page=2", ""), answer(200, `[{"name": "a"}]`, next(base+"/things?page=3")), "res.pagination header/link next on the last page"},
+		{"next after a page that the kit split", request(list+"?page=1", ""), split(answer(200, `[{"name": "a"}]`, next(base+"/things?page=2"))), ""},
+		{"next after an empty page that says so", request(list+"?page=2", ""), split(answer(200, `[]`, next(base+"/things?page=3"))), "res.pagination header/link next on the last page"},
 		{"next after an empty page", request(list+"?page=2", ""), answer(200, `[]`, next(base+"/things?page=3")), "res.pagination header/link next on the last page"},
 		{"next on the page that last names", request(list+"?page=2", ""), answer(200, three, next(base+"/things?page=3")+`, <`+base+`/things?page=2>; rel="last"`), "res.pagination header/link next on the last page"},
 		{"next on another host", request(list, ""), answer(200, three, next("https://api.example.com/things?page=2")), "res.pagination header/link next leads to another address"},
@@ -243,4 +245,9 @@ func TestTheEnvelopeOfASpecification(t *testing.T) {
 	if _, err := New(f, "rest"); err == nil || !strings.Contains(err.Error(), "does not have the schema of the error envelope, gone") {
 		t.Errorf("an envelope that is missing: %v", err)
 	}
+}
+
+func split(resp *codec.Response) *codec.Response {
+	resp.Header.Set(contract.SplitHeader, "true")
+	return resp
 }

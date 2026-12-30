@@ -62,12 +62,12 @@ const FaultQueryError = "query-error"
 // Scope is emulator/scope.json: the part of the plugin's plan that the emulator needs, for the
 // operations that the emulator has so far.
 type Scope struct {
-	APIVersion string           `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
-	Kind       string           `json:"kind" enum:"EmulatorScope"`
-	Plugin     string           `json:"plugin" rule:"plugin"`
+	APIVersion string           `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
+	Kind       string           `json:"kind" enum:"EmulatorScope" doc:"What the file is"`
+	Plugin     string           `json:"plugin" rule:"plugin" doc:"The plugin that the emulator is for"`
 	Manifest   ScopeSource      `json:"manifest" doc:"The plan this was projected from"`
-	Operations []ScopeOperation `json:"operations"`
-	Requests   ScopeRequests    `json:"requests"`
+	Operations []ScopeOperation `json:"operations" doc:"What the emulator has to answer, as far as it is built"`
+	Requests   ScopeRequests    `json:"requests" doc:"Operations whose requests are judged in a way of their own"`
 	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer. Empty: the vendor's server wants none, unless authPending has a kind"`
 	// AuthPending keeps apart a server without sign-in and an emulator that grows issue by issue.
 	AuthPending []string `json:"authPending,omitempty" list:"nonempty unique" rule:"slug" doc:"Only while auth is empty: the kinds of the plan that wait for the operation that gives their token. Until then the emulator takes a token of its own"`
@@ -76,8 +76,8 @@ type Scope struct {
 
 // ScopeSource names a manifest.
 type ScopeSource struct {
-	Commit string `json:"commit" rule:"commit"`
-	SHA256 string `json:"sha256" rule:"sha256"`
+	Commit string `json:"commit" rule:"commit" doc:"Of the repo with the plan"`
+	SHA256 string `json:"sha256" rule:"sha256" doc:"Of the scope.yaml"`
 }
 
 // ScopeRequests names the operations whose requests are judged in a way of their own.
@@ -89,9 +89,10 @@ type ScopeRequests struct {
 type ScopeOperation struct {
 	ID         string   `json:"id" rule:"operation" doc:"The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>"`
 	Spec       string   `json:"spec" rule:"slug" doc:"The id of its specification in spec.lock"`
-	Use        Use      `json:"use" enum:"read|auth|seed"`
-	Docs       string   `json:"docs" rule:"url"`
-	Pagination string   `json:"pagination" enum:"none|link-header|cursor-param|page-param|graphql-connection"`
+	Use        Use      `json:"use" enum:"read|auth|seed" doc:"read: the plugin calls it to collect. auth: it gives a token for a credential. seed: a write of the vendor's own API, which the plugin never calls"`
+	Docs       string   `json:"docs" rule:"url" doc:"The vendor's page about it"`
+	Pagination string   `json:"pagination" enum:"none|link-header|cursor-param|page-param|graphql-connection" doc:"How a client gets the next page: by the Link header, by a cursor or an id from the answer, by a number that it counts itself, or by the connections of GraphQL. none: nobody looks for one"`
+	StopsEarly string   `json:"stopsEarly,omitempty" rule:"text" doc:"Why the plugin does not read every list of this operation to its end, such as: newest first, until older than 90 days. Then a next page that nobody asked for is a note with this reason, and no failure. Only with pages"`
 	Fields     []string `json:"fields,omitempty" list:"nonempty unique" rule:"field" doc:"GraphQL only: each selected Type.field whose type is an object, an interface or a union"`
 	Errors     []int    `json:"errors" list:"unique" min:"400" max:"599" doc:"Every error status the vendor documents, in the specification or in prose"`
 }
@@ -116,6 +117,17 @@ func (s *Scope) Operation(id string) (ScopeOperation, bool) {
 	return ScopeOperation{}, false
 }
 
+// checkStop wants a reason that says something, of an operation that has pages.
+func (op ScopeOperation) checkStop(p *problems, at string) {
+	switch {
+	case op.StopsEarly == "":
+	case strings.TrimSpace(op.StopsEarly) == "":
+		p.add(at+".stopsEarly", "is empty: say why the plugin stops before the end of a list")
+	case op.Pagination == PaginationNone:
+		p.add(at+".stopsEarly", "%s has pagination: none, so nobody looks for a next page and there is nothing to stop before", op.ID)
+	}
+}
+
 func (s *Scope) check() []Problem {
 	var p problems
 	byID := map[string]ScopeOperation{}
@@ -125,6 +137,7 @@ func (s *Scope) check() []Problem {
 			p.add(at+".id", "%s is there twice", op.ID)
 		}
 		byID[op.ID] = op
+		op.checkStop(&p, at)
 		if !IsGraphQL(op.ID) && (op.Fields != nil || op.Pagination == PaginationConnection) {
 			p.add(at, "%s is not a GraphQL operation, so it has no fields and no connection", op.ID)
 		}

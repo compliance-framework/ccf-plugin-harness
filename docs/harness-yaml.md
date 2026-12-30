@@ -1,0 +1,45 @@
+# harness.yaml
+
+What the vendor documents and its specifications leave out. A person writes it, and `harness init emulator` proposes what it can. The fields are in [formats/harness.md](formats/harness.md), and how clients sign in is in [auth.md](auth.md).
+
+## Addresses: routes
+
+`routes` says which specification answers for which address. The paths are those of the specification, with what its `servers` has before them. When the vendor's addresses begin with something that the specification does not say, such as `/v2`, a route has it as `basePath: /v2`. `harness init emulator` writes it when the plan's endpoint has such a path.
+
+GraphQL has one `path` instead of a prefix, which no schema says: `harness init emulator` guesses it from the endpoint, and says so. A call without it, or with it twice, is an `unknown-operation`, and the gate and `gap-report.json` name the operation that it is likely to be.
+
+The addresses that the harness gives out, `EMU_URL` and `Endpoint.URL`, stand for the vendor's host: the client puts the base path behind them, as its own configuration has it.
+
+A slash at the end of a path makes another path: a call that has one where the specification has none, or the other way round, is that operation with a violation that names the declared path.
+
+## Errors: errorEnvelope
+
+The form of an error is there under `errorEnvelope`: a schema of the specification, and a `template` for the errors that the kit writes and for what every error has to have. The template is any JSON, such as `{ errors: ["{{.Message}}"] }` or `{ error: { code: "{{.Status}}", message: "{{.Message}}" } }`. In its texts `{{.Message}}`, `{{.DocsURL}}` and `{{.Status}}` are filled in, and a text that is `{{.Status}}` alone becomes a number where the schema wants one. `errorEnvelopes` has one for each specification that differs, or `none: true`. `harness init emulator` proposes a template that fits the schema, and says what to check.
+
+## Pages: pages
+
+What leads to the next page of a list is in `harness.yaml` under `pages`, by operation, where the specification does not tell. A number called `since` can be an offset or an id, and a list that is cut in the wrong way ends early without a word. So an emulator with such an operation does not start, and says which it is.
+
+| `pages: { <op>: { ... } }` | The parameter holds | Names that tell it by themselves |
+|---|---|---|
+| `page` | the number of the page | `page`, `page_number`, `pageNumber` |
+| `offset` | how many items come before the page | `offset`, `startAt` |
+| `cursor` | a text that the page before gave | `cursor`, `after`, `page_token`, `pageToken`, `next_token`, `nextToken` |
+| `lastId` | the id of the last item before the page, which is its field `idField`, or `id`. No two items may have the same. With numbers the list goes on with larger ids, so this does not fit a vendor that lists the newest first | none |
+| `size` | how many items a page has | `per_page`, `page_size`, `pageSize`, `limit`, `maxResults`, `max_results`, `count`, `size` |
+
+A name has to be in the specification, or in `undeclaredParams` when only the vendor's prose has it.
+
+The first page has the number that the specification shows: 0 where that is the default of the parameter, or its smallest value and there is no default, and 1 otherwise. `first: 0` says it where the specification does not. `next: /meta/page/after` says where an answer has what leads to the next page. The conformance suite needs that for `conformance.HTTP`, the binding without a library, when it is neither in the `Link` header nor in a field with a usual name, such as `next_cursor`; pages with a number and offsets it counts.
+
+## Pages in a handler
+
+A handler cuts a page with `kit.Page` where the answer is the list itself, and with `kit.List` where the list is inside an object. `kit.List` writes what leads to the next page to the place of `next`. A total has to be asked for, in every format, because the kit does not know which fields count the whole list:
+
+```go
+s.Handle("listUsers", func(r *kit.Request) (*kit.Response, error) {
+	return kit.List(r, "/data/users", r.Store.List("user", ""), kit.WithTotal("/data/total_count"))
+})
+```
+
+A place is a name, such as `users`, or a JSON pointer. For an answer that has the address of the next page inside the object, `kit.Cut` gives the items, the total and the cursor, and the handler writes the object. For GraphQL `gql.Connection` writes `totalCount` by itself.

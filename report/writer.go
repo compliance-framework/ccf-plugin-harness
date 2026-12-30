@@ -46,8 +46,9 @@ type Exchange struct {
 	Unsure   []string // fields that the request has to have, where nothing tells whether the client sent them
 	// Shown is what the answer shows, where the status alone does not tell it. nil: the status does.
 	Shown  *codec.Shown
-	More   bool // a good answer says that there is a page after it, where Shown does not tell it
-	Silent bool // it does not say whether there is one
+	More   bool     // a good answer says that there is a page after it, where Shown does not tell it
+	Next   []string // what it gives to go on with, as codec.Pager has it
+	Silent bool     // it does not say whether there is one
 	Gap    *contract.Gap
 	Hint   string // what a call that no operation has is likely to be
 	Error  string
@@ -90,11 +91,11 @@ type Writer struct {
 	coverage   contract.CoverageReport
 	escapes    int
 	fields     map[string]*fields
-	asked      map[string]bool            // the lists of which a call asked for a page after the first
-	more       map[string]map[string]bool // by operation, those of which an answer said that there is one
-	paged      map[string]bool            // the operations of which a call asked for a later page of any list
-	silent     map[string]bool            // those with an answer that did not say whether there is one
-	told       map[string]bool            // and those with one that did
+	lists      *lists
+	paginated  map[string]bool // the operations that have pages
+	paged      map[string]bool // the operations of which a call asked for a later page of any list
+	silent     map[string]bool // those with an answer that did not say whether there is one
+	told       map[string]bool // and those with one that did
 }
 
 // warningFile stands beside the reports of a run at debug, and says what they hold.
@@ -129,7 +130,7 @@ func New(dir string, o Options) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{dir: dir, transcript: f, options: o, fields: map[string]*fields{}, asked: map[string]bool{}, more: map[string]map[string]bool{}, paged: map[string]bool{}, silent: map[string]bool{}, told: map[string]bool{}, auth: map[string]bool{},
+	w := &Writer{dir: dir, transcript: f, options: o, fields: map[string]*fields{}, lists: newLists(), paginated: map[string]bool{}, paged: map[string]bool{}, silent: map[string]bool{}, told: map[string]bool{}, auth: map[string]bool{},
 		secrets: credentials{headers: alwaysHidden(), params: map[string]bool{}}}
 	for _, name := range append(o.SignIn.KeyNames(), o.SignIn.Named...) {
 		if param, inQuery := contract.KeyParam(name); inQuery {
@@ -139,14 +140,14 @@ func New(dir string, o Options) (*Writer, error) {
 		}
 	}
 	for _, op := range o.Scope.Operations {
-		w.auth[op.ID] = op.Use == contract.UseAuth
+		w.auth[op.ID], w.paginated[op.ID] = op.Use == contract.UseAuth, op.Pagination != "" && op.Pagination != contract.PaginationNone
 	}
 	w.gaps.Gaps = []contract.GapEntry{}
 	w.violations = contract.ViolationReport{Violations: []contract.Violation{}, Recorded: []contract.Violation{}, Escapes: []contract.Escape{},
 		Bar: contract.TheBar().Version, FailOn: o.FailOn}
 	w.coverage.Operations = []contract.OperationCoverage{}
 	for _, op := range o.Scope.Operations {
-		w.coverage.Operations = append(w.coverage.Operations, contract.OperationCoverage{Op: op.ID, Use: op.Use, Statuses: []int{}, FieldsMissing: orEmpty(slices.Clone(op.Fields))})
+		w.coverage.Operations = append(w.coverage.Operations, contract.OperationCoverage{Op: op.ID, Use: op.Use, Statuses: []int{}, FieldsMissing: orEmpty(slices.Clone(op.Fields)), StopsEarly: op.StopsEarly})
 	}
 	w.count()
 	if o.Level == Debug { // whoever started the run: go test does not show what a test says
@@ -272,7 +273,8 @@ func (w *Writer) Add(e Exchange) error {
 	if w.addFindings(record, planned) {
 		err = errors.Join(err, w.save(contract.ViolationsFile, w.violations))
 	}
-	turned := w.turn(record, e)
+	later, turned := w.turn(record, e)
+	e.Match.NextPage = later
 	if w.cover(record, e) || turned {
 		err = errors.Join(err, w.save(contract.CoverageFile, w.coverage))
 	}
@@ -475,56 +477,6 @@ func (w *Writer) cover(r *contract.Record, e Exchange) bool {
 		w.count()
 	}
 	return known
-}
-
-// turn looks for lists that have a next page which no call asks for, and tells whether that changed. A call that asks counts
-// however it ends, and also for another operation: GraphQL can go on with an inner list from any place.
-func (w *Writer) turn(r *contract.Record, e Exchange) (changed bool) {
-	if w.options.Cases { // most cases of a suite are about one page, and one of each list about all of them
-		return false
-	}
-	for _, list := range e.Match.Lists {
-		w.asked[list] = true
-	}
-	if e.Match.NextPage {
-		for _, op := range operationsOf(r.Op, w.coverage.Operations) {
-			w.paged[op] = true
-		}
-	}
-	if e.Match.NextPage && e.Match.Lists == nil {
-		w.asked[r.Op] = true
-	}
-	found := func(op, list string) {
-		if w.more[op] == nil {
-			w.more[op] = map[string]bool{}
-		}
-		w.more[op][list] = true
-	}
-	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status < http.StatusBadRequest {
-		if e.Shown != nil {
-			for _, one := range e.Shown.More {
-				found(one.Op, one.Field)
-			}
-			for _, op := range e.Shown.Ops {
-				w.says(op, !slices.Contains(e.Shown.Silent, op))
-			}
-		} else {
-			if e.More {
-				found(r.Op, r.Op)
-			}
-			w.says(r.Op, !e.Silent)
-		}
-	}
-	for i := range w.coverage.Operations {
-		o := &w.coverage.Operations[i]
-		if now := without(w.more[o.Op], w.asked); !slices.Equal(now, o.NextUnasked) {
-			o.NextUnasked, changed = now, true
-		}
-		if now := w.silent[o.Op] && !w.told[o.Op] && !w.paged[o.Op]; now != o.NextUntold {
-			o.NextUntold, changed = now, true
-		}
-	}
-	return changed
 }
 
 // says notes whether a good answer of an operation told that there is a next page, or that there is none.

@@ -146,7 +146,7 @@ func carried(from *codec.Response, own http.Header) *Response {
 	out := &Response{Status: from.Status, Header: http.Header{}, trailer: from.Trailer, data: from.Body}
 	for name, values := range own {
 		switch name = http.CanonicalHeaderKey(name); {
-		case slices.Contains([]string{contract.GapHeader, contract.FaultHeader, contract.ErrorHeader, "Content-Type", "Trailer"}, name), strings.HasPrefix(name, "Grpc-"):
+		case slices.Contains(contract.EmulatorHeaders(), name), name == "Content-Type", name == "Trailer", strings.HasPrefix(name, "Grpc-"):
 		default:
 			out.Header[name] = append(out.Header[name], values...)
 		}

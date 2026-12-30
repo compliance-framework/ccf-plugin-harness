@@ -44,6 +44,9 @@ func Cut[T any](r *Request, items []T) (Slice[T], error) {
 		return out, err
 	}
 	size, refused := r.size(len(items)), Unprocessable(name, "invalid")
+	if r.splits() && size >= len(items) && (r.operation.Pagination == contract.PaginationLink || name == r.paging.Cursor) {
+		r.split, size = len(items) > 1 && r.operation.Pagination == contract.PaginationLink, third(len(items))
+	}
 	from := 0
 	var ids []string
 	switch paging := r.paging; {
@@ -98,6 +101,17 @@ func Cut[T any](r *Request, items []T) (Slice[T], error) {
 	}
 	return out, nil
 }
+
+// splits tells whether the last reset asked for more pages in the place of one. Only an answer that leads to the next page can
+// have fewer items than the client asked for: one that counts by itself, or that takes a short page for the last, would miss
+// what is left out, and is right to do so.
+func (r *Request) splits() bool {
+	return r.server != nil && r.server.loaded != nil && r.server.loaded.split
+}
+
+// third is the largest size with which a list of three items or more has at least three pages, so that a client which asks for
+// the next page once and never again is seen. Two items are on two pages, and one is on one.
+func third(items int) int { return max((items-1)/2, 1) }
 
 // param is what the request has for a parameter of pages: in the query, or in a field of its message.
 func (r *Request) param(name string) string {

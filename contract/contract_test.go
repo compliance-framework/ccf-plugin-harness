@@ -32,6 +32,9 @@ var parsers = map[string]func(name string, data []byte) error{
 	"cases.yaml":    loader(ParseCases),
 	"plugin.yaml":   loader(ParsePluginE2E),
 
+	"checks.json":        loader(ParsePolicyChecks),
+	"policy-report.json": loader(ParsePolicyReport),
+
 	"github-settings.scope.yaml": loader(ParseManifest),
 	"policy-only.scope.yaml":     loader(ParseManifest),
 }
@@ -179,6 +182,27 @@ func TestPolicyPackage(t *testing.T) {
 	} {
 		if got := check.PolicyPackage(); got != want {
 			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
+// What a scenario of a check can expect, beside an outcome of the policy.
+func TestWhatACheckExpects(t *testing.T) {
+	const head = "apiVersion: harness.ccf.dev/v1alpha1\nkind: Scenario\nmetadata: { name: x, description: x }\nextends: baseline\nstate: {}\n"
+	const at = `, at: "2026-01-16T09:00:00Z"`
+	for check, want := range map[string]string{
+		"outcome: skip":                    "",
+		"outcome: skip" + at:               "",
+		"outcome: not-sent":                "",
+		"outcome: not-sent, agent: fails":  "",
+		"outcome: fail, agent: fails" + at: "",
+		"outcome: not-sent" + at:           "check.at: does not go with the outcome not-sent",
+		"outcome: skipped":                 "check.outcome: must be pass or fail or skip or not-sent",
+		"outcome: pass, agent: crashes":    "check.agent: must be fails",
+	} {
+		_, err := ParseScenario("x.yaml", []byte(head+"check: { id: a, subject: { b: c }, "+check+" }\n"))
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want %q", check, err, want)
 		}
 	}
 }

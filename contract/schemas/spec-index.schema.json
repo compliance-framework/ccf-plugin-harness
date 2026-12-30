@@ -6,7 +6,11 @@
   "additionalProperties": false,
   "required": ["format"],
   "properties": {
-    "format": {"type": "string", "enum": ["openapi", "graphql", "protobuf"]},
+    "format": {
+      "description": "The format of the specification, which says which of the other fields there are",
+      "type": "string",
+      "enum": ["openapi", "graphql", "protobuf"]
+    },
     "operations": {
       "description": "openapi and protobuf: every operation, sorted by id",
       "type": "array",
@@ -21,7 +25,11 @@
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000
           },
-          "method": {"type": "string", "enum": ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"]},
+          "method": {
+            "description": "The HTTP method; for protobuf it is POST",
+            "type": "string",
+            "enum": ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"]
+          },
           "path": {"description": "The path's template", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
           "multiSegment": {
             "description": "The path parameters that can hold a /",
@@ -42,7 +50,11 @@
               "additionalProperties": false,
               "required": ["method", "path"],
               "properties": {
-                "method": {"type": "string", "enum": ["GET", "PUT", "POST", "DELETE", "PATCH"]},
+                "method": {
+                  "description": "The HTTP method of the call",
+                  "type": "string",
+                  "enum": ["GET", "PUT", "POST", "DELETE", "PATCH"]
+                },
                 "path": {
                   "description": "The path's template, such as /v1/{parent=projects/*}/assets",
                   "type": "string",

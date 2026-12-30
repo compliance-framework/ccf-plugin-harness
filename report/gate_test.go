@@ -115,6 +115,29 @@ func TestGate(t *testing.T) {
 	}
 }
 
+// A program that reads a result gets each reason by its parts too.
+func TestCausesOfAGate(t *testing.T) {
+	w, _ := newWriter(t)
+	add(t, w, exchange("orgs/get", contract.RequestViolation, finding(contract.ReqParamInvalid, "fail", "query/a", "enum")), exchange("teams/list", contract.NotImplemented),
+		exchange("orgs/list-members", contract.OK, func(e *Exchange) { e.Response.Status = 401 }))
+	if err := w.Escape("CONNECT", "api.github.com:443", start, false); err != nil {
+		t.Fatal(err)
+	}
+	got := judge(t, w, "bar", "read")
+	var parts []string
+	for i, c := range got.Causes {
+		parts = append(parts, fmt.Sprintf("%s %s %s %s %s %d", c.Word, c.Op, c.Verdict, c.Kind, c.Host, c.Seq))
+		if c.Text != got.Reasons[i] {
+			t.Errorf("the cause %q stands beside the reason %q", c.Text, got.Reasons[i])
+		}
+	}
+	want := []string{"verdict teams/list not-implemented   2", "verdict orgs/get request-violation req.param-invalid  1", "escape    api.github.com:443 0", "token orgs/list-members    3",
+		"not-exercised orgs/get    0", "not-exercised orgs/list-members    0", "not-exercised teams/list    0"}
+	if len(got.Causes) != len(got.Reasons) || !slices.Equal(parts, want) {
+		t.Errorf("got  %q\nwant %q", parts, want)
+	}
+}
+
 func TestAnExchangeWithoutAVerdict(t *testing.T) {
 	w, _ := newWriter(t)
 	lost := func(e *Exchange) { e.Response, e.Error = nil, "emulator-unreachable" }
@@ -457,5 +480,16 @@ func TestAClientWithoutAToken(t *testing.T) {
 		if got := judge(t, w, "bar", "none"); len(got.Reasons) != 0 {
 			t.Errorf("a fixed token, %s: %q", name, got.Reasons)
 		}
+	}
+}
+
+// What is forgiven leaves both lists, and the others keep their places.
+func TestForgive(t *testing.T) {
+	r := &Result{Reasons: []string{"errors: a", "b", "errors: c"}, Causes: []Cause{{Word: ByErrors, Text: "a"}, {Word: "other", Text: "b"}, {Word: ByErrors, Text: "c"}}}
+	if got := r.Forgive(ByErrors); !slices.Equal(got, []string{"a", "c"}) || !slices.Equal(r.Reasons, []string{"b"}) || len(r.Causes) != 1 || r.Causes[0].Text != "b" {
+		t.Errorf("got %q, and left is %+v", got, r)
+	}
+	if got := r.Forgive(ByErrors); len(got) > 0 || len(r.Reasons) != 1 {
+		t.Errorf("got %q, and left is %+v", got, r)
 	}
 }

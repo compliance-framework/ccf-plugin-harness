@@ -62,3 +62,13 @@
 =>
 "docs": "http://docs.github.com/rest/apps/apps"
 ? operations[2].docs: must be an https URL
+-- a reason to stop early without pages
+"pagination": "none", "errors": [401, 403, 404]
+=>
+"pagination": "none", "stopsEarly": "the latest is enough", "errors": [401, 403, 404]
+? operations[0].stopsEarly: orgs/get has pagination: none, so nobody looks for a next page
+-- a reason to stop early that says nothing
+"pagination": "graphql-connection"
+=>
+"pagination": "graphql-connection", "stopsEarly": " "
+? operations[1].stopsEarly: is empty

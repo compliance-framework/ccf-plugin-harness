@@ -12,6 +12,7 @@ package graphql
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -116,14 +117,14 @@ func (c *Codec) Identify(req *codec.Request) codec.Match {
 		return codec.Match{}
 	}
 	m := codec.Match{Status: codec.Scoped, Path: c.path}
-	ids, fields, lists := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	ids, fields := map[string]bool{}, map[string]bool{}
 	for _, call := range calls {
 		roots := c.roots(call)
 		if len(roots) == 0 {
 			return codec.Match{}
 		}
 		for _, root := range roots {
-			w := walk{Codec: c, call: call, scoped: map[string]bool{}, fields: fields, visited: map[string]bool{}, asked: map[string]bool{}}
+			w := walk{Codec: c, call: call, scoped: map[string]bool{}, fields: fields, visited: map[string]bool{}, asked: map[codec.Page]bool{}}
 			op, inScope := c.operations[root.id]
 			for _, f := range op.Fields {
 				w.scoped[f] = true
@@ -137,11 +138,15 @@ func (c *Codec) Identify(req *codec.Request) codec.Match {
 			}
 			ids[root.id] = true
 			for _, field := range root.fields {
+				w.in = around(call, field)
 				w.selection(root.kind, field.SelectionSet, inScope)
+				w.in = ""
 				w.pages(root.id, root.kind, field)
 			}
 			for one := range w.asked {
-				m.NextPage, lists[one] = true, true
+				if m.NextPage = true; !slices.Contains(m.Pages, one) {
+					m.Pages = append(m.Pages, one)
+				}
 			}
 		}
 	}
@@ -149,7 +154,7 @@ func (c *Codec) Identify(req *codec.Request) codec.Match {
 		m.Status = codec.Unscoped
 	}
 	m.Op, m.Fields = strings.Join(slices.Sorted(maps.Keys(ids)), "+"), slices.Sorted(maps.Keys(fields))
-	m.Lists = slices.Sorted(maps.Keys(lists))
+	slices.SortFunc(m.Pages, comparePages)
 	return m
 }
 
@@ -206,10 +211,11 @@ func (c *Codec) roots(call *query.Call) []*root {
 type walk struct {
 	*Codec
 	call    *query.Call
-	scoped  map[string]bool // the coordinates of the operation
-	fields  map[string]bool // those that are selected and not scoped
-	visited map[string]bool // the fragments; each selects the same wherever it stands
-	asked   map[string]bool // the connections that are asked for a page after the first, as codec.Match has them
+	scoped  map[string]bool     // the coordinates of the operation
+	fields  map[string]bool     // those that are selected and not scoped
+	visited map[string]bool     // the fragments; each selects the same wherever it stands
+	asked   map[codec.Page]bool // the pages after the first that it asks connections for, as codec.Match has them
+	in      string              // the fields around the one that it is at, with their arguments
 }
 
 // selection goes through the selections on a type. inScope tells whether everything that led here is in the
@@ -258,7 +264,10 @@ func (w *walk) field(kind string, f *ast.Field, inScope bool) {
 		w.fields[coordinate] = true
 		inScope = false
 	}
+	outer := w.in
+	w.in += around(w.call, f)
 	w.selection(gives, f.SelectionSet, inScope)
+	w.in = outer
 }
 
 // pages looks whether a field asks a connection for a page after the first. A field of an interface is that of each type
@@ -267,16 +276,55 @@ func (w *walk) pages(coordinate, kind string, f *ast.Field) {
 	if !w.Codec.pages[kind] {
 		return
 	}
-	for _, name := range []string{"after", "before"} {
-		if a := f.Arguments.ForName(name); a != nil {
-			if !w.call.Given(a.Value) {
-				continue
-			}
-			w.asked[coordinate] = true
-			on, field, _ := strings.Cut(coordinate, ".")
-			for _, one := range w.index.Possible[on] {
-				w.asked[one+"."+field] = true
-			}
+	page := pageOf(w.call, f)
+	if page.At == "" {
+		return
+	}
+	page.List, page.In = coordinate, w.in
+	w.asked[page] = true
+	on, field, _ := strings.Cut(coordinate, ".")
+	for _, one := range w.index.Possible[on] {
+		page.List = one + "." + field
+		w.asked[page] = true
+	}
+}
+
+func comparePages(a, b codec.Page) int {
+	return cmp.Or(cmp.Compare(a.List, b.List), cmp.Compare(a.Of, b.Of), cmp.Compare(a.At, b.At), cmp.Compare(a.In, b.In))
+}
+
+// around is what a field adds to Page.In.
+func around(call *query.Call, f *ast.Field) string {
+	arguments := map[string]any{}
+	for _, a := range f.Arguments {
+		if value, _ := call.Value(a.Value); value != nil {
+			arguments[a.Name] = value
 		}
 	}
+	return "/" + f.Name + asText(arguments)
+}
+
+// pageOf tells which page of which list a field asks for. The list is its own arguments, without what the fields around it say:
+// a client can go on with an inner list by another way than it came.
+func pageOf(call *query.Call, f *ast.Field) codec.Page {
+	at, of := map[string]any{}, map[string]any{}
+	for _, a := range f.Arguments {
+		value, _ := call.Value(a.Value)
+		switch {
+		case value == nil || a.Name == "first" || a.Name == "last":
+		case a.Name != "after" && a.Name != "before":
+			of[a.Name] = value
+		case value != "":
+			at[a.Name] = value
+		}
+	}
+	return codec.Page{Of: asText(of), At: asText(at), Filter: asText(of), Names: strings.Join(slices.Sorted(maps.Keys(of)), ", ")}
+}
+
+func asText(v map[string]any) string {
+	if len(v) == 0 {
+		return ""
+	}
+	out, _ := json.Marshal(v) // sorted by name
+	return string(out)
 }

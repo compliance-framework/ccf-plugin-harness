@@ -79,9 +79,24 @@ var (
 	errClientGone   = errors.New(contract.ClientGone)
 )
 
-// send passes a request to the emulator and reads the whole answer. Its errors are the words that a
-// record has under error.
+// send passes a client's request on.
 func (u *upstream) send(ctx context.Context, req *codec.Request, header http.Header) (*codec.Response, error) {
+	return u.sendTo(ctx, u.url.Host, req, header)
+}
+
+// ask is a question of the proxy itself to the admin API. That answers only who calls it by a name of its own machine, and
+// upstream can be the address of another container.
+func (u *upstream) ask(ctx context.Context, method, path string, body []byte) (*codec.Response, error) {
+	header := http.Header{}
+	if body != nil {
+		header.Set("Content-Type", "application/json")
+	}
+	return u.sendTo(ctx, "localhost", &codec.Request{Method: method, Path: path, Body: body}, header)
+}
+
+// sendTo passes a request to the emulator and reads the whole answer. Its errors are the words that a
+// record has under error.
+func (u *upstream) sendTo(ctx context.Context, host string, req *codec.Request, header http.Header) (*codec.Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, upstreamTimeout)
 	defer cancel()
 	out, err := http.NewRequestWithContext(ctx, req.Method, u.url.String(), bytes.NewReader(req.Body))
@@ -92,7 +107,7 @@ func (u *upstream) send(ctx context.Context, req *codec.Request, header http.Hea
 	if out.URL.Path, err = url.PathUnescape(req.Path); err != nil {
 		return nil, ErrUnreachable
 	}
-	out.Header = header
+	out.Header, out.Host = header, host
 	resp, err := u.client.RoundTrip(out)
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errClientGone) {

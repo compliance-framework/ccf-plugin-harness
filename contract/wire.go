@@ -19,7 +19,13 @@ const (
 	// as "panic at handlers/teams.go:42". Behind message is the field that does not fit, and never its value:
 	// "message at handlers/teams.go:42: /size/width: is no int32". No verdict is given on such an answer, and the run is not judged.
 	ErrorHeader = "X-Emulator-Error"
+	// SplitHeader says that a page with a Link header has fewer items than the client asked for, because the last reset had
+	// splitPages. Only the kit sets it. Without it a next page after a short one is a mistake of the emulator.
+	SplitHeader = "X-Emulator-Split"
 )
+
+// EmulatorHeaders are the four. No handler can set one.
+func EmulatorHeaders() []string { return []string{GapHeader, FaultHeader, ErrorHeader, SplitHeader} }
 
 // InfoPath answers with an Info, and FaultsPath with PlantedFaults. ReadyPath is the proxy's own.
 const (
@@ -31,6 +37,10 @@ const (
 // CaseHeader ties a request to a conformance case. Its prefix is the harness's own: no header with it
 // is sent on.
 const CaseHeader = "X-Harness-Case"
+
+// RunHeader is in the answer at ReadyPath. It is the name of the folder with the proxy's reports, so that who started a proxy
+// can tell it from another one at the same address.
+const RunHeader = "X-Harness-Run"
 
 // Info is what an emulator says of itself. A reader looks at Contract first: with another number the
 // rest can have another form.
@@ -47,7 +57,8 @@ type Info struct {
 
 // ResetRequest is the body of POST /_emu/reset. All of it can be left out.
 type ResetRequest struct {
-	Scenario string `json:"scenario,omitempty" rule:"scenario" doc:"A scenario of the emulator's folder; when it is left out the one that the emulator was started with, which is baseline by default"`
+	Scenario   string `json:"scenario,omitempty" rule:"scenario" doc:"A scenario of the emulator's folder; when it is left out the one that the emulator was started with, which is baseline by default"`
+	SplitPages bool   `json:"splitPages,omitempty" doc:"Until the next reset a list that fits on one page comes on several, three or more when it has three items, so that a client has to follow the pages that the answers lead to. Only where a vendor may give fewer items than were asked for: with a Link header, with a cursor, and for the connections of GraphQL. Never where the client counts pages or items by itself"`
 }
 
 // ClockRequest is the body of POST /_emu/clock. It has one of the two.

@@ -7,23 +7,37 @@
   "required": ["from", "to", "compared", "changed", "scoped", "added", "removed"],
   "properties": {
     "from": {
+      "description": "The older version",
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "sha256"],
-      "properties": {"version": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      "properties": {
+        "version": {
+          "description": "As the lock or the address has it, or as the specification calls itself; empty when nothing says it",
+          "type": "string"
+        },
+        "sha256": {"description": "Of the full file", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
     },
     "to": {
+      "description": "The newer version",
       "type": "object",
       "additionalProperties": false,
       "required": ["version", "sha256"],
-      "properties": {"version": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      "properties": {
+        "version": {
+          "description": "As the lock or the address has it, or as the specification calls itself; empty when nothing says it",
+          "type": "string"
+        },
+        "sha256": {"description": "Of the full file", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
     },
     "compared": {
       "description": "all: every operation that both versions have, because there was no scope, or it has none of this specification. Whatever is not compared and differs is in notes. scope: only the operations of the scope, so nothing is said of a change in another one",
       "type": "string",
       "enum": ["all", "scope"]
     },
-    "changed": {"type": "boolean"},
+    "changed": {"description": "Something differs in what was compared", "type": "boolean"},
     "scoped": {
       "description": "What changed in the operations of a scope; empty when every operation was compared",
       "type": "array",
@@ -32,8 +46,9 @@
         "additionalProperties": false,
         "required": ["op", "change", "at", "breaking"],
         "properties": {
-          "op": {"type": "string"},
+          "op": {"description": "The operation", "type": "string"},
           "change": {
+            "description": "What sort of change it is. undecided: nobody can compare the operation, and notes says why",
             "type": "string",
             "enum": [
               "operation-removed",
@@ -66,8 +81,9 @@
         "additionalProperties": false,
         "required": ["op", "change", "at", "breaking"],
         "properties": {
-          "op": {"type": "string"},
+          "op": {"description": "The operation", "type": "string"},
           "change": {
+            "description": "What sort of change it is. undecided: nobody can compare the operation, and notes says why",
             "type": "string",
             "enum": [
               "operation-removed",
@@ -100,23 +116,24 @@
         "additionalProperties": false,
         "required": ["id", "method", "path", "summary"],
         "properties": {
-          "id": {"type": "string"},
-          "method": {"type": "string"},
-          "path": {"type": "string"},
+          "id": {"description": "The operation, as the scope would name it", "type": "string"},
+          "method": {"description": "The HTTP method, when the specification has one", "type": "string"},
+          "path": {"description": "Its path, when the specification has one", "type": "string"},
           "summary": {"description": "The vendor's own text", "type": "string"}
         }
       }
     },
     "removed": {
+      "description": "Operations that only the older version has",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "method", "path", "summary"],
         "properties": {
-          "id": {"type": "string"},
-          "method": {"type": "string"},
-          "path": {"type": "string"},
+          "id": {"description": "The operation, as the scope would name it", "type": "string"},
+          "method": {"description": "The HTTP method, when the specification has one", "type": "string"},
+          "path": {"description": "Its path, when the specification has one", "type": "string"},
           "summary": {"description": "The vendor's own text", "type": "string"}
         }
       }

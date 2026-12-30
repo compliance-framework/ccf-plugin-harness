@@ -12,19 +12,20 @@
       "additionalProperties": false,
       "required": ["scopeSha256", "lockSha256", "configSha256"],
       "properties": {
-        "scopeSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "lockSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "scopeSha256": {"description": "Of scope.json", "type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "lockSha256": {"description": "Of spec.lock", "type": "string", "pattern": "^[0-9a-f]{64}$"},
         "configSha256": {"description": "Of harness.yaml", "type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "summary": {
+      "description": "How many cases there were, and how they ended",
       "type": "object",
       "additionalProperties": false,
       "required": ["cases", "passed", "failed", "noted"],
       "properties": {
-        "cases": {"type": "integer", "minimum": 0},
-        "passed": {"type": "integer", "minimum": 0},
-        "failed": {"type": "integer", "minimum": 0},
+        "cases": {"description": "All of them", "type": "integer", "minimum": 0},
+        "passed": {"description": "Those that passed, with a note or without", "type": "integer", "minimum": 0},
+        "failed": {"description": "Those that did not. One is enough to fail the run", "type": "integer", "minimum": 0},
         "noted": {"description": "Those that passed and say what they did not look at", "type": "integer", "minimum": 0}
       }
     },
@@ -34,22 +35,27 @@
       "additionalProperties": false,
       "required": ["scoped", "exercised", "missing"],
       "properties": {
-        "scoped": {"type": "integer", "minimum": 0},
-        "exercised": {"type": "integer", "minimum": 0},
-        "missing": {"type": "integer", "minimum": 0}
+        "scoped": {"description": "The operations of the scope", "type": "integer", "minimum": 0},
+        "exercised": {"description": "Those that a case called with a right answer", "type": "integer", "minimum": 0},
+        "missing": {"description": "The others. One is enough to fail the run", "type": "integer", "minimum": 0}
       }
     },
     "cases": {
+      "description": "Every case with its result",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "op", "result", "verdicts", "seqs", "reason"],
         "properties": {
-          "id": {"type": "string"},
-          "op": {"type": "string"},
-          "result": {"type": "string", "enum": ["pass", "fail"]},
-          "verdicts": {"type": "array", "items": {"type": "string"}},
+          "id": {"description": "The name of the case, such as teams/list/paginated", "type": "string"},
+          "op": {"description": "The operation it is about", "type": "string"},
+          "result": {
+            "description": "Whether the emulator and the library did what the case wants",
+            "type": "string",
+            "enum": ["pass", "fail"]
+          },
+          "verdicts": {"description": "Of each exchange of the case, in their order", "type": "array", "items": {"type": "string"}},
           "seqs": {"description": "The records of the transcript", "type": "array", "items": {"type": "integer"}},
           "reason": {"description": "Why it failed; for one that passed, wary and notes in one text", "type": "string"},
           "wary": {
@@ -68,7 +74,11 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["op", "param", "reason"],
-        "properties": {"op": {"type": "string"}, "param": {"type": "string"}, "reason": {"type": "string"}}
+        "properties": {
+          "op": {"description": "The operation", "type": "string"},
+          "param": {"description": "The parameter whose effect no case shows", "type": "string"},
+          "reason": {"description": "Why, in the words of cases.yaml", "type": "string"}
+        }
       }
     },
     "unused": {

@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/policy-report.schema.json",
+  "title": "What harness policy check found, policy-report.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["result", "agent", "library", "evaluator", "coverage", "reasons", "scenarios"],
+  "properties": {
+    "result": {
+      "description": "not-judged when a scenario could not be judged, whatever the others gave",
+      "type": "string",
+      "enum": ["passed", "failed", "not-judged"]
+    },
+    "agent": {"description": "The version of the agent, or empty when its program does not say it", "type": "string"},
+    "library": {
+      "description": "The version of the agent's library in the plugin, which evaluated the policies, or empty",
+      "type": "string"
+    },
+    "evaluator": {
+      "description": "The version of the evaluator that evaluated them again: pkg/policyeval of the module api",
+      "type": "string"
+    },
+    "coverage": {
+      "description": "Which operations of the scope all scenarios together had to exercise",
+      "type": "string",
+      "enum": ["read", "all", "none"]
+    },
+    "reasons": {
+      "description": "Why the gate on the calls of a scenario, or the coverage of all of them, did not pass. Either fails the run, also when every scenario is as expected",
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "scenarios": {
+      "description": "One for each scenario, in the order of the command line",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scenario",
+          "check",
+          "package",
+          "subject",
+          "sent",
+          "expected",
+          "got",
+          "violations",
+          "result",
+          "reason",
+          "notes",
+          "evidence",
+          "compared",
+          "gate",
+          "reports"
+        ],
+        "properties": {
+          "scenario": {"description": "The file", "type": "string"},
+          "check": {
+            "description": "The id of the check in the plan, as the scenario names it",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "package": {
+            "description": "The package of the check's policy, as the plan has it",
+            "type": "string",
+            "pattern": "^compliance_framework(\\.[a-z][a-z0-9_]*)+$"
+          },
+          "subject": {
+            "description": "The labels by which the scenario tells the subject. The evidence can have more",
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+            "additionalProperties": {"type": "string"}
+          },
+          "at": {
+            "description": "The time that the scenario names, when it names one",
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent": {
+            "description": "The outcome of the evidence that the agent sent, at the time of the run, or empty without evidence",
+            "type": "string",
+            "enum": ["satisfied", "not-satisfied", ""]
+          },
+          "expected": {
+            "description": "What the scenario expects: satisfied for the outcome pass, not-satisfied for fail, skipped for skip, and not-sent for not-sent",
+            "type": "string",
+            "enum": ["satisfied", "not-satisfied", "skipped", "not-sent"]
+          },
+          "got": {
+            "description": "The outcome at the time that the scenario names, or else what was sent. Empty when there is none, also when the scenario expects not-sent",
+            "type": "string",
+            "enum": ["satisfied", "not-satisfied", "skipped", ""]
+          },
+          "violations": {
+            "description": "The ids of the violations behind got. One that neither the plan nor the source of the policies names can hold a value of the input, so a sentence stands in its place",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "result": {
+            "description": "How got compares with expected. no-evidence and not-judged have a reason, other-outcome has one when only the violations are others or the agent did not fail, and as-expected has one when the scenario expects skipped or not-sent",
+            "type": "string",
+            "enum": ["as-expected", "other-outcome", "no-evidence", "not-judged"]
+          },
+          "reason": {
+            "description": "Why there is no evidence, why the scenario could not be judged, that the violations are none of the check's, or that the agent ended well and the scenario says that it fails",
+            "type": "string",
+            "enum": [
+              "other-violation",
+              "agent-ended-well",
+              "skipped",
+              "skipped-or-never-for-subject",
+              "outside-compliance-framework",
+              "no-such-package",
+              "never-for-subject",
+              "nothing-evaluated",
+              "not-sent",
+              "other-labels",
+              "other-subject-types",
+              "evaluation-differs",
+              "no-inputs",
+              "sandbox",
+              "skip-by-time",
+              "labels-by-time",
+              "evaluation-failed",
+              "several-outcomes",
+              "agent-failed",
+              "calls-not-judged",
+              "actor-not-used",
+              "other-credential",
+              "scenario-not-reached",
+              ""
+            ]
+          },
+          "notes": {
+            "description": "What else is good to know about the outcome, without values",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "evidence": {
+            "description": "How many pieces of evidence were for this check and subject",
+            "type": "integer",
+            "minimum": 0
+          },
+          "compared": {
+            "description": "The policy was evaluated again at the time of the evidence, and gave the same",
+            "type": "boolean"
+          },
+          "gate": {
+            "description": "The gate on the calls of this scenario",
+            "type": "string",
+            "enum": ["passed", "failed", "not-judged", "not-run"]
+          },
+          "reports": {"description": "The folder with the proxy's reports of this scenario, in --out", "type": "string"}
+        }
+      }
+    }
+  }
+}

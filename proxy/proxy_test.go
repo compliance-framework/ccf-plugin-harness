@@ -563,6 +563,10 @@ func TestReady(t *testing.T) {
 	good := s.stub.info
 	set := func(info string) { s.stub.mu.Lock(); s.stub.info = info; s.stub.mu.Unlock() }
 	ready(200, `"state":"ready"`)
+	s.options.Run = "run-1"
+	if _, _, header := s.call(t, "GET /_harness/ready"); header.Get(contract.RunHeader) != "run-1" {
+		t.Errorf("it does not say which run it is: %v", header)
+	}
 	set(strings.Replace(good, `"contract": 1`, `"contract": 2`, 1))
 	ready(503, "the emulator speaks contract 2 and this harness contract 1")
 	set(strings.Replace(good, s.folder.ScopeSHA256, "x", 1))

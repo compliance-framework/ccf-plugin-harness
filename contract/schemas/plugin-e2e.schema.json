@@ -6,10 +6,10 @@
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "runs"],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["PluginE2E"]},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["PluginE2E"]},
     "runs": {
-      "description": "Every operation with use: read has to be reached by one of them",
+      "description": "The configurations of the plugin. Every operation with use: read has to be reached by one of them",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -17,13 +17,45 @@
         "additionalProperties": false,
         "required": ["name", "config"],
         "properties": {
-          "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
-          "rounds": {"description": "all is the default", "type": "string", "enum": ["all", "first"]},
+          "name": {
+            "description": "The name of the configuration, for the reports and for the label _e2e_run on its evidence",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "rounds": {
+            "description": "all runs this configuration in every round, first only in the first one and in its repeat. all is the default",
+            "type": "string",
+            "enum": ["all", "first"]
+          },
           "config": {
             "description": "By the plugin's own keys. ${EMU_URL} and the other EMU_ names are filled in",
             "type": "object",
             "propertyNames": {"pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$", "maxLength": 63},
             "additionalProperties": {"type": "string"}
+          },
+          "without": {
+            "description": "The checks that this configuration cannot decide, such as one on what its credential may not read. What it says of them is not judged, and another run with rounds: all has to decide them",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63}
+          },
+          "policyData": {
+            "description": "What the policies read as data.<key>, over the data of their bundle: the agent's policy_data",
+            "type": "object",
+            "propertyNames": {"pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+            "additionalProperties": {}
+          },
+          "policyBehavior": {
+            "description": "For a plugin that evaluates each bundle on some of its subjects only: the agent's policy_behavior",
+            "type": "object",
+            "propertyNames": {"pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+            "additionalProperties": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000}
+            }
           }
         }
       }

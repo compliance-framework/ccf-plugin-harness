@@ -1,0 +1,23 @@
+# Publishes previews of the image: main and sha-<7> for each push to main, and pr-<number> for a pull request with the
+# label `preview`, but not from a fork: the shared workflow leaves those out. No secret is handed on.
+name: preview
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions: {}
+
+concurrency:
+  # After a merge the events of a pull request have the base branch as github.ref, so its number is the key.
+  group: preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    uses: compliance-framework/workflows/.github/workflows/preview.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
+    permissions:
+      contents: read
+      packages: write

@@ -6,9 +6,10 @@
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "specs"],
   "properties": {
-    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
-    "kind": {"type": "string", "enum": ["SpecLock"]},
+    "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"description": "What the file is", "type": "string", "enum": ["SpecLock"]},
     "specs": {
+      "description": "The pinned specifications, one for each API of the vendor",
       "type": "array",
       "items": {
         "type": "object",
@@ -26,10 +27,16 @@
           "uncheckedPatterns"
         ],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
-          "format": {"type": "string", "enum": ["openapi", "graphql", "protobuf"]},
+          "id": {
+            "description": "How scope.json and harness.yaml name it. Its files are spec/<id>.*",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "format": {"description": "What the file is written in", "type": "string", "enum": ["openapi", "graphql", "protobuf"]},
           "version": {"description": "As the vendor names it", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
           "source": {
+            "description": "Where the full file is from",
             "type": "object",
             "additionalProperties": false,
             "required": ["revision", "sha256", "bytes"],
@@ -54,15 +61,21 @@
               },
               "revision": {"description": "The commit in the URL; empty when the vendor has no immutable address", "type": "string"},
               "sha256": {"description": "Of the full file", "type": "string", "pattern": "^[0-9a-f]{64}$"},
-              "bytes": {"type": "integer", "minimum": 1}
+              "bytes": {"description": "The size of the full file", "type": "integer", "minimum": 1}
             }
           },
           "licence": {
+            "description": "What lets its subset be committed, or forbids it",
             "type": "object",
             "additionalProperties": false,
             "required": ["spdx", "source", "attribution"],
             "properties": {
-              "spdx": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+              "spdx": {
+                "description": "Its name in the list of SPDX, such as MIT",
+                "type": "string",
+                "pattern": "^[^\\n\\r]+$",
+                "maxLength": 1000
+              },
               "source": {"description": "The licence's page; empty when it was not given", "type": "string"},
               "attribution": {"description": "Who made the specification, for a licence that asks for it", "type": "string"},
               "text": {
@@ -71,15 +84,24 @@
                 "additionalProperties": false,
                 "required": ["path", "sha256"],
                 "properties": {
-                  "url": {"type": "string", "pattern": "^https://[^\\s|<>@]+$", "maxLength": 500},
+                  "url": {
+                    "description": "Where the text was downloaded",
+                    "type": "string",
+                    "pattern": "^https://[^\\s|<>@]+$",
+                    "maxLength": 500
+                  },
                   "file": {
                     "description": "As for a source",
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
                     "maxLength": 500
                   },
-                  "path": {"type": "string"},
-                  "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                  "path": {"description": "Relative to the folder of spec.lock", "type": "string"},
+                  "sha256": {
+                    "description": "Of the file. harness spec verify compares it",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
                 }
               }
             }
@@ -93,16 +115,35 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["path", "sha256"],
-            "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+            "properties": {
+              "path": {"description": "Relative to the folder of spec.lock", "type": "string"},
+              "sha256": {
+                "description": "Of the file. harness spec verify compares it",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
           },
           "index": {
             "description": "Every operation of the full specification",
             "type": "object",
             "additionalProperties": false,
             "required": ["path", "sha256"],
-            "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+            "properties": {
+              "path": {"description": "Relative to the folder of spec.lock", "type": "string"},
+              "sha256": {
+                "description": "Of the file. harness spec verify compares it",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
           },
-          "transforms": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["graphql-strip-deprecated"]}},
+          "transforms": {
+            "description": "What was changed in the file before the subset was taken. graphql-strip-deprecated: @deprecated is left out, because vendors put it where GraphQL forbids it",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "enum": ["graphql-strip-deprecated"]}
+          },
           "uncheckedPatterns": {
             "description": "JSON pointers in the subset of the patterns that Go cannot compile, which nothing checks",
             "type": "array",
