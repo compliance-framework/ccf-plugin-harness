@@ -2,8 +2,10 @@ package jwt
 
 import (
 	"encoding/base64"
+	"math"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -65,16 +67,36 @@ func TestFound(t *testing.T) {
 	}
 }
 
-// A text in which a header could begin at every second letter is read as fast as others. It took nine seconds for a quarter
-// of a megabyte.
+// A text in which a header could begin at every second letter is read as fast as others: four times the text takes about four
+// times as long, and not sixteen times. How long that is depends on the machine, so two lengths are compared, by the time that
+// this process had a processor for.
 func TestALongTextIsSearchedFast(t *testing.T) {
-	begun := time.Now()
-	if got := Found(strings.Repeat("ey", 1<<19) + ".a.a"); got != nil {
-		t.Errorf("got %d", len(got))
+	spent := func(size int) time.Duration {
+		text := strings.Repeat("ey", size/2) + ".a.a"
+		before := processor(t)
+		if got := Found(text); got != nil {
+			t.Errorf("got %d", len(got))
+		}
+		return processor(t) - before
 	}
-	if took := time.Since(begun); took > 20*time.Second {
-		t.Errorf("it took %v", took)
+	const short = 1 << 15
+	least := [2]time.Duration{math.MaxInt64, math.MaxInt64}
+	for range 3 {
+		least[0], least[1] = min(least[0], spent(short)), min(least[1], spent(4*short))
 	}
+	if least[1] > 8*least[0] {
+		t.Errorf("%d letters took %v, and four times as many took %v", short, least[0], least[1])
+	}
+}
+
+// processor is how long this process had a processor, which goes on however busy the machine is with others.
+func processor(t *testing.T) time.Duration {
+	t.Helper()
+	var u syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
 }
 
 func FuzzFound(f *testing.F) {

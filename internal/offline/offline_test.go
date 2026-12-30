@@ -17,6 +17,22 @@ import (
 
 func TestMain(m *testing.M) { Main(m) }
 
+func TestUnused(t *testing.T) {
+	seen := map[string]bool{}
+	for range 20 {
+		address := Unused(t)
+		l, err := net.Listen("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = l.Close() }()
+		if port := l.Addr().(*net.TCPAddr).Port; port < 20000 || port > 31999 || seen[address] {
+			t.Errorf("got %s", address)
+		}
+		seen[address] = true
+	}
+}
+
 // 192.0.2.1 is an address for documentation: no machine has it.
 func TestNoRequestLeavesThisMachine(t *testing.T) {
 	refused := func(what string, err error) {

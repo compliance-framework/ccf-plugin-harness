@@ -272,11 +272,13 @@ func TestAClientThatDoesNotTrustTheEmulator(t *testing.T) {
 	s := ofDepot(depot.Suite())
 	s.Cases = mainCases(t)
 	right := s.NewClient
+	var conns []*grpc.ClientConn // the suite closes what the right client has, and these would go on trying
 	s.NewClient = func(e conformance.Endpoint) (depot.Client, error) {
 		conn, err := grpc.NewClient(e.GRPC, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{RootCAs: x509.NewCertPool()})))
 		if err != nil {
 			return depot.Client{}, err
 		}
+		conns = append(conns, conn)
 		c, err := right(e)
 		if err != nil {
 			return c, err
@@ -286,6 +288,9 @@ func TestAClientThatDoesNotTrustTheEmulator(t *testing.T) {
 		return c, err
 	}
 	_, reasons, _ := casesOf(t, s, t.TempDir()+"/out", report.Debug)
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
 	if !slices.ContainsFunc(reasons, func(r string) bool {
 		return strings.HasPrefix(r, "tls-failed,") && strings.Contains(r, "take its roots from the system")
 	}) {

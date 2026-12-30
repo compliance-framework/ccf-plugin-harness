@@ -14,18 +14,9 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	only "github.com/compliance-framework/ccf-plugin-harness/internal/offline"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refemu"
 )
-
-func freeAddress(t *testing.T) string {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().String()
-}
 
 // untilDevServes waits for harness dev to say its address, or to end. It builds an emulator first, and how long that takes
 // depends on the machine and its cache, so there is no time limit but that of go test.
@@ -41,7 +32,7 @@ func untilDevServes(t *testing.T, stderr *output, done <-chan error) {
 }
 
 func TestDev(t *testing.T) {
-	out, address := filepath.Join(t.TempDir(), "out"), freeAddress(t)
+	out, address := filepath.Join(t.TempDir(), "out"), only.Unused(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stderr, done := new(output), make(chan error, 1)
@@ -153,7 +144,7 @@ func TestDevWithAnEmulatorThatDies(t *testing.T) {
 		}
 	}
 	stderr := new(output)
-	err := run([]string{"dev", "--dir", dir, "--out", out, "--emulator", freeAddress(t), "--listen", "127.0.0.1:0", "--forward", "127.0.0.1:0"},
+	err := run([]string{"dev", "--dir", dir, "--out", out, "--emulator", only.Unused(t), "--listen", "127.0.0.1:0", "--forward", "127.0.0.1:0"},
 		env{ctx: t.Context(), environ: os.Environ(), stdout: io.Discard, stderr: stderr})
 	if exitCode(err) != 3 || !strings.Contains(err.Error(), "the emulator ended by itself") || !strings.Contains(stderr.String(), "ctrl-c ends it") {
 		t.Errorf("got %v\n%s", err, stderr)

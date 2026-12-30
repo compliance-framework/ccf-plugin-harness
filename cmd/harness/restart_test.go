@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	only "github.com/compliance-framework/ccf-plugin-harness/internal/offline"
 )
 
 // An emulator that is started again finds the file with the credentials of the one before it. A run that starts right
@@ -20,7 +22,7 @@ func TestRunBesideAnEmulatorThatStartsAgain(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	address, creds, before := freeAddress(t), filepath.Join(dir, "creds.json"), ""
+	address, creds, before := only.Unused(t), filepath.Join(dir, "creds.json"), ""
 	for i := range 12 {
 		var said output
 		emulator := exec.Command(binary, "--listen", address, "--creds-out", creds)

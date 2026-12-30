@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -37,12 +36,7 @@ func binaries(t *testing.T) (harness, refemu string) {
 // startRefemu starts the emulator on a free port, and waits until it answers.
 func startRefemu(t *testing.T, binary, fault, creds string) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := l.Addr().String()
-	_ = l.Close()
+	address := offline.Unused(t)
 	cmd := exec.Command(binary, "--listen", address, "--creds-out", creds, "--fault", fault)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -171,12 +165,7 @@ func TestAnEmulatorThatDies(t *testing.T) {
 	harness, refemu := binaries(t)
 	dir := t.TempDir()
 	creds := filepath.Join(dir, "creds.json")
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := l.Addr().String()
-	_ = l.Close()
+	address := offline.Unused(t)
 	cmd := exec.Command(refemu, "--listen", address, "--creds-out", creds)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
