@@ -1,0 +1,185 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/compliance-framework/ccf-plugin-harness/policy"
+)
+
+// policyRepoFlags makes a policy repo with the policy and the scenarios of the example, and beside it a checkout of its plugin.
+func policyRepoFlags(t *testing.T) (repo string, flags []string) {
+	t.Helper()
+	repo, plugin := t.TempDir(), t.TempDir()
+	read := func(file string) string {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	writeText(t, filepath.Join(repo, "policies/org_settings_reviewed.rego"), read(policyExample+"/policies/org_settings_reviewed.rego"), 0o600)
+	writeText(t, filepath.Join(repo, "scenarios/checks.json"), strings.Replace(read(policyExample+"/scenarios/checks.json"), `"plugin-example"`, `"plugin-reference"`, 1), 0o600)
+	for to, from := range map[string]string{"pass": "saturday-in-time", "fail": "saturday-late", "unreadable": "other-org-forbidden"} {
+		writeText(t, filepath.Join(repo, "scenarios/org_settings_reviewed", to+".yaml"), read(policyExample+"/scenarios/"+from+".yaml"), 0o600)
+	}
+	if err := os.CopyFS(plugin, os.DirFS(policyExample+"/plugin")); err != nil {
+		t.Fatal(err)
+	}
+	emulator, err := filepath.Abs(referenceContract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(emulator, filepath.Join(plugin, "emulator")); err != nil {
+		t.Fatal(err)
+	}
+	return repo, []string{"--repo", repo, "--plugin", plugin}
+}
+
+// sourcesOf is an evaluator that has read these files.
+func sourcesOf(t *testing.T, sources string) {
+	t.Helper()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeText(t, filepath.Join(bin, policy.Program), `#!/bin/sh
+if [ "$1" = version ]; then echo '{"protocol":5}'; else cat >/dev/null; echo '{"protocol":5,"bundles":{"b":`+sources+`},"evaluations":[]}'; fi
+`, 0o755)
+}
+
+const exampleSource = `"org_settings_reviewed.rego":{"package":"compliance_framework.org_settings_reviewed","violations":["review_overdue"],"open":false}`
+
+// What is missing is said before anything is built, and in a workflow of GitHub at the file it is about.
+func TestPolicyTestSaysWhatIsMissing(t *testing.T) {
+	repo, flags := policyRepoFlags(t)
+	test := func(environ ...string) (int, string) {
+		var said bytes.Buffer
+		err := run(append([]string{"policy", "test"}, flags...), env{environ: append(os.Environ(), environ...), stdin: strings.NewReader(""), stdout: &said, stderr: &said})
+		return exitCode(err), said.String()
+	}
+	sourcesOf(t, `{"packages":{},"sources":{`+exampleSource+`,"new.rego":{"package":"compliance_framework.new","violations":["late"],"open":false}}}`)
+	code, said := test("GITHUB_ACTIONS=")
+	if want := "harness: policies/new.rego: needs scenarios/new/pass.yaml, fail.yaml and unreadable.yaml. `harness init scenarios new` creates"; code != 1 || !strings.Contains(said, want) || strings.Contains(said, "building") {
+		t.Errorf("exit code %d with %s, want %q", code, said, want)
+	}
+	code, said = test("GITHUB_ACTIONS=true")
+	if want := "::error file=policies/new.rego::policies/new.rego: needs scenarios/new/pass.yaml"; code != 1 || !strings.Contains(said, want) {
+		t.Errorf("exit code %d with %s, want %q", code, said, want)
+	}
+
+	if code, _, stderr := harness(append(append([]string{"init", "scenarios"}, flags...), "new")...); code != 0 || !strings.Contains(stderr, "wrote scenarios/new/unreadable.yaml") || !strings.Contains(stderr, "run `harness policy test new`") {
+		t.Fatalf("exit code %d with %s", code, stderr)
+	}
+	code, said = test("GITHUB_ACTIONS=true")
+	if want := "::error file=scenarios/new/fail.yaml,line=5::"; code != 1 || !strings.Contains(said, want) || strings.Contains(said, "needs") {
+		t.Errorf("exit code %d with %s, want %q", code, said, want)
+	}
+
+	sourcesOf(t, `{"packages":{},"sources":{},"problem":{"code":"rego_parse_error","message":"100% no","file":"new.rego","row":4}}`)
+	code, said = test("GITHUB_ACTIONS=true")
+	if want := "::error file=policies/new.rego,line=4::policies/new.rego:4: rego_parse_error: 100%25 no\n"; code != 1 || !strings.Contains(said, want) {
+		t.Errorf("exit code %d with %s, want %q", code, said, want)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "scenarios/new")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPolicyTestRefuses(t *testing.T) {
+	sourcesOf(t, `{"packages":{},"sources":{`+exampleSource+`}}`)
+	for want, change := range map[string]func(repo string, flags []string) []string{
+		"--plugin is required": func(_ string, flags []string) []string { return flags[:2] },
+		"there is no policy":   func(_ string, flags []string) []string { return append(flags, "other") },
+		"--policies: ":         func(_ string, flags []string) []string { return append(flags, "--policies", "nowhere") },
+		"has no emulator":      func(repo string, flags []string) []string { return []string{"--repo", repo, "--plugin", repo} },
+		"is a checkout of plugin-reference, and scenarios/checks.json names plugin-example": func(repo string, flags []string) []string {
+			data, err := os.ReadFile(policyExample + "/scenarios/checks.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeText(t, filepath.Join(repo, "scenarios/checks.json"), string(data), 0o600)
+			return flags
+		},
+	} {
+		repo, flags := policyRepoFlags(t)
+		if code, _, stderr := harness(append([]string{"policy", "test"}, change(repo, flags)...)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("exit code %d with %s, want %q", code, stderr, want)
+		}
+	}
+}
+
+func TestTheCommitOfAVersion(t *testing.T) {
+	for own, want := range map[string]string{"v0.1.1-0.20261230130319-9020540503d4": "9020540503d4", "v0.0.0-20261230130319-9020540503d4": "9020540503d4",
+		"v0.1.1-0.20261230130319-9020540503d4+dirty": "", "(devel)": "", "": ""} {
+		if got, err := (env{}).commitOfVersion(t.Context(), own); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q gives %q, %v", own, got, err)
+		}
+	}
+}
+
+func TestWhichExitCodeCounts(t *testing.T) {
+	for _, tc := range [][3]int{{0, 0, 0}, {0, 1, 1}, {1, 3, 3}, {3, 2, 2}, {3, 1, 3}} {
+		if got := worse(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("%v gives %d", tc, got)
+		}
+	}
+}
+
+// The whole of it, with everything that it builds but the agent.
+func TestPolicyTestWithTheAgent(t *testing.T) {
+	agent := os.Getenv(withAgent)
+	if agent == "" {
+		t.Skipf("%s names no program of the CCF agent, so nothing here ran with one", withAgent)
+	}
+	short, err := os.MkdirTemp("", "h") // t.TempDir is too long for the socket of a plugin on a Mac
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(short) })
+	bin := t.TempDir()
+	t.Setenv("TMPDIR", short)
+	goBuild(t, "../../policycheck", "./harness-policy", filepath.Join(bin, policy.Program))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	repo, flags := policyRepoFlags(t)
+	test := func(more ...string) (int, string) {
+		var said bytes.Buffer
+		err := run(append(append([]string{"policy", "test", "--agent", agent}, flags...), more...), env{environ: append(os.Environ(), "GITHUB_ACTIONS="), stdin: strings.NewReader(""), stdout: &said, stderr: &said})
+		return exitCode(err), said.String()
+	}
+	kept := func() []string {
+		list, err := filepath.Glob(filepath.Join(os.TempDir(), "harness-policy-test-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	code, said := test()
+	if code != 0 || !strings.Contains(said, "harness: scenarios/org_settings_reviewed/fail.yaml: org_settings_reviewed is not-satisfied") || !strings.Contains(said, "3 of 3 scenarios as expected") {
+		t.Errorf("exit code %d with %s", code, said)
+	}
+	if list := kept(); len(list) > 0 {
+		t.Errorf("it left %v", list)
+	}
+	// A policy that reads a field which the plugin does not send.
+	replaceIn(t, filepath.Join(repo, "policies/org_settings_reviewed.rego"), "input.updated_at", "input.updated")
+	code, said = test("--log-level", "debug")
+	if want := "harness: scenarios/org_settings_reviewed/fail.yaml: org_settings_reviewed is satisfied, and the scenario expects not-satisfied. "; code != 1 || !strings.Contains(said, want) || strings.Count(said, debugWarning) != 1 {
+		t.Errorf("exit code %d with %s, want %q", code, said, want)
+	}
+	_, after, _ := strings.Cut(said, "The input that the policies got is in ")
+	inputs, _, _ := strings.Cut(after, "\n")
+	if list, err := os.ReadDir(inputs); err != nil || len(list) == 0 {
+		t.Errorf("no input is in %q: %v", inputs, err)
+	}
+}
+
+func replaceIn(t *testing.T, file, old, with string) {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil || !strings.Contains(string(data), old) {
+		t.Fatalf("%s has no %q: %v", file, old, err)
+	}
+	writeText(t, file, strings.ReplaceAll(string(data), old, with), 0o600)
+}

@@ -12,7 +12,7 @@ HARNESS_E2E_ROOT=DIR go test -v -run TestLive -timeout 60m ./e2e   # on the stac
 (cd internal/googletest && go vet ./... && go test -race ./...)   # a module of its own, with Google's libraries
 (cd policycheck && go vet ./... && go test -race ./...)           # a module of its own, with the policy evaluator of the CCF API
 (cd examples/policy-check/plugin && go vet ./...)                 # a module of its own, with the agent's library
-GOBIN="$PWD/bin" go install github.com/compliance-framework/agent@v0.10.0 && HARNESS_TEST_AGENT="$PWD/bin/agent" go test -race -run TestPolicyCheckWithTheAgent ./cmd/harness   # is skipped without the agent
+GOBIN="$PWD/bin" go install github.com/compliance-framework/agent@v0.10.0 && HARNESS_TEST_AGENT="$PWD/bin/agent" go test -race -run WithTheAgent ./cmd/harness   # are skipped without the agent
 ```
 
 CI also runs golangci-lint with the shared config of `compliance-framework/workflows`, actionlint, and `goreleaser check`. `internal/tools` has a test of the built image, which `-image` turns on: `docker build -t ccf-harness:local . && go test ./internal/tools -image ccf-harness:local`. Tests need no network and listen on free ports only. They reach no other machine: a package that can make a request has `offline.Main` of `internal/offline` as its `TestMain`.

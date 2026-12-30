@@ -9,7 +9,7 @@ import (
 )
 
 // Protocol is the version of what is read and written here. The harness has the same number in its package policy.
-const Protocol = 4
+const Protocol = 5
 
 // About says what the program is. `harness-policy version` writes it.
 type About struct {
@@ -48,7 +48,15 @@ type Response struct {
 type Bundle struct {
 	Packages map[string]Policy `json:"packages"`          // by name, without data.
 	Literals []string          `json:"literals"`          // the texts in the source of the policies, without the long ones
+	Sources  map[string]Source `json:"sources"`           // by the path of the file, without the files with tests
 	Problem  *Problem          `json:"problem,omitempty"` // it cannot be read
+}
+
+// Source is what one file with a policy says, without a look at what it uses.
+type Source struct {
+	Package    string   `json:"package"`
+	Violations []string `json:"violations"` // the ids that stand in its rules violation, sorted
+	Open       bool     `json:"open"`       // one of these rules gives an id that is put together, or none
 }
 
 // Policy is what the source says of a package. The calls are those of its rules and of all that these use, the first of each kind.
