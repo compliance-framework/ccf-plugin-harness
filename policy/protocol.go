@@ -14,7 +14,7 @@ import (
 
 // Protocol is the version of what harness-policy reads and writes. Its own copy of these types is in policycheck, which is
 // a module of its own: neither can import the other without OPA in the go.mod of every emulator. A test holds them equal.
-const Protocol = 5
+const Protocol = 6
 
 // Program is the name of the evaluator's program.
 const Program = "harness-policy"
@@ -64,6 +64,8 @@ type Source struct {
 	Package    string   `json:"package"`
 	Violations []string `json:"violations"` // the ids that stand in its rules violation, sorted
 	Open       bool     `json:"open"`       // one of these rules gives an id that is put together, or none
+	Risks      []string `json:"risks"`      // the violation_ids of its risk templates, sorted
+	AnyRisk    bool     `json:"anyRisk"`    // one of them has none, and is for every violation, or is put together
 }
 
 // Policy is what the source says of a package. The calls are those of its rules and of all that these use, the first of each kind.

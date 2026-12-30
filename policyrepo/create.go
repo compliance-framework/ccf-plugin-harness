@@ -258,7 +258,7 @@ func text(name, id string, labels map[string]string, vendor *Vendor) string {
 		fmt.Fprintf(&b, "  %s:\n    - key: %s\n      merge:\n        %s: a field of the vendor's API, and a value on which the policy fails\n", resource, scalar(key), Marker)
 	case Unreadable:
 		outcome = "skip"
-		fmt.Fprintf(&b, "# The call that brings the data of the policy fails. The policy may then not pass. These are the calls of\n# the plugin, with the statuses that each can fail with:\n#   %s\nfaults:\n  - { kind: status, op: %s, status: 403 }\n", strings.Join(vendor.Operations, "\n#   "), Marker)
+		fmt.Fprintf(&b, "# The call that brings the data of the policy fails. The policy may then not pass. These are the calls of\n# the plugin, with the statuses that each can fail with. The policy is tried with the others of 401, 403 and 404 too.\n#   %s\nfaults:\n  - { kind: status, op: %s, status: 403 }\n", strings.Join(vendor.Operations, "\n#   "), Marker)
 		if len(vendor.Areas) > 0 {
 			fmt.Fprintf(&b, "# Some vendors give an answer without the fields that a credential may not see. To play that, write this in the place of\n# faults, and as: limited under check. The areas are %s.\n# auth:\n#   - { token: limited, permissions: { %s: none } }\n", strings.Join(vendor.Areas, ", "), vendor.Areas[0])
 		}

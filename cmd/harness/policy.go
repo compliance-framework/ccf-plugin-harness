@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/internal/said"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
 	"github.com/compliance-framework/ccf-plugin-harness/policy"
+	"github.com/compliance-framework/ccf-plugin-harness/policyrepo"
 	"github.com/compliance-framework/ccf-plugin-harness/proxy"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
@@ -54,7 +56,16 @@ type checkScenario struct {
 	wider    [][]string // those that have all of this subject type's and more
 	identity []string   // the identity labels of this subject type
 	labels   []string   // that evidence of this subject type has too, as a file that is written by hand says
+	status   int        // the scenario is the one before it, with this status in its faults; 0: it is the file as it is
 	coarse   []string   // the labels by which the plan tells one subject from another, and the scenario does not
+}
+
+// name is what the scenario is called in a line.
+func (s checkScenario) name() string {
+	if s.status > 0 {
+		return fmt.Sprintf("%s with the status %d", s.file, s.status)
+	}
+	return s.file
 }
 
 func runPolicyCheck(e env, args []string) error {
@@ -213,7 +224,53 @@ func (c *policyCheck) readScenarios(list []string) error {
 		}
 		c.scenarios = append(c.scenarios, one)
 	}
+	if !c.otherStatuses {
+		return nil
+	}
+	scope, err := readFile(filepath.Join(c.flags.contract, contract.ScopeFile), contract.ParseScope)
+	if err != nil {
+		return err
+	}
+	c.scenarios = withOtherStatuses(c.scenarios, scope)
 	return nil
+}
+
+// refusals are the statuses by which a vendor says that somebody may not read something. Many say 404 for that too.
+var refusals = []int{401, 403, 404}
+
+// withOtherStatuses puts after each unreadable.yaml the same scenario with the other refusals that its operations have. An author
+// writes one of them, and a plugin can take another one for an empty answer. A status that a scenario of the same check has for the
+// operation is left to that one.
+func withOtherStatuses(list []checkScenario, scope *contract.Scope) (out []checkScenario) {
+	fails := func(f contract.Fault) bool { return f.Kind == "status" || f.Kind == "server-error" }
+	for _, s := range list {
+		out = append(out, s)
+		if path.Base(s.file) != policyrepo.Unreadable {
+			continue
+		}
+		for _, status := range refusals {
+			own := func(f contract.Fault) bool {
+				return slices.ContainsFunc(list, func(o checkScenario) bool {
+					return o.check.ID == s.check.ID && slices.ContainsFunc(o.scenario.Faults, func(g contract.Fault) bool { return fails(g) && g.Op == f.Op && g.Status == status })
+				})
+			}
+			faults, changed := slices.Clone(s.scenario.Faults), false
+			for i, f := range faults {
+				knows := slices.ContainsFunc(scope.Operations, func(o contract.ScopeOperation) bool { return o.ID == f.Op && slices.Contains(o.Errors, status) })
+				if fails(f) && knows && !own(f) {
+					faults[i].Kind, faults[i].Status, changed = "status", status, true
+				}
+			}
+			if !changed {
+				continue
+			}
+			scenario, other := *s.scenario, s
+			scenario.Faults = faults
+			other.scenario, other.status = &scenario, status
+			out = append(out, other)
+		}
+	}
+	return out
 }
 
 // findPrograms looks for the three programs, and has the bundles read. A bundle that is a file is unpacked below a folder.
@@ -293,9 +350,15 @@ func (c *policyCheck) check(ctx context.Context, gate *report.Gate) error {
 		cmp.Or(out.Agent, "of a version that it does not say"), cmp.Or(out.Library, "of a version that it does not say"), cmp.Or(out.Evaluator, "an unknown version"))
 	c.warnOfDebug(c.flags.level, c.flags.out)
 	var dirs, gates []string
-	right, stopped := 0, 0
+	right, stopped, asExpected := 0, 0, false
 	for i, s := range c.scenarios {
 		dir := fmt.Sprintf("%02d-%s", i+1, s.scenario.Metadata.Name)
+		if s.status > 0 {
+			if !asExpected { // what is wrong with the file comes first
+				continue
+			}
+			dir += "-" + strconv.Itoa(s.status)
+		}
 		result, why, err := c.one(ctx, s, filepath.Join(c.flags.out, dir))
 		if err != nil {
 			return err
@@ -304,12 +367,15 @@ func (c *policyCheck) check(ctx context.Context, gate *report.Gate) error {
 			stopped++
 		}
 		for _, reason := range why {
-			gates = append(gates, s.file+": "+said.Show(reason, false))
+			gates = append(gates, s.name()+": "+said.Show(reason, false))
 		}
 		result.Reports = dir
 		out.Scenarios, dirs = append(out.Scenarios, *result), append(dirs, filepath.Join(c.flags.out, dir))
 		if result.Result == contract.AsExpected {
 			right++
+		}
+		if s.status == 0 {
+			asExpected = result.Result == contract.AsExpected
 		}
 		switch {
 		case result.Result == contract.NotJudged || result.Gate == "not-judged":
@@ -345,7 +411,7 @@ func (c *policyCheck) check(ctx context.Context, gate *report.Gate) error {
 	if !c.reportsGo {
 		failed += "; the report is " + filepath.Join(c.flags.out, contract.PolicyReportFile)
 	}
-	c.info("%d of %d scenarios as expected%s", right, len(c.scenarios), failed)
+	c.info("%d of %d scenarios as expected%s", right, len(out.Scenarios), failed)
 	switch out.Result {
 	case "not-judged":
 		return &exitError{code: exitInfra}
@@ -426,6 +492,10 @@ func (c *policyCheck) one(ctx context.Context, s checkScenario, dir string) (res
 		verdict.Note(fmt.Sprintf("check.subject does not name %s, by which the plan tells one %s from another, so the outcome can be that of another one", strings.Join(s.coarse, ", "), s.check.Subject))
 	}
 	hasToFail := s.scenario.Check.Agent == contract.AgentFails
+	if s.status > 0 {
+		hasToFail = ended.why != "" // with this status it may, and need not
+		verdict.AnyButPass()
+	}
 	why := ""
 	if ended.why != "" {
 		if why, err = c.failure(ended, capture, want, dir, hasToFail); err != nil {
@@ -479,14 +549,14 @@ func (c *policyCheck) one(ctx context.Context, s checkScenario, dir string) (res
 			verdict.Note(note)
 		}
 	}
-	verdict.Scenario, verdict.Check = s.file, s.scenario.Check.ID
+	verdict.Scenario, verdict.Status, verdict.Check = s.file, s.status, s.scenario.Check.ID
 	verdict.Gate = "passed"
 	if len(judged.NotJudged) > 0 {
 		verdict.Gate = "not-judged"
 	} else if len(judged.Reasons) > 0 {
 		verdict.Gate = "failed"
 	}
-	c.say(verdict, capture, judged)
+	c.say(s.name(), verdict, capture, judged)
 	return &verdict.PolicyResult, slices.Concat(judged.NotJudged, judged.Reasons), nil
 }
 
@@ -803,9 +873,9 @@ func writeCapture(dir string, c *policy.Capture) error {
 }
 
 // say writes the result of one scenario.
-func (c *policyCheck) say(v *policy.Verdict, capture *policy.Capture, result *report.Result) {
+func (c *policyCheck) say(name string, v *policy.Verdict, capture *policy.Capture, result *report.Result) {
 	line := func(format string, args ...any) {
-		fmt.Fprintf(c.stderr, "harness: %s: %s\n", v.Scenario, said.Show(fmt.Sprintf(format, args...), c.flags.level == report.Debug))
+		fmt.Fprintf(c.stderr, "harness: %s: %s\n", name, said.Show(fmt.Sprintf(format, args...), c.flags.level == report.Debug))
 	}
 	for _, reason := range result.Reasons {
 		line("%s", reason)
@@ -833,6 +903,10 @@ func (c *policyCheck) say(v *policy.Verdict, capture *policy.Capture, result *re
 		}
 		if v.Reason != "" {
 			line("%s is %s%s, and that does not count (%s): %s", v.Check, v.Shown, when, v.Reason, v.Detail)
+			break
+		}
+		if v.Status > 0 {
+			line("%s is %s%s, and nobody could read its data", v.Check, v.Shown, when)
 			break
 		}
 		line("%s is %s%s, and the scenario expects %s", v.Check, v.Shown, when, v.Expected)

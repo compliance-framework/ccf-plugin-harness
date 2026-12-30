@@ -44,6 +44,7 @@ type PolicyReport struct {
 // PolicyResult is what one scenario gave.
 type PolicyResult struct {
 	Scenario   string            `json:"scenario" doc:"The file"`
+	Status     int               `json:"status,omitempty" min:"400" max:"599" doc:"The scenario was run once more with this status in its faults, as harness policy test does with unreadable.yaml. Every outcome but satisfied is then as expected"`
 	Check      string            `json:"check" rule:"label" doc:"The id of the check in the plan, as the scenario names it"`
 	Package    string            `json:"package" rule:"package" doc:"The package of the check's policy, as the plan has it"`
 	Subject    map[string]string `json:"subject" keys:"label" doc:"The labels by which the scenario tells the subject. The evidence can have more"`
