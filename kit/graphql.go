@@ -156,10 +156,17 @@ func (s *Server) graphql(c *call, g *graphql.Codec) (*Response, error) {
 // execute answers a document from the resolvers.
 func (s *Server) execute(c *call, g *graphql.Codec, call *query.Call, variables map[string]any) (*Response, error) {
 	var broken error
-	split := c.splits() && slices.ContainsFunc(c.operations(), func(id string) bool {
-		op, _ := s.world.folder.Scope.Operation(id)
-		return op.Pagination == contract.PaginationConnection
-	})
+	split := false
+	if c.splits() {
+		for _, id := range c.operations() {
+			op, _ := s.world.folder.Scope.Operation(id)
+			if op.StopsEarly != "" { // nothing tells of which operation a connection is, so none of the document is split
+				split = false
+				break
+			}
+			split = split || op.Pagination == contract.PaginationConnection
+		}
+	}
 	schema, index := g.Schema()
 	answer, err := gql.Execute(schema, index, call, variables, func(f gql.Field) (value any, known bool, err error) {
 		resolve := s.fields[f.Coordinate]

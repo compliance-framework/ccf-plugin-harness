@@ -59,7 +59,7 @@ The hits count from when the fault was planted: `POST /_emu/reset` before a run 
 
 ## Lists on several pages
 
-`POST /_emu/reset` with `{"splitPages": true}` has the emulator give each list on several pages that would fit on one, until the next reset: one of two items on two, and a longer one on three or more, so that a client that reads two pages and stops is seen too. [`harness e2e run`](e2e.md#pages) does so, to see whether a client follows them to the end. Only lists with a `Link` header or a cursor and GraphQL connections are split, and only those that come from `kit.List`, `kit.Page`, `kit.Cut` or `gql.Connection`.
+`POST /_emu/reset` with `{"splitPages": true}` has the emulator give each list on several pages that would fit on one, until the next reset: one of two items on two, and a longer one on three or more, so that a client that reads two pages and stops is seen too. [`harness e2e run`](e2e.md#pages) does so, to see whether a client follows them to the end. Only lists with a `Link` header or a cursor and GraphQL connections are split, and none of an operation with [`stopsEarly`](scope.md#stop-before-the-end-of-a-list), and only those that come from `kit.List`, `kit.Page`, `kit.Cut` or `gql.Connection`.
 
 ## What a check has to say
 

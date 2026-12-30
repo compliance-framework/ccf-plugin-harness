@@ -126,3 +126,51 @@ func TestSplitConnection(t *testing.T) {
 		}
 	}
 }
+
+// A list that the plugin stops reading on purpose comes as it is asked for: on short pages the plugin would see a part of it.
+func TestAListWithStopsEarlyIsNotSplit(t *testing.T) {
+	const why = "the newest only"
+	for early, want := range map[string]int{"": 1, why: 3} {
+		r := &Request{Query: url.Values{"limit": {"10"}}, operation: contract.ScopeOperation{Pagination: contract.PaginationLink, StopsEarly: early},
+			paging: openapi.Paging{Page: "at", Size: "limit"}, server: &Server{cursors: page.NewCursors(), loaded: &loaded{split: true}}}
+		got, err := Cut(r, []int{1, 2, 3})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Items) != want {
+			t.Errorf("stopsEarly %q: %d items on the first page, want %d", early, len(got.Items), want)
+		}
+	}
+
+	org := contract.ScopeOperation{ID: "Query.org", Pagination: contract.PaginationConnection, Fields: []string{"Org.teams"}}
+	orgs := contract.ScopeOperation{ID: "Query.orgs", Pagination: contract.PaginationConnection}
+	stops := orgs
+	stops.StopsEarly = why
+	const one, both = `{ org(login: "acme") { teams(first: 10) { nodes { name } } } }`, `{ org(login: "acme") { teams(first: 10) { nodes { name } } } orgs(first: 10) { nodes { login } } }`
+	for name, c := range map[string]struct {
+		orgs  contract.ScopeOperation
+		query string
+		teams int
+	}{
+		"no stopsEarly":                {orgs, both, 1},
+		"another operation has it":     {stops, one, 1},
+		"one of the document's has it": {stops, both, 4},
+	} {
+		s := graphServer(t, []contract.ScopeOperation{org, c.orgs})
+		s.Field("Query.org", organization)
+		s.Field("Org.teams", func(r *Request, parent Object, args map[string]any) (any, error) {
+			return gql.Connection(r.Store.List("team", parent["login"].(string)), args)
+		})
+		s.Field("Query.orgs", func(r *Request, _ Object, args map[string]any) (any, error) {
+			return gql.Connection(r.Store.List("org", ""), args)
+		})
+		h := s.Handler()
+		if w := send(t, h, "POST /_emu/reset", `{"splitPages": true}`); w.Code != 204 {
+			t.Fatal(w.Body)
+		}
+		answer, _ := graph(t, h, c.query, nil)
+		if got := strings.Count(answer, `"name"`); got != c.teams {
+			t.Errorf("%s: %d teams on the first page, want %d: %s", name, got, c.teams, answer)
+		}
+	}
+}

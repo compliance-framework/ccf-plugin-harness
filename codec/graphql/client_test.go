@@ -279,6 +279,21 @@ func TestPlaces(t *testing.T) {
 			t.Errorf("%s: got %+v, want %q", place, got, want)
 		}
 	}
+	// An answer has no type in its places, so below an interface the operation has to have the field of one type only.
+	node := func(fields ...string) *Codec {
+		return newCodec(t, []byte("type Query { node: Node }\ninterface Node { id: ID }\ntype A implements Node { id: ID, users(first: Int, after: String): UC }\ntype B implements Node { id: ID, users(first: Int, after: String): UC }\ntype UC { nodes: [U], pageInfo: PageInfo! }\ntype U { i: Int, friends(first: Int, after: String): UC }\ntype PageInfo { endCursor: String, hasNextPage: Boolean! }\n"),
+			op("Query.node", fields...))
+	}
+	for place, want := range map[string]string{"/users/nodes": "A.users.after A.users.first", "/users/nodes/0/friends/nodes": "U.friends.after U.friends.first", "/none/nodes": " "} {
+		if got := node("A.users", "U.friends").PagingAt("Query.node", place); got.Cursor+" "+got.Size != want {
+			t.Errorf("below an interface, %s: %+v", place, got)
+		}
+	}
+	for name, c := range map[string]*Codec{"of two types": node("A.users", "B.users"), "not in the scope": node("B.id")} {
+		if got := c.PagingAt("Query.node", "/users/nodes"); got.Cursor != "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
 	if got := other.PagingAt("Query.some", "/nodes"); got.Cursor != "" {
 		t.Errorf("without arguments: %+v", got)
 	}
