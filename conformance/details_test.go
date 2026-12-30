@@ -4,11 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/shurcooL/githubv4"
+
 	"github.com/compliance-framework/ccf-plugin-harness/conformance"
 )
 
 // A binding that lists, and then asks for the details of what it found, is right: the last call of a case is of another
-// operation then.
+// operation then, over REST and over GraphQL.
 func TestDetailsAfterAList(t *testing.T) {
 	t.Parallel()
 	s := ofRefemu()
@@ -16,6 +18,12 @@ func TestDetailsAfterAList(t *testing.T) {
 		"orgs/list-members": func(ctx context.Context, c client) error {
 			_, _, err := c.Organizations.Get(ctx, "example-org")
 			return err
+		},
+		"Query.organization": func(ctx context.Context, c client) error {
+			var q struct {
+				Node *struct{ ID githubv4.ID } `graphql:"node(id: $id)"`
+			}
+			return c.Graph.Query(ctx, &q, map[string]any{"id": githubv4.ID("YWxsb3dlZDpleGFtcGxlLW9yZy8xOTIuMC4yLjE")})
 		},
 	}
 	for op, ask := range details {
@@ -36,7 +44,7 @@ func TestDetailsAfterAList(t *testing.T) {
 	for _, c := range result.Cases {
 		shown[c.ID] = true
 	}
-	for _, id := range []string{"orgs/list-members/effect/filter"} {
+	for _, id := range []string{"orgs/list-members/effect/filter", "Query.organization/effect/Organization.teams.query"} {
 		if !shown[id] {
 			t.Errorf("there is no case %s", id)
 		}

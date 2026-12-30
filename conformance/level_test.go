@@ -21,6 +21,7 @@ import (
 // Why a case failed can repeat what was sent and what came back. Below debug it does not, and the cases and the gate say
 // the same at every level.
 func TestTheLogLevelsOfASuite(t *testing.T) {
+	t.Parallel()
 	answers := func(op string, change func(body kit.Object, value string)) func(*conformance.Suite[client], string) {
 		return func(s *conformance.Suite[client], value string) {
 			s.Register = with(op, onBody(func(_ *kit.Request, resp *kit.Response) {
@@ -49,8 +50,16 @@ func TestTheLogLevelsOfASuite(t *testing.T) {
 		"a panic": {binds(func(value string) binding {
 			return func(context.Context, client, conformance.Input) (conformance.Output, error) { panic(value) }
 		}), "orgs/get/valid/pat", "the binding panics: [value]"},
+		"a list that does not end": {func(s *conformance.Suite[client], _ string) {
+			right := s.Bindings["teams/list"]
+			s.Bindings["teams/list"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
+				out, err := right(ctx, c, in)
+				out.Next = "1"
+				return out, err
+			}
+		}, "teams/list/paginated", "the driver stopped after 16 pages, and the last one still leads on"},
 		"NewClient": {func(s *conformance.Suite[client], value string) {
-			s.NewClient = func(conformance.Endpoint) (client, error) { return nil, errors.New("no " + value) }
+			s.NewClient = func(conformance.Endpoint) (client, error) { return client{}, errors.New("no " + value) }
 		}, "orgs/get/valid/pat", "NewClient with pat: [value] (*errors.errorString)"},
 		"the key of a map": {binds(func(value string) binding {
 			return func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
@@ -67,6 +76,7 @@ func TestTheLogLevelsOfASuite(t *testing.T) {
 		}, "orgs/get/valid/pat", "emulator-failed: error at conformance/level_test.go:"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			first := ""
 			for _, level := range []report.Level{report.Info, report.Warn, report.Debug} {
 				value, dir := "Zq"+rand.Text()[:12]+"w", filepath.Join(t.TempDir(), "out")
@@ -110,6 +120,7 @@ func TestTheLogLevelsOfASuite(t *testing.T) {
 
 // A binding can give a map whose keys are data, and pass.
 func TestTheKeysOfAMapThatPasses(t *testing.T) {
+	t.Parallel()
 	for _, level := range []report.Level{report.Info, report.Warn} {
 		value, dir, s := "Zq"+rand.Text()[:12]+"w", filepath.Join(t.TempDir(), "out"), ofRefemu()
 		s.Bindings = maps.Clone(s.Bindings)

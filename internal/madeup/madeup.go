@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -19,11 +20,13 @@ import (
 // Vendor is what a folder is made of.
 type Vendor struct {
 	Spec       string                    // OpenAPI, as YAML
-	Operations []contract.ScopeOperation // Spec, Use, Docs and Pagination have a default
+	GraphQL    string                    // a schema; a vendor can have both, or one of the two
+	Operations []contract.ScopeOperation // Use, Docs and Pagination have a default, and the id tells the Spec
 	Auth       []string
 	Exchange   map[string]string
 	Faults     []string
 	Config     string // of harness.yaml, after its first two lines; {} gives a route and no envelope
+	More       string // of harness.yaml, beside the default of Config
 	Baseline   string // the state of the baseline, as YAML; empty: none
 }
 
@@ -56,7 +59,9 @@ func Write(t testing.TB, dir string, v Vendor) error {
 		scope.Faults = []string{}
 	}
 	for _, op := range v.Operations {
-		op.Spec = "rest"
+		if op.Spec = "rest"; contract.IsGraphQL(op.ID) {
+			op.Spec = "graphql"
+		}
 		if op.Use == "" {
 			op.Use = contract.UseRead
 		}
@@ -76,7 +81,14 @@ func Write(t testing.TB, dir string, v Vendor) error {
 		t.Fatal(err)
 	}
 	if v.Config == "" {
-		v.Config = "routes: [{ spec: rest, hosts: [api.vendor.invalid], prefix: / }]\nerrorEnvelopes: { rest: { none: true } }\n"
+		routes, envelopes := []string{}, []string{}
+		if v.Spec != "" {
+			routes, envelopes = append(routes, "{ spec: rest, hosts: [api.vendor.invalid], prefix: / }"), append(envelopes, "rest: { none: true }")
+		}
+		if v.GraphQL != "" {
+			routes, envelopes = append(routes, "{ spec: graphql, hosts: [api.vendor.invalid], path: /graphql }"), append(envelopes, `graphql: { template: { message: "{{.Message}}" } }`)
+		}
+		v.Config = "routes: [" + strings.Join(routes, ", ") + "]\nerrorEnvelopes: { " + strings.Join(envelopes, ", ") + " }\n" + v.More
 	}
 	config := "apiVersion: harness.ccf.dev/v1alpha1\nkind: HarnessConfig\n" + v.Config
 	var given map[string]any
@@ -103,6 +115,14 @@ func Write(t testing.TB, dir string, v Vendor) error {
 			t.Fatal(err)
 		}
 	}
-	tool := &specs.Tool{Dir: dir, Download: &specs.Downloader{Transport: answer(v.Spec)}, Note: func(string) {}}
-	return tool.Pin(t.Context(), scope, &specs.Source{Spec: "rest", URL: "https://vendor.invalid/spec.yaml", Version: "1", Licence: "unstated", NotVendored: true})
+	for _, spec := range []struct{ id, text string }{{"rest", v.Spec}, {"graphql", v.GraphQL}} {
+		if spec.text == "" {
+			continue
+		}
+		tool := &specs.Tool{Dir: dir, Download: &specs.Downloader{Transport: answer(spec.text)}, Note: func(string) {}}
+		if err := tool.Pin(t.Context(), scope, &specs.Source{Spec: spec.id, URL: "https://vendor.invalid/" + spec.id, Version: "1", Licence: "unstated", NotVendored: true}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -46,8 +46,8 @@ func TestDownload(t *testing.T) {
 		"https://example.com/down": "https://example.com/down: only https is followed",
 		"https://example.com/loop": "https://example.com/loop: too many redirects",
 		"http://example.com/a":     "http://example.com/a: only https is followed",
-		"file:///etc/hosts":        "file:///etc/hosts: only https is followed",
-		"https://example.com/%zz":  "the address: is not an address",
+		"file:///etc/hosts":        "the address: is not an https address",
+		"https://example.com/%zz":  "the address: is not an https address",
 	} {
 		got, err := d.Get(context.Background(), address)
 		if err == nil {
@@ -56,7 +56,7 @@ func TestDownload(t *testing.T) {
 			}
 			continue
 		}
-		if _, ok := errors.AsType[*UnreachableError](err); ok == strings.Contains(address, "%zz") || !strings.Contains(err.Error(), want) {
+		if _, ok := errors.AsType[*UnreachableError](err); ok == strings.HasPrefix(want, "the address") || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", address, err, want)
 		}
 	}

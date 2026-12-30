@@ -23,3 +23,12 @@ operations:
     params: {}
     expect: { resource: organization }
     paginate: { pageSize: 2, repeat: 5, resource: organization }
+  Query.organization:
+    params: { login: example-org, Organization.ipAllowListEntries.first: 100, Organization.teams.first: 100 }
+    expect: { resource: allowed, parent: example-org, fields: { login: example-org } }
+    notFound: { login: no-such-org }
+    paginate: { pageSize: 2, repeat: 5, resource: allowed }
+  Query.node:
+    params: { id: YWxsb3dlZDpleGFtcGxlLW9yZy8xOTIuMC4yLjE } # allowed:example-org/192.0.2.1 in base64
+    expect: { resource: allowed, key: example-org/192.0.2.1 }
+    notFound: { id: none }

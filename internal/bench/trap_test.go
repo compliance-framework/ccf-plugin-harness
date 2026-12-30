@@ -2,6 +2,7 @@ package bench
 
 import (
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -10,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refemu"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refemu/handlers"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/refgrpc"
 )
 
 // Go reads the proxy variables once in a process, so each case has a process of its own.
@@ -80,4 +83,78 @@ func short(reasons []string) []string {
 		out[i], _, _ = strings.Cut(r, ": the call")
 	}
 	return out
+}
+
+// A client of gRPC would go to the emulator of somebody else past the trap, so Enclose closes that way out too. For another
+// folder the variable is none of its business.
+func TestEncloseForgetsOtherEmulators(t *testing.T) {
+	for name, want := range map[string]string{"gRPC": "it is gone", "REST": "it is 127.0.0.1:1"} {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestEmulatorsInAnotherProcess$", "-test.v")
+		cmd.Env = append(os.Environ(), "BENCH_FOLDER="+name, "DEPOT_EMULATOR_HOST=127.0.0.1:1")
+		if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), want) {
+			t.Errorf("%s: %v, want %q in\n%s", name, err, want, out)
+		}
+	}
+}
+
+func TestEmulatorsInAnotherProcess(t *testing.T) {
+	name := os.Getenv("BENCH_FOLDER")
+	if name == "" {
+		t.Skip("TestEncloseForgetsOtherEmulators starts it")
+	}
+	folder, err := contract.Open(map[string]fs.FS{"gRPC": refgrpc.Contract, "REST": refemu.Contract}[name])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Bench{Folder: folder}).Enclose(); err != nil {
+		t.Fatal(err)
+	}
+	if value, there := os.LookupEnv("DEPOT_EMULATOR_HOST"); there {
+		fmt.Println("it is " + value)
+	} else {
+		fmt.Println("it is gone")
+	}
+}
+
+func TestForgetOtherEmulators(t *testing.T) {
+	t.Setenv("DEPOT_EMULATOR_HOST", "127.0.0.1:1")
+	t.Setenv("DEPOT_HOST", "x")
+	if err := forgetOtherEmulators(); err != nil {
+		t.Fatal(err)
+	}
+	if _, there := os.LookupEnv("DEPOT_EMULATOR_HOST"); there || os.Getenv("DEPOT_HOST") != "x" {
+		t.Error("it leads to another emulator, or another variable is gone")
+	}
+}
+
+// A Google client without credentials goes to the metadata server past the proxy variables, straight to the trap.
+func TestTheTrapNamesTheMetadataServer(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMetadataInAnotherProcess$", "-test.v")
+	cmd.Env = append(os.Environ(), "BENCH_METADATA=yes")
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "403, run.escape: metadata.google.internal:80, once") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+func TestMetadataInAnotherProcess(t *testing.T) {
+	if os.Getenv("BENCH_METADATA") == "" {
+		t.Skip("TestTheTrapNamesTheMetadataServer starts it")
+	}
+	dir := filepath.Join(t.TempDir(), "out")
+	b, err := Start(t.Context(), Options{Contract: refemu.Contract, Register: handlers.Register, Reports: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Enclose(); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get("http://" + os.Getenv("GCE_METADATA_HOST") + "/computeMetadata/v1/project/project-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("%d, %s\n", resp.StatusCode, strings.Join(short(judge(t, dir).Reasons), ", "))
 }

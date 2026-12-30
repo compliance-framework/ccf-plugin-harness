@@ -1,0 +1,32 @@
+{
+  "apiVersion": "harness.ccf.dev/v1alpha1",
+  "kind": "EmulatorScope",
+  "plugin": "plugin-assets",
+  "manifest": {
+    "commit": "0000000000000000000000000000000000000000",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "operations": [
+    {
+      "id": "google.cloud.asset.v1.AssetService/SearchAllResources",
+      "spec": "asset",
+      "use": "read",
+      "docs": "https://cloud.google.com/asset-inventory/docs/reference/rpc/google.cloud.asset.v1",
+      "pagination": "cursor-param",
+      "errors": [
+        400,
+        401,
+        403,
+        404
+      ]
+    }
+  ],
+  "requests": {},
+  "auth": [
+    "bearer"
+  ],
+  "faults": [
+    "rate-limit",
+    "server-error"
+  ]
+}

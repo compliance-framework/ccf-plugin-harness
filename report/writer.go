@@ -21,6 +21,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/google"
 )
 
 // Exchange is one request with its answer, as the proxy saw them.
@@ -40,11 +41,20 @@ type Exchange struct {
 	Has      []string // fields that a good answer has, of those that the specification declares
 	Lacks    []string // and the others
 	Untold   bool     // the specification declares no field of this answer
-	Gap      *contract.Gap
-	Hint     string // what a call that no operation has is likely to be
-	Error    string
-	Failed   string      // what a broken emulator says of itself
-	Names    codec.Namer // what tells which names are the specification's; nil: nothing does
+	Unset    []string // fields that have their default value, where nothing tells whether the emulator forgot them
+	Set      []string // and those of their kind that have another one
+	Unsure   []string // fields that the request has to have, where nothing tells whether the client sent them
+	// Shown is what the answer shows, where the status alone does not tell it. nil: the status does.
+	Shown  *codec.Shown
+	More   bool // a good answer says that there is a page after it, where Shown does not tell it
+	Silent bool // it does not say whether there is one
+	Gap    *contract.Gap
+	Hint   string // what a call that no operation has is likely to be
+	Error  string
+	Failed string       // what a broken emulator says of itself
+	Seq    *int         // where Add writes the number of the record; nil: nowhere
+	Names  codec.Namer  // what tells which names are the specification's; nil: nothing does
+	Viewer codec.Viewer // what shows a body that is no JSON; nil: it is some
 }
 
 // Options say what a run is judged by.
@@ -80,6 +90,11 @@ type Writer struct {
 	coverage   contract.CoverageReport
 	escapes    int
 	fields     map[string]*fields
+	asked      map[string]bool            // the lists of which a call asked for a page after the first
+	more       map[string]map[string]bool // by operation, those of which an answer said that there is one
+	paged      map[string]bool            // the operations of which a call asked for a later page of any list
+	silent     map[string]bool            // those with an answer that did not say whether there is one
+	told       map[string]bool            // and those with one that did
 }
 
 // warningFile stands beside the reports of a run at debug, and says what they hold.
@@ -114,9 +129,9 @@ func New(dir string, o Options) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Writer{dir: dir, transcript: f, options: o, fields: map[string]*fields{}, auth: map[string]bool{},
-		secrets: credentials{headers: map[string]bool{"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "Set-Cookie": true}, params: map[string]bool{}}}
-	for name := range o.SignIn.Keys {
+	w := &Writer{dir: dir, transcript: f, options: o, fields: map[string]*fields{}, asked: map[string]bool{}, more: map[string]map[string]bool{}, paged: map[string]bool{}, silent: map[string]bool{}, told: map[string]bool{}, auth: map[string]bool{},
+		secrets: credentials{headers: alwaysHidden(), params: map[string]bool{}}}
+	for _, name := range append(o.SignIn.KeyNames(), o.SignIn.Named...) {
 		if param, inQuery := contract.KeyParam(name); inQuery {
 			w.secrets.params[param] = true
 		} else {
@@ -131,7 +146,7 @@ func New(dir string, o Options) (*Writer, error) {
 		Bar: contract.TheBar().Version, FailOn: o.FailOn}
 	w.coverage.Operations = []contract.OperationCoverage{}
 	for _, op := range o.Scope.Operations {
-		w.coverage.Operations = append(w.coverage.Operations, contract.OperationCoverage{Op: op.ID, Use: op.Use, Statuses: []int{}, FieldsMissing: []string{}})
+		w.coverage.Operations = append(w.coverage.Operations, contract.OperationCoverage{Op: op.ID, Use: op.Use, Statuses: []int{}, FieldsMissing: orEmpty(slices.Clone(op.Fields))})
 	}
 	w.count()
 	if o.Level == Debug { // whoever started the run: go test does not show what a test says
@@ -194,6 +209,25 @@ func (w *Writer) goodFor(e Exchange) int {
 	return max(0, token.ExpiresIn)
 }
 
+// NeverHit puts the faults of the scenario that hit no call into the reports. It comes before Close.
+func (w *Writer) NeverHit(list []contract.Fault) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.coverage.NeverHit = nil
+	for _, f := range list {
+		where := map[string]any{}
+		for name, v := range f.Where {
+			if text, isText := v.(string); isText {
+				v = Mask(text)
+			}
+			where[name] = v
+		}
+		f.Where = where
+		w.coverage.NeverHit = append(w.coverage.NeverHit, f)
+	}
+	return w.save(contract.CoverageFile, w.coverage)
+}
+
 func (w *Writer) save(name string, v any) error {
 	data, err := contract.JSON(v)
 	if err != nil {
@@ -204,11 +238,19 @@ func (w *Writer) save(name string, v any) error {
 
 // Add appends an exchange to the transcript and brings the reports up to date.
 func (w *Writer) Add(e Exchange) error {
+	e, unread := e.seen()
 	full := w.record(e)
+	full.Request.Values.Body = cmp.Or(unread.request, full.Request.Values.Body)
+	if full.Response != nil {
+		full.Response.Values.Body = cmp.Or(unread.answer, full.Response.Values.Body)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.seq++
 	full.Seq = w.seq
+	if e.Seq != nil {
+		*e.Seq = w.seq
+	}
 	if w.options.Keep != nil {
 		w.options.Keep(full)
 	}
@@ -230,7 +272,8 @@ func (w *Writer) Add(e Exchange) error {
 	if w.addFindings(record, planned) {
 		err = errors.Join(err, w.save(contract.ViolationsFile, w.violations))
 	}
-	if w.cover(record, e) {
+	turned := w.turn(record, e)
+	if w.cover(record, e) || turned {
 		err = errors.Join(err, w.save(contract.CoverageFile, w.coverage))
 	}
 	return err
@@ -240,6 +283,10 @@ func (w *Writer) Add(e Exchange) error {
 func (w *Writer) record(e Exchange) *contract.Record {
 	secrets := w.secrets
 	secrets.fields, secrets.unknown = w.auth[e.Match.Op], e.Match.Op == ""
+	if e.Viewer != nil { // each API of Google takes a key in the query, whatever the plan or the specification says
+		secrets.params = maps.Clone(secrets.params)
+		secrets.params["key"] = true
+	}
 	where := e.Match.Path
 	if e.Match.Op == "" {
 		where = path(e.Request.Path) // or else nobody could add the operation
@@ -266,9 +313,12 @@ func (w *Writer) record(e Exchange) *contract.Record {
 	}
 	if e.Response != nil {
 		out.GoodFor = w.goodFor(e)
-		out.Response = &contract.RecordedResponse{Status: e.Response.Status, Fault: e.Response.Header.Get(contract.FaultHeader) != "", Headers: names(e.Response.Header)}
+		out.Response = &contract.RecordedResponse{Status: e.Response.Status, Fault: e.Response.Header.Get(contract.FaultHeader) != "", Headers: names(withTrailers(e.Response))}
+		if e.Shown != nil {
+			out.Response.Errors = e.Shown.Errors
+		}
 		out.Response.Fields, out.Response.OtherFields = codec.Fields(e.Response.Body, e.names(e.Response.Status))
-		values := &contract.RecordedValues{Headers: secrets.header(e.Response.Header)}
+		values := &contract.RecordedValues{Headers: secrets.header(withTrailers(e.Response))}
 		values.Body, values.Truncated = secrets.body(e.Response.Body)
 		out.Response.Values = values
 	}
@@ -356,11 +406,12 @@ func (w *Writer) addGap(r *contract.Record, hint string) bool {
 // report otherwise.
 const maxUnknown = 200
 
-// gap counts one gap. An unknown call has no operation to name it, so its method, host and path do.
+// gap counts one gap. An unknown call has no operation to name it, so its method, host and path do, and the hint: every
+// GraphQL document goes to one address.
 func (w *Writer) gap(e contract.GapEntry) {
 	for i := range w.gaps.Gaps {
 		o := &w.gaps.Gaps[i]
-		sameCall := o.Sample.Method == e.Sample.Method && o.Sample.Host == e.Sample.Host && o.Sample.Path == e.Sample.Path
+		sameCall := o.Sample.Method == e.Sample.Method && o.Sample.Host == e.Sample.Host && o.Sample.Path == e.Sample.Path && o.Hint == e.Hint
 		if o.Verdict == e.Verdict && o.Spec == e.Spec && o.Op == e.Op && slices.Equal(o.Fields, e.Fields) &&
 			(e.Op != "" || sameCall || len(w.gaps.Gaps) >= maxUnknown) {
 			o.Count++
@@ -410,14 +461,103 @@ func isGap(v contract.Verdict) bool {
 }
 
 func (w *Writer) cover(r *contract.Record, e Exchange) bool {
-	i := slices.IndexFunc(w.coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == r.Op })
-	if i < 0 || r.Error != "" {
+	if r.Error != "" {
 		return false
 	}
-	o := &w.coverage.Operations[i]
-	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status < 400 { // an error exercises nothing
+	known := false
+	for _, id := range operationsOf(r.Op, w.coverage.Operations) {
+		if i := slices.IndexFunc(w.coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == id }); i >= 0 {
+			w.coverOne(&w.coverage.Operations[i], r, e)
+			known = true
+		}
+	}
+	if known {
+		w.count()
+	}
+	return known
+}
+
+// turn looks for lists that have a next page which no call asks for, and tells whether that changed. A call that asks counts
+// however it ends, and also for another operation: GraphQL can go on with an inner list from any place.
+func (w *Writer) turn(r *contract.Record, e Exchange) (changed bool) {
+	if w.options.Cases { // most cases of a suite are about one page, and one of each list about all of them
+		return false
+	}
+	for _, list := range e.Match.Lists {
+		w.asked[list] = true
+	}
+	if e.Match.NextPage {
+		for _, op := range operationsOf(r.Op, w.coverage.Operations) {
+			w.paged[op] = true
+		}
+	}
+	if e.Match.NextPage && e.Match.Lists == nil {
+		w.asked[r.Op] = true
+	}
+	found := func(op, list string) {
+		if w.more[op] == nil {
+			w.more[op] = map[string]bool{}
+		}
+		w.more[op][list] = true
+	}
+	if r.Verdict == contract.OK && r.Response != nil && r.Response.Status < http.StatusBadRequest {
+		if e.Shown != nil {
+			for _, one := range e.Shown.More {
+				found(one.Op, one.Field)
+			}
+			for _, op := range e.Shown.Ops {
+				w.says(op, !slices.Contains(e.Shown.Silent, op))
+			}
+		} else {
+			if e.More {
+				found(r.Op, r.Op)
+			}
+			w.says(r.Op, !e.Silent)
+		}
+	}
+	for i := range w.coverage.Operations {
+		o := &w.coverage.Operations[i]
+		if now := without(w.more[o.Op], w.asked); !slices.Equal(now, o.NextUnasked) {
+			o.NextUnasked, changed = now, true
+		}
+		if now := w.silent[o.Op] && !w.told[o.Op] && !w.paged[o.Op]; now != o.NextUntold {
+			o.NextUntold, changed = now, true
+		}
+	}
+	return changed
+}
+
+// says notes whether a good answer of an operation told that there is a next page, or that there is none.
+func (w *Writer) says(op string, told bool) {
+	if told {
+		w.told[op] = true
+	} else {
+		w.silent[op] = true
+	}
+}
+
+// operationsOf takes the operations of one exchange apart: those of a GraphQL document are joined with +. An id of
+// OpenAPI can have a + in it.
+func operationsOf(op string, scoped []contract.OperationCoverage) []string {
+	if slices.ContainsFunc(scoped, func(o contract.OperationCoverage) bool { return o.Op == op }) {
+		return []string{op}
+	}
+	return strings.Split(op, "+")
+}
+
+func (w *Writer) coverOne(o *contract.OperationCoverage, r *contract.Record, e Exchange) {
+	ok, paged := r.Verdict == contract.OK && r.Response != nil && r.Response.Status < 400, e.Match.NextPage // an error exercises nothing
+	if e.Shown != nil {
+		ok, paged = ok && slices.Contains(e.Shown.Ops, o.Op), slices.Contains(e.Shown.Paged, o.Op)
+		for _, f := range e.Shown.Fields {
+			if ok && f.Op == o.Op {
+				o.FieldsMissing = slices.DeleteFunc(o.FieldsMissing, func(missing string) bool { return missing == f.Field })
+			}
+		}
+	}
+	if ok {
 		o.OK++
-		if e.Match.NextPage {
+		if paged {
 			o.PagesFollowed++
 		}
 		w.answered(o, e)
@@ -428,16 +568,26 @@ func (w *Writer) cover(r *contract.Record, e Exchange) bool {
 		o.Statuses = append(o.Statuses, r.Response.Status)
 		slices.Sort(o.Statuses)
 	}
-	w.count()
-	return true
 }
 
 // answered takes away from the fields that no answer had those that this one has.
 func (w *Writer) answered(o *contract.OperationCoverage, e Exchange) {
 	f := w.fields[o.Op]
 	if f == nil {
-		f = &fields{has: map[string]bool{}, lacked: map[string]bool{}}
+		f = &fields{has: map[string]bool{}, lacked: map[string]bool{}, unset: map[string]bool{}, set: map[string]bool{}, unsure: map[string]bool{}}
 		w.fields[o.Op] = f
+	}
+	if contract.IsGraphQL(o.Op) { // an answer has what the query asks for, so only what the plan reads can be missing
+		for _, at := range w.options.Reads[o.Op] {
+			f.lacked[at] = true
+		}
+		if e.Shown != nil {
+			for _, one := range e.Shown.Has {
+				if one.Op == o.Op {
+					f.has[one.Field] = true
+				}
+			}
+		}
 	}
 	for _, at := range e.Has {
 		f.has[at] = true
@@ -445,24 +595,49 @@ func (w *Writer) answered(o *contract.OperationCoverage, e Exchange) {
 	for _, at := range e.Lacks {
 		f.lacked[at] = true
 	}
-	f.untold = f.untold || e.Untold
-	o.Unanswered, o.Read, o.Untold = nil, nil, f.untold && len(f.has)+len(f.lacked) == 0
-	for _, at := range slices.Sorted(maps.Keys(f.lacked)) {
-		if !f.has[at] {
-			o.Unanswered = append(o.Unanswered, at)
-		}
+	for _, at := range e.Unset {
+		f.unset[at] = true
 	}
+	for _, at := range e.Set {
+		f.set[at] = true
+	}
+	for _, at := range e.Unsure {
+		f.unsure[at] = true
+	}
+	o.Unsure = without(f.unsure, nil)
+	f.untold = f.untold || e.Untold
+	o.Unanswered, o.Defaults, o.Untold = without(f.lacked, f.has), without(f.unset, f.set), f.untold && len(f.has)+len(f.lacked) == 0
+	o.Read = nil
 	for _, at := range w.options.Reads[o.Op] {
-		if slices.ContainsFunc(o.Unanswered, func(gone string) bool { return at == gone || strings.HasPrefix(at, strings.TrimSuffix(gone, "/*")+"/") }) {
+		if isBelow(at, o.Unanswered) || isBelow(at, o.Defaults) {
 			o.Read = append(o.Read, at)
 		}
 	}
 }
 
-// fields are the places in the answers of an operation: those that one had, and those that one lacked.
+// without gives the places of one set that are not in another, sorted; nil for none.
+func without(of, those map[string]bool) []string {
+	var out []string
+	for _, at := range slices.Sorted(maps.Keys(of)) {
+		if !those[at] {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+// isBelow tells whether a place is one of a list, or in one of them.
+func isBelow(at string, places []string) bool {
+	return slices.ContainsFunc(places, func(p string) bool { return at == p || strings.HasPrefix(at, strings.TrimSuffix(p, "/*")+"/") })
+}
+
+// fields are the places in the answers of an operation: those that one had, and those that one lacked; and of those whose
+// default value looks as if they were forgotten, those that had it and those that had another one.
 type fields struct {
 	has, lacked map[string]bool
-	untold      bool // there was an answer of which the specification declares none
+	unset, set  map[string]bool
+	unsure      map[string]bool // of the requests
+	untold      bool            // there was an answer of which the specification declares none
 }
 
 func (w *Writer) count() {
@@ -472,7 +647,7 @@ func (w *Writer) count() {
 	for _, o := range w.coverage.Operations {
 		use := w.coverage.Of(o.Use)
 		use.Scoped++
-		if o.OK > 0 {
+		if o.OK > 0 && len(o.FieldsMissing) == 0 {
 			use.Exercised++
 		} else {
 			use.Missing = append(use.Missing, o.Op)
@@ -483,17 +658,25 @@ func (w *Writer) count() {
 // whyEscaped says what a call to a host can be that no route has. A client that asks for its token first goes to the
 // address of the vendor's, and the one in harness.yaml can be wrong.
 func (w *Writer) whyEscaped(host string, unmapped bool) string {
-	token := w.options.SignIn.Token
-	if !unmapped || token == nil || w.options.Config == nil {
+	if strings.HasPrefix(host, google.MetadataHost+":") {
+		return "a Google client that has no credentials asks for some there. Give it the emulator's"
+	}
+	token, setting := "", "oauth2.tokenUrl"
+	if own := w.options.SignIn; own.Token != nil {
+		token = own.Token.Op
+	} else if own.JWT != nil { // a folder has one address for tokens
+		token, setting = own.JWT.Op, "jwtBearer.tokenUrl"
+	}
+	if !unmapped || token == "" || w.options.Config == nil {
 		return ""
 	}
-	if slices.ContainsFunc(w.coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == token.Op && len(o.Statuses) > 0 }) {
+	if slices.ContainsFunc(w.coverage.Operations, func(o contract.OperationCoverage) bool { return o.Op == token && len(o.Statuses) > 0 }) {
 		return "" // it has been there
 	}
-	op, _ := w.options.Scope.Operation(token.Op)
+	op, _ := w.options.Scope.Operation(token)
 	for _, r := range w.options.Config.Routes {
 		if r.Spec == op.Spec && len(r.Hosts) > 0 && !slices.Contains(r.Hosts, host) {
-			return "no route in " + contract.ConfigFile + " has this host. When the vendor gives out its tokens there, oauth2.tokenUrl has to say so: tokens come from " + r.Hosts[0] + " now"
+			return "no route in " + contract.ConfigFile + " has this host. When the vendor gives out its tokens there, " + setting + " has to say so: tokens come from " + r.Hosts[0] + " now"
 		}
 	}
 	return ""

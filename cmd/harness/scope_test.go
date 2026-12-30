@@ -194,6 +194,7 @@ fidelityRisks: []
 // The check of a plan alone says everything that harness init emulator would refuse. Silence would read as a word that
 // the plan can be built.
 func TestScopeCheckTellsWhatInitWouldRefuse(t *testing.T) {
+	t.Parallel()
 	inQuery := strings.Replace(strings.Replace(smallSpec, "components:", "components:\n  securitySchemes: { key: { type: apiKey, in: query, name: api_key } }", 1), "paths:", "security: [{ key: [] }]\npaths:", 1)
 	gone := func(w web) {
 		for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "LICENCE.txt", "COPYING"} {
@@ -208,6 +209,7 @@ func TestScopeCheckTellsWhatInitWouldRefuse(t *testing.T) {
 		want   []string
 	}{
 		"a plan that can be built":          {smallSpec, nil, nil, 0, nil},
+		"keys with a hyphen":                {smallSpec, []string{"configKeys: [token]", "configKeys: [api-token]", "{ key: token,", "{ key: api-token,"}, nil, 0, nil},
 		"a kind of auth that is not there":  {smallSpec, []string{"kind: bearer", "kind: sigv4"}, nil, 1, []string{"harness init emulator would refuse this plan", "does not have the auth kind sigv4"}},
 		"a key in the query":                {inQuery, []string{"kind: bearer", "kind: api-key"}, nil, 0, []string{"the error 401 for listThings"}},
 		"a key in a cookie":                 {strings.Replace(inQuery, "in: query, name: api_key", "in: cookie, name: sid", 1), []string{"kind: bearer", "kind: api-key"}, nil, 1, []string{"harness init emulator would refuse this plan", "wants the API key in the cookie sid, which the harness does not support"}},
@@ -267,4 +269,19 @@ type counting struct {
 func (c *counting) RoundTrip(r *http.Request) (*http.Response, error) {
 	c.asked[r.URL.String()]++
 	return c.next.RoundTrip(r)
+}
+
+// Nothing but the pin looks at the hash of a GraphQL schema.
+func TestInitOfASchemaWithAnotherHash(t *testing.T) {
+	const schema = "type Query { things: [Thing!]! }\ntype Thing { name: String! }\n"
+	plan, online := smallPlan(t, schema, "format: openapi", "format: graphql", "id: listThings", "id: Query.things, fields: [Query.things]", "from: [listThings]", "from: [Query.things]")
+	for want, change := range map[string]string{"": "", "has the SHA-256": "# another\n"} {
+		online[vendorRepo+"things.yaml"] = schema + change
+		stderr := new(output)
+		err := run([]string{"init", "emulator", "--root", t.TempDir(), "--plugin", "plugin-things", "--manifest", plan, "--commit", strings.Repeat("1", 40), "--harness", "../.."},
+			env{ctx: t.Context(), tidy: tidyOffline, environ: offline(), stdout: stderr, stderr: stderr, transport: online})
+		if (err == nil) != (want == "") || err != nil && (exitCode(err) != 1 || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v with %s", change, err, stderr)
+		}
+	}
 }

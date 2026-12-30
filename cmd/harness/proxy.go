@@ -1,19 +1,19 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/roots"
 	"github.com/compliance-framework/ccf-plugin-harness/proxy"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 	"github.com/compliance-framework/ccf-plugin-harness/specs"
@@ -22,6 +22,7 @@ import (
 // proxyFlags are what `harness proxy` and `harness run` have in common.
 type proxyFlags struct {
 	contract, manifest, upstream, creds, out, failOn string
+	coverage                                         string // of `harness run`; empty is none
 	mode, listen, forward, caOut, publicURL          string
 	allowPrivate                                     bool
 	level                                            report.Level
@@ -70,10 +71,15 @@ type session struct {
 	out    string
 	caFile string
 	level  report.Level
+
+	forward   bool         // clients have the vendor's own addresses
+	say       func(string) // on the terminal
+	public    string       // how clients reach the proxy, when that is not URL
+	clientDir string       // what clientFile has written; empty: nothing
 }
 
 func (e env) startProxy(ctx context.Context, f proxyFlags) (*session, error) {
-	gate, err := report.NewGate(f.failOn, "none")
+	gate, err := report.NewGate(f.failOn, cmp.Or(f.coverage, "none"))
 	if err != nil {
 		return nil, err
 	}
@@ -100,15 +106,16 @@ func (e env) startProxy(ctx context.Context, f proxyFlags) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
+	say := func(line string) { fmt.Fprintln(e.stderr, "harness:", line) }
 	p, err := proxy.Start(ctx, proxy.Options{Folder: folder, Report: w, Upstream: f.upstream, AllowPrivate: f.allowPrivate,
-		Mode: f.mode, Listen: f.listen, Forward: f.forward, CAFile: f.caOut, Roots: e.systemRoots(), Credentials: creds, PublicURL: f.publicURL, OtherScope: f.manifest != "", Log: func(line string) { fmt.Fprintln(e.stderr, "harness:", line) }})
+		Mode: f.mode, Listen: f.listen, Forward: f.forward, CAFile: f.caOut, Roots: roots.Read(e.getenv), Credentials: creds, PublicURL: f.publicURL, OtherScope: f.manifest != "", Log: say})
 	if _, foreign := errors.AsType[*files.ForeignError](err); foreign {
 		err = fmt.Errorf("%w. Give another place with --ca-out, or move the file away", err)
 	}
 	if err != nil {
 		return nil, errors.Join(err, w.Abandon())
 	}
-	return &session{Proxy: p, folder: folder, creds: creds, report: w, gate: gate, out: f.out, caFile: f.caOut, level: f.level}, nil
+	return &session{Proxy: p, folder: folder, creds: creds, report: w, gate: gate, out: f.out, caFile: f.caOut, level: f.level, forward: f.mode == proxy.ModeForward, public: strings.TrimSuffix(f.publicURL, "/"), say: say}, nil
 }
 
 // warnOfDebug says that the reports hold what was sent.
@@ -152,24 +159,6 @@ func (f *proxyFlags) open() (*contract.Folder, *specs.Plan, error) {
 	return folder, &plan, err
 }
 
-// systemRoots reads the certificates that a client trusts without the harness, so that the file it gets
-// from the harness does not take them away.
-func (e env) systemRoots() []byte {
-	places := []string{
-		e.getenv("SSL_CERT_FILE"),
-		"/etc/ssl/certs/ca-certificates.crt", // Debian, Alpine
-		"/etc/pki/tls/certs/ca-bundle.crt",   // Fedora
-		"/etc/ssl/ca-bundle.pem",             // openSUSE
-		"/etc/ssl/cert.pem",                  // macOS
-	}
-	for _, place := range places {
-		if data, err := os.ReadFile(place); place != "" && err == nil {
-			return data
-		}
-	}
-	return nil
-}
-
 // finish stops the proxy and judges the run. One that was cut short stays incomplete.
 func (e env) finish(s *session, cut bool) (*report.Result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), proxy.ClosingTime)
@@ -180,6 +169,8 @@ func (e env) finish(s *session, cut bool) (*report.Result, error) {
 	end := s.report.Close
 	if cut {
 		end = s.report.Stop
+	} else if err := e.askOfFaults(s); err != nil {
+		return nil, &exitError{code: exitInfra, err: errors.Join(err, s.report.Stop())}
 	}
 	if err := end(); err != nil {
 		return nil, &exitError{code: exitInfra, err: err}
@@ -189,6 +180,27 @@ func (e env) finish(s *session, cut bool) (*report.Result, error) {
 		e.summarise(result, s.level)
 	}
 	return result, err
+}
+
+// faultsTime is how long the emulator has to say which of its faults hit.
+const faultsTime = 5 * time.Second
+
+// askOfFaults has the emulator say which faults hit no call. One that cannot say it, because it is older or has ended, is
+// no failure of the run.
+func (e env) askOfFaults(s *session) error {
+	ctx, cancel := context.WithTimeout(context.Background(), faultsTime)
+	defer cancel()
+	list, err := s.NeverHit(ctx)
+	if err != nil {
+		if s.level == report.Debug {
+			fmt.Fprintf(e.stderr, "harness: the emulator does not say which of its faults hit: %v\n", err)
+		}
+		return nil
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return s.report.NeverHit(list)
 }
 
 // abandon stops the proxy of a run that did not take place.
@@ -205,11 +217,15 @@ func runProxy(e env, args []string) error {
 	if err := e.parse(fs, args, proxyRequired...); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(e.context(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := e.untilEnded()
 	defer stop()
 	s, err := e.startProxy(ctx, f)
 	if err != nil {
 		return err
+	}
+	defer s.removeClientFile()
+	if err := s.sayClientFile(); err != nil {
+		return errors.Join(err, s.abandon())
 	}
 	trap := "HTTPS_PROXY is " + s.ForwardURL()
 	if s.ForwardURL() == "" {

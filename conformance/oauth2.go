@@ -59,9 +59,13 @@ func (d *driver[C]) tokenRequest(ctx context.Context, auth Auth) (*http.Request,
 	return req, nil
 }
 
-// clientToken gets a token for a client's id and secret. Every call gets one of its own, so none has run out.
+// clientToken gets a token for a client's id and secret, or for its signed JWT. Every call gets one of its own, so none has run out.
 func (d *driver[C]) clientToken(ctx context.Context, t *transport, auth Auth) (string, error) {
-	req, err := d.tokenRequest(ctx, auth)
+	request := d.tokenRequest
+	if auth.signs() {
+		request = d.assertionRequest
+	}
+	req, err := request(ctx, auth)
 	if err != nil {
 		return "", err
 	}

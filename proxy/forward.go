@@ -27,9 +27,7 @@ func (p *Proxy) listenForward(address string) error {
 	p.forward = l
 	p.inner = &tunnels{conns: make(chan net.Conn), closed: make(chan struct{}), addr: l.Addr()}
 	inner := p.ledger.server(p.serveTunnel)
-	inner.Protocols = new(http.Protocols) // TLS is over when the server gets a connection
-	inner.Protocols.SetHTTP1(true)
-	inner.Protocols.SetUnencryptedHTTP2(true)
+	inner.Protocols = bothVersions()
 	p.servers = append(p.servers, inner)
 	go func() { _ = inner.Serve(p.inner) }()
 
@@ -59,7 +57,7 @@ func (p *Proxy) serveForward(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close() // the ledger settles it at the end
 		return
 	}
-	p.inner.add(&secured{Conn: c.tls, c: c})
+	p.inner.add(newSecured(c))
 }
 
 // tunnelOver records a connection to one of the vendor's hosts that came to nothing: a client that does
@@ -72,6 +70,10 @@ func (p *Proxy) tunnelOver(c *connection) {
 	case c.ever.Load():
 	case c.refused.Load():
 		p.unread(ModeForward, t.host, "tls-failed")
+	case c.http2.Load() && !c.half.Load():
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.ready = append(p.ready, t.host)
 	default:
 		p.tunnelled(t.host, false)
 	}
@@ -85,11 +87,17 @@ func (p *Proxy) tunnelled(host string, used bool) {
 
 // silentHosts records the hosts that a client opened connections to and never asked anything. One such
 // connection beside others that were used is a spare one. When there is nothing else, the client can have
-// refused the certificate after TLS was through.
+// refused the certificate after TLS was through. One that speaks HTTP/2 inside has not: a client library can connect when
+// it is made. Its connection counts only when nobody asked any host anything.
 func (p *Proxy) silentHosts() {
 	p.mu.Lock()
-	hosts := maps.Clone(p.tunnels)
+	hosts, ready := maps.Clone(p.tunnels), p.ready
 	p.mu.Unlock()
+	if !slices.Contains(slices.Collect(maps.Values(hosts)), true) {
+		for _, host := range ready {
+			hosts[host] = false
+		}
+	}
 	for _, host := range slices.Sorted(maps.Keys(hosts)) {
 		if !hosts[host] {
 			p.unread(ModeForward, host, "tunnel-without-request")

@@ -74,10 +74,16 @@ func TestByHand(t *testing.T) {
 		authorized = `-H "Authorization: Bearer $EMU_TOKEN" `
 		exchange   = `-X POST -H "Authorization: Bearer no-jwt" "${EMU_URL%/}/app/installations/1/access_tokens"`
 		status     = `{"kind": "status", "op": "orgs/get", "times": 1, "status": 401}`
+		queryA     = `{ organization(login: "example-org") { ipAllowListEntries(first: 1) { nodes { id name } } } }`
+		queryB     = `{ organization(login: "example-org") { samlIdentityProvider { id } } }`
 		down       = `{"kind": "server-error", "op": "orgs/get", "times": 1, "status": 503}`
 		cut        = `{"kind": "disconnect", "op": "orgs/get", "times": 1}`
 	)
 	ours := func(path string) string { return authorized + `"${EMU_URL%/}` + path + `"` }
+	graph := func(query string) string {
+		data, _ := json.Marshal(map[string]string{"query": query})
+		return authorized + `-H "Content-Type: application/json" --data-raw '` + string(data) + `' "${EMU_GRAPHQL_URL}"`
+	}
 	for _, tc := range []struct {
 		name, fault string
 		admin       string // a fault that is set over the admin API first
@@ -102,6 +108,12 @@ func TestByHand(t *testing.T) {
 		{"request-unknown", "none", "", ours("/orgs/example-org/sso"), 1, "unknown-operation: GET api.github.com/orgs/example-org/sso"},
 		{"request-unscoped-invalid", "none", "", ours("/orgs/example-org/hooks?per_page=abc"), 1, "unscoped-operation: orgs/list-webhooks"},
 		{"base-url-ignored", "none", "", authorized + "https://api.github.com/orgs/example-org", 1, "run.escape: api.github.com:443, once"},
+
+		{"graphql", "none", "", graph(queryA), 0, `"name":"Office 1"`},
+		{"graphql-null", "graphql-null", "", graph(queryA), 1, "response-violation: Query.organization: res.body-invalid"},
+		{"graphql-extra-key", "graphql-extra-key", "", graph(queryA), 1, "response-violation: Query.organization: res.body-invalid"},
+		{"graphql-resolver-missing", "graphql-resolver-missing", "", "-i " + graph(queryA), 1, "X-Emulator-Gap: not-implemented"},
+		{"graphql-unscoped-field", "none", "", graph(queryB), 1, "unscoped-operation: Query.organization"},
 
 		{"no credential", "none", "", `"${EMU_URL%/}/orgs/example-org"`, 1, "request-violation: orgs/get: req.auth-shape"},
 		{"another scheme", "none", "", `-H "Authorization: Basic $EMU_TOKEN" "${EMU_URL%/}/orgs/example-org"`, 1, "request-violation: orgs/get: req.auth-shape"},

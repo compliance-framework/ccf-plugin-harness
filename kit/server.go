@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/said"
@@ -34,6 +35,7 @@ const maxBody = 10 << 20
 type Server struct {
 	world    *world
 	handlers map[string]Handler
+	fields   map[string]Resolver // by coordinate
 	log      func(string)
 	level    report.Level
 	now      func() time.Time
@@ -84,7 +86,7 @@ func New(contractFiles fs.FS, options ...Option) (*Server, error) {
 	if err := w.folder.ToWrite(); err != nil {
 		return nil, err
 	}
-	s := &Server{world: w, handlers: map[string]Handler{}, log: func(string) {}, now: time.Now, scenario: Baseline, cursors: page.NewCursors()}
+	s := &Server{world: w, handlers: map[string]Handler{}, fields: map[string]Resolver{}, log: func(string) {}, now: time.Now, scenario: Baseline, cursors: page.NewCursors()}
 	for _, o := range options {
 		o(s)
 	}
@@ -100,7 +102,16 @@ func New(contractFiles fs.FS, options ...Option) (*Server, error) {
 	if token := w.folder.SignIn.Token; token != nil {
 		s.handlers[token.Op] = noHandler // giveToken answers it, before anybody looks for one
 	}
-	return s, s.reset(s.scenario)
+	if call := w.folder.SignIn.JWT; call != nil && call.Op != "" {
+		s.handlers[call.Op] = noHandler // and giveTokenForJWT this one
+	}
+	if err := s.reset(s.scenario); err != nil {
+		return s, err
+	}
+	for _, note := range s.loaded.notes {
+		s.log(note)
+	}
+	return s, nil
 }
 
 // Creds lists the credentials that the emulator takes.
@@ -185,12 +196,18 @@ func (s *Server) credential(h http.Header) string {
 
 // Handle registers the handler of an operation. It panics on one that is not in the scope or has a
 // handler already, because both are mistakes in the emulator's code.
+//
+// The handler of a GraphQL operation answers whole documents, in the place of the resolvers that Field takes. The
+// document is in Body.
 func (s *Server) Handle(id string, h Handler) {
 	if _, ok := s.world.folder.Scope.Operation(id); !ok {
 		panic("kit: " + id + " is not in the scope")
 	}
 	if s.handlers[id] != nil {
 		panic("kit: " + id + " has a handler already")
+	}
+	if s.fields[id] != nil {
+		panic("kit: " + id + " has a resolver already")
 	}
 	s.handlers[id] = h
 }
@@ -218,12 +235,15 @@ type specification interface {
 // call is a request on its way through the server.
 type call struct {
 	*Request
-	match  codec.Match
-	limit  *ratelimit.State // what the answer says of the credential's budget; nil without a credential
-	spec   specification    // nil when no specification answers for the address
-	specID string           // of the route
-	raw    *codec.Request
-	due    []*planted // the faults that can hit it
+	match    codec.Match
+	limit    *ratelimit.State // what the answer says of the credential's budget; nil without a credential
+	spec     specification    // nil when no specification answers for the address
+	specID   string           // of the route
+	raw      *codec.Request
+	messages messenger      // nil when the specification is none of protobuf
+	graph    *graphql.Codec // nil when the address is none of GraphQL
+	selector codec.Selector // nil when no specification answers for the address
+	due      []*planted     // the faults that can hit it
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +255,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resp = s.vendorError(c, err)
 	}
-	s.limitHeaders(resp.Header, c.limit)
+	if !c.isMessage() {
+		s.limitHeaders(resp.Header, c.limit)
+	}
 	write(w, resp)
 }
 
@@ -245,6 +267,9 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) (*call, error) {
 	c := &call{
 		Request: &Request{Query: r.URL.Query(), Header: r.Header, server: s, base: base, path: path},
 		raw:     &codec.Request{Method: r.Method, Base: base, Path: path, RawQuery: r.URL.RawQuery, Header: r.Header},
+	}
+	if c.unread(route) {
+		return c, nil
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
@@ -258,9 +283,14 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) (*call, error) {
 	c.match = route.Codec.Identify(c.raw)
 	c.spec, _ = route.Codec.(specification)
 	c.Op, c.Path = c.match.Op, c.match.Params
-	c.operation, _ = s.world.folder.Scope.Operation(c.Op)
+	c.graph, _ = route.Codec.(*graphql.Codec)
+	c.selector, _ = route.Codec.(codec.Selector)
+	c.operation, _ = s.world.folder.Scope.Operation(c.operations()[0])
 	if p, ok := route.Codec.(pager); ok {
 		c.paging = p.Paging(c.Op)
+	}
+	if c.messages, _ = route.Codec.(messenger); c.messages != nil {
+		body = c.open()
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
@@ -268,6 +298,14 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) (*call, error) {
 		c.Body = nil // a body that is no object stays out of the handler's hands
 	}
 	return c, nil
+}
+
+// operations are those of the call. One document of GraphQL can have several.
+func (c *call) operations() []string {
+	if c.graph != nil {
+		return graphql.Operations(c.Op)
+	}
+	return []string{c.Op}
 }
 
 // locate finds the vendor's address of a request. Behind the proxy the headers say what the client used.
@@ -284,7 +322,7 @@ func (s *Server) locate(r *http.Request) (base string, route *hostmap.Route, pat
 	if s.world.routes.Mapped(u.Host) {
 		host = u.Host // the client knows only the vendor's address, and the proxy is in forward mode
 	}
-	route, path = s.world.routes.Find(host, prefix+r.URL.EscapedPath())
+	route, path = s.world.routes.FindCall(host, r.Method, prefix+r.URL.EscapedPath())
 	if route != nil {
 		prefix = route.Before(host)
 	}
@@ -294,7 +332,7 @@ func (s *Server) locate(r *http.Request) (base string, route *hostmap.Route, pat
 // answer takes a request through the steps that every operation has, and then to its handler.
 func (s *Server) answer(ctx context.Context, c *call) (*Response, error) {
 	if c.match.Status == codec.Scoped { // of nothing else a scenario can speak
-		c.due = s.faults.due(c.Op)
+		c.due = s.faults.due(c.fits)
 	}
 	if resp := s.early(ctx, c); resp != nil {
 		return resp, nil
@@ -305,6 +343,12 @@ func (s *Server) answer(ctx context.Context, c *call) (*Response, error) {
 		}
 		return s.giveToken(c, token)
 	}
+	if call := s.world.folder.SignIn.JWT; call != nil && c.match.Status == codec.Scoped && c.Op == call.Op {
+		if resp := s.late(c); resp != nil {
+			return resp, nil
+		}
+		return s.giveTokenForJWT(c, call)
+	}
 	if err := s.authenticate(c); err != nil {
 		return nil, err
 	}
@@ -312,6 +356,9 @@ func (s *Server) answer(ctx context.Context, c *call) (*Response, error) {
 	c.limit = &budget
 	if resp := s.late(c); resp != nil {
 		return resp, nil
+	}
+	if c.graph != nil {
+		return s.graphql(c, c.graph)
 	}
 	if c.match.Status == codec.Unknown {
 		return nil, NotFound()
@@ -323,11 +370,16 @@ func (s *Server) answer(ctx context.Context, c *call) (*Response, error) {
 	if err := unusable(c); err != nil {
 		return nil, err
 	}
+	return s.changing(c, func(r *Request) (*Response, error) { return s.run(h, r) })
+}
+
+// changing gives a request the store, and keeps what it changed when it ends without an error.
+func (s *Server) changing(c *call, do Handler) (*Response, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c.Store = s.world.store.begin(s.loaded.state)
 	c.Clock = Clock{Data: s.loaded.clock, Wire: s.now()}
-	resp, err := s.run(h, c.Request)
+	resp, err := do(c.Request)
 	if err != nil {
 		return nil, err
 	}
@@ -344,14 +396,18 @@ func (e errBroken) Error() string { return string(e) }
 func (s *Server) run(h Handler, r *Request) (resp *Response, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			at := placeOfPanic(h)
-			s.log(fmt.Sprintf("the handler of %s panics at %s: %s\n%s", r.Op, at, said.Value(p), debug.Stack()))
-			resp, err = nil, errBroken("panic at "+at)
+			place := placeOfPanic(h)
+			s.log(fmt.Sprintf("the handler of %s panics at %s: %s\n%s", r.Op, place, said.Value(p), debug.Stack()))
+			resp, err = nil, errBroken("panic")+at(place)
 		}
 	}()
 	resp, err = s.tried(h, r)
 	if broken, ok := errors.AsType[errBroken](err); ok {
-		err = broken + errBroken(" at "+placeOf(h))
+		whole := broken + at(placeOf(h))
+		if unfit, ok := errors.AsType[*notSealed](err); ok {
+			whole += unfit.field()
+		}
+		err = whole
 	}
 	return resp, err
 }
@@ -360,15 +416,30 @@ func (s *Server) tried(h Handler, r *Request) (*Response, error) {
 	resp, err := h(r)
 	switch e := asStatus(err); {
 	case err != nil && e == nil:
-		s.log(fmt.Sprintf("the handler of %s, at %s, fails: %s", r.Op, placeOf(h), said.Error(err)))
+		why := said.Error(err)
+		if own, ok := errors.AsType[misuse](err); ok {
+			why = own.Error()
+		}
+		s.log(fmt.Sprintf("the handler of %s, at %s, fails: %s", r.Op, placeOf(h), why))
 		return nil, errBroken("error")
 	case err == nil && resp == nil:
 		s.log(fmt.Sprintf("the handler of %s, at %s, gives no answer", r.Op, placeOf(h)))
 		return nil, errBroken("no-answer")
 	case err != nil && isFinal(e.status):
-		return nil, err
+		if r.message == nil || len(e.details) == 0 {
+			return nil, err
+		}
+		_, wrong := r.message.sealError(e)
+		if wrong == nil {
+			return nil, err
+		}
+		err = wrong
 	case err == nil && isFinal(resp.Status):
-		if resp, err = finished(resp); err == nil {
+		finish := finished
+		if r.message != nil {
+			finish = r.message.sealed
+		}
+		if resp, err = finish(resp); err == nil {
 			return resp, nil
 		}
 	default:
@@ -432,6 +503,9 @@ func isText(body any) bool {
 // unusable refuses a request whose parameters or body break the specification, so that a handler never
 // sees one. All other checks are the proxy's.
 func unusable(c *call) error {
+	if c.messages != nil {
+		return c.badMessage()
+	}
 	for _, f := range c.spec.CheckRequest(c.raw, c.match) {
 		switch f.Kind {
 		case contract.ReqParamInvalid, contract.ReqParamMissing, contract.ReqHeaderMissing, contract.ReqBodyInvalid:
@@ -454,6 +528,9 @@ func (s *Server) gap(c *call) *Response {
 
 // vendorError writes an error in the form of the vendor's.
 func (s *Server) vendorError(c *call, err error) *Response {
+	if c.isMessage() {
+		return s.messageError(c, err)
+	}
 	resp := &Response{Header: http.Header{}}
 	e := asStatus(err)
 	if broken, ok := errors.AsType[errBroken](err); ok || e == nil {
@@ -494,15 +571,19 @@ func (s *Server) vendorError(c *call, err error) *Response {
 // write sends an answer.
 func write(w http.ResponseWriter, resp *Response) {
 	maps.Copy(w.Header(), resp.Header)
+	for _, name := range slices.Sorted(maps.Keys(resp.trailer)) {
+		w.Header().Add("Trailer", name) // Go drops one that it was not told of before the body
+	}
 	w.WriteHeader(resp.Status)
 	_, _ = w.Write(resp.data)
+	maps.Copy(w.Header(), resp.trailer)
 }
 
 // missing lists the scoped operations that have no handler.
 func (s *Server) missing() (handlers, missing []string) {
 	handlers, missing = []string{}, []string{}
 	for _, op := range s.world.folder.Scope.Operations {
-		if s.handlers[op.ID] != nil {
+		if s.answers(op.ID) {
 			handlers = append(handlers, op.ID)
 		} else {
 			missing = append(missing, op.ID)

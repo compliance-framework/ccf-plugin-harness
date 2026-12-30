@@ -9,13 +9,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/oas"
 )
-
-// cursorFields are the usual names of what an answer has for the parameter of the next page.
-var cursorFields = []string{"next_cursor", "nextCursor", "next_page_token", "nextPageToken", "next_token", "nextToken"}
 
 // nextOf finds what leads to the next page, as a client would that knows the vendor's documentation: where the answer
 // says it, or by counting, for the number of a page and for an offset. It is empty on the last page.
@@ -25,6 +23,62 @@ func nextOf(pagination string, paging openapi.Paging, place string, h http.Heade
 		return next
 	}
 	return countedNext(paging, place, body, params)
+}
+
+// nextIn finds what leads on from an answer, whatever the binding makes of it.
+func (d *driver[C]) nextIn(op contract.ScopeOperation, expect *contract.CaseExpect, page exchange) string {
+	paging := d.pagingOf(op, expect)
+	switch {
+	case paging.Name() == "":
+		return ""
+	case d.graphs[op.Spec] != nil:
+		return page.next[paging.Name()]
+	case d.protos[op.Spec] != nil:
+		v, _ := decoded(page.body) // what is no JSON has none
+		return valueFor(paging.Name(), at(v, paging.Next))
+	}
+	asked := map[string]any{}
+	for name := range page.query {
+		asked[name] = page.query.Get(name)
+	}
+	next := nextOf(op.Pagination, paging, expect.At, page.header, page.body, asked)
+	if next != "" || op.Pagination == contract.PaginationLink {
+		return next
+	}
+	for _, l := range linksOf(page, expect) {
+		if next := l.address.Query().Get(paging.Name()); next != "" {
+			return next
+		}
+	}
+	// A number can be told without the size of a page, where the answer says that there is more.
+	items, _, err := itemsIn(page.body, expect)
+	from, _ := strconv.Atoi(page.query.Get(paging.Name()))
+	if more, _ := d.more(op, page); !more || err != nil {
+		return ""
+	} else if paging.Name() == paging.Offset {
+		return strconv.Itoa(from + len(items))
+	} else if paging.Name() == paging.Page {
+		return strconv.Itoa(max(from, paging.First()) + 1)
+	}
+	return ""
+}
+
+// more asks the codec of a REST API whether an answer says that there is a page after it.
+func (d *driver[C]) more(op contract.ScopeOperation, page exchange) (more, told bool) {
+	return d.codecs[op.Spec].More(op.ID, &codec.Request{RawQuery: page.query.Encode()}, &codec.Response{Status: page.status, Header: page.header, Body: page.body})
+}
+
+// leadsOn tells whether there is a page after an answer: the answer says it, or it is full, so that a client that counts asks
+// for one, or the binding gives what leads there, because the vendor's library knows a field that nothing here does. An answer
+// that says that it is the last one is believed whatever the binding gives: a client that goes by it ends there.
+func (d *driver[C]) leadsOn(op contract.ScopeOperation, expect *contract.CaseExpect, page exchange) bool {
+	if d.codecs[op.Spec] == nil {
+		return d.nextIn(op, expect, page) != ""
+	}
+	if more, told := d.more(op, page); told {
+		return more
+	}
+	return d.nextIn(op, expect, page) != "" || len(linksOf(page, expect)) > 0 || page.given != ""
 }
 
 // saidNext finds it in the Link header, where harness.yaml says it, or for a cursor in a field with a usual name. said
@@ -55,7 +109,7 @@ func saidNext(pagination string, paging openapi.Paging, h http.Header, body []by
 	}
 	for _, one := range inside {
 		fields, _ := one.(map[string]any)
-		for _, field := range cursorFields {
+		for _, field := range openapi.NextFields() {
 			if value := valueFor(name, fields[field]); value != "" {
 				return value, true
 			}
@@ -73,6 +127,9 @@ func countedNext(paging openapi.Paging, place string, body []byte, params map[st
 	}
 	items, beside, err := itemsOf(v, &contract.CaseExpect{At: place})
 	size, _ := strconv.Atoi(Input{params: params, asked: &asked{}}.Query(paging.Size))
+	if size == 0 {
+		size = paging.Default
+	}
 	if err != nil || size == 0 || len(items) < size {
 		return ""
 	}

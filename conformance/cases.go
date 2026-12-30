@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/bench"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/said"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
@@ -27,9 +28,10 @@ const caseTime = 30 * time.Second
 // testCase is one case. It runs first, and is judged when the run has ended and its records are written.
 type testCase struct {
 	id, op    string
-	auth      string // the kind of credential; empty: the first of the scope
+	auth      string // the kind of credential; empty: the first of the scope, or none where the scope wants none
 	bad       bool   // with a token that the emulator did not make
 	badSecret bool   // of a client that gets a token for it
+	refuses   bool   // it has to end with an error, which NewClient can have too
 	faults    []contract.Fault
 	seed      *contract.Scenario
 	// run makes the calls.
@@ -47,19 +49,24 @@ type outcome struct {
 	hangs   bool
 	calls   []exchange         // of its client
 	state   state              // what the emulator held when it began
-	records []*contract.Record // of the transcript, in the same order
-	broken  string             // why the case could not begin
+	records []*contract.Record // of the transcript, which can have another order when a client makes calls side by side
+	broken  string             // why the case could not begin, or was given up
+	astray  string             // where the client went instead of the emulator
+	closing string             // what went wrong when the client was closed
+	atOnce  bool               // NewClient has the error that the case is for
+	lost    bool               // its calls did not say which case they are of
 	notes   []string           // what was not looked at, as it turned out
 	wary    []string           // what can be a mistake
 	known   names              // of the answer that is compared
 	raw     bool               // its calls were made without a client library
+	past    bool               // a call came that did not go through its transport
 }
 
 // of gives the exchanges of one operation: a client can call others, such as the token exchange.
 func (o *outcome) of(op string) (records []*contract.Record, calls []exchange) {
-	for i, r := range o.records {
-		if r.Op == op && i < len(o.calls) {
-			records, calls = append(records, r), append(calls, o.calls[i])
+	for _, call := range o.calls {
+		if i := slices.IndexFunc(o.records, func(r *contract.Record) bool { return r.Seq == call.seq }); i >= 0 && call.op == op {
+			records, calls = append(records, o.records[i]), append(calls, call)
 		}
 	}
 	return records, calls
@@ -73,8 +80,13 @@ type caller struct {
 	token   func(ctx context.Context) (string, error)                                       // for client credentials
 	with    func(ctx context.Context, op string, params map[string]any, token string) error // a raw call with a token; empty: with none
 	sent    func() []exchange                                                               // so far
+	held    state                                                                           // what the emulator held when the case began
 	reads   func(op, name string) bool                                                      // whether the binding read a parameter in an earlier case
 	outputs []Output
+
+	as     func(ctx context.Context, kind, op string, params map[string]any) (Output, error) // raw, with the credential of a kind
+	before []got                                                                             // of the cases before
+	got    []got
 }
 
 // run runs every case and writes conformance.json beside the reports.
@@ -82,12 +94,17 @@ func (d *driver[C]) run(ctx context.Context) (*contract.ConformanceResult, []str
 	cases := d.cases()
 	outcomes := make([]*outcome, len(cases))
 	for i, c := range cases {
+		if why := d.leftOut(c, time.Now()); why != "" {
+			outcomes[i] = &outcome{broken: why}
+			continue
+		}
 		o, err := d.runCase(ctx, c)
 		if err != nil {
 			return nil, nil, errors.Join(fmt.Errorf("%s: %w", c.id, err), d.Stop())
 		}
 		outcomes[i] = o
 	}
+	d.calls.CloseIdleConnections()
 	if err := d.Stop(); err != nil {
 		return nil, nil, err
 	}
@@ -142,8 +159,16 @@ func (d *driver[C]) run(ctx context.Context) (*contract.ConformanceResult, []str
 	if err != nil {
 		return nil, nil, err
 	}
-	return out, append(judged.Reasons, judged.NotJudged...), nil
+	reasons := append(judged.Reasons, judged.NotJudged...)
+	for i, reason := range reasons {
+		if strings.HasPrefix(reason, "tls-failed,") {
+			reasons[i] += ": " + bench.WhyRefused()
+		}
+	}
+	return out, reasons, nil
 }
+
+const lostContext = "the client does not pass the context of the binding on, so its calls were taken for those of this case by their time"
 
 func (d *driver[C]) caseResult(c testCase, o *outcome) contract.CaseResult {
 	r := contract.CaseResult{ID: c.id, Op: c.op, Result: passed, Verdicts: []contract.Verdict{}, Seqs: []int{}}
@@ -153,16 +178,28 @@ func (d *driver[C]) caseResult(c testCase, o *outcome) contract.CaseResult {
 	reason := c.fails
 	switch {
 	case reason != "":
-	case o.hangs:
-		reason = "it does not end in time"
 	case o.broken != "":
 		reason = o.broken
+	case o.hangs:
+		reason = "it does not end in time"
 	default:
 		reason = c.judge(o)
 	}
+	if reason != "" && o.astray != "" {
+		reason += "; " + o.astray
+	}
+	if o.closing != "" {
+		reason = strings.TrimPrefix(reason+"; "+o.closing, "; ")
+	}
 	if reason != "" {
+		if o.lost {
+			reason = lostContext + "; " + reason
+		}
 		r.Result, r.Reason = failed, d.show(reason)
 		return r
+	}
+	if o.lost {
+		o.notes = append(o.notes, lostContext)
 	}
 	for _, list := range []struct {
 		from []string
@@ -202,17 +239,49 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 	if err := d.Admin(ctx, http.MethodPut, "/_emu/faults", contract.FaultList{Faults: orNone(c.faults)}, nil); err != nil {
 		return nil, err
 	}
-	kind := c.auth
-	if kind == "" {
-		kind = d.kinds()[0]
+	kind := d.kindOf(c)
+	t := &transport{next: d.Network, id: c.id, isPlayed: len(c.faults) > 0, bad: c.bad, badSecret: c.badSecret, tokenURL: d.auth[contract.AuthOAuth2].TokenURL, signs: d.folder.SignIn.JWT != nil && d.folder.SignIn.JWT.Takes(contract.JWTAsToken), keys: d.folder.SignIn.Keys, keyIsUser: d.folder.SignIn.Basic != (contract.BasicAuth{})}
+	scopedOp, _ := d.folder.Scope.Operation(c.op)
+	t.graph, t.op = d.graphs[scopedOp.Spec], c.op
+	t.proto, t.before, t.rpc = d.protos[scopedOp.Spec], d.before(scopedOp.Spec), d.calls
+	t.slashes = d.folder.UsesProtobuf()
+	d.watch.begin(t)
+	endpoint := Endpoint{URL: d.Proxy.URL() + "/", GraphQLURL: d.Proxy.URL() + d.folder.GraphQLPath(), Transport: t, Auth: d.auth[kind]}
+	if d.folder.UsesProtobuf() {
+		endpoint.GRPC, endpoint.caseID = d.Proxy.Address(), c.id
 	}
-	t := &transport{next: d.Network, id: c.id, bad: c.bad, badSecret: c.badSecret, tokenURL: d.auth[contract.AuthOAuth2].TokenURL, keys: d.folder.SignIn.Keys, keyIsUser: d.folder.SignIn.Basic != (contract.BasicAuth{})}
-	client, err := d.suite.NewClient(Endpoint{URL: d.Proxy.URL() + "/", GraphQLURL: d.Proxy.URL() + d.folder.GraphQLPath(), Transport: t, Auth: d.auth[kind]})
-	if err != nil { // the other kinds of auth can work
-		o.broken = fmt.Sprintf("NewClient with %s: %s", kind, said.Error(err))
+	d.Forget() // what the client of the case before tried
+	ctx, cancel := d.untilThen(ctx)
+	defer cancel()
+	made := "NewClient with " + cmp.Or(kind, "no credential")
+	giveUp := func(why string, err error) {
+		o.astray = d.astray(t, err)
+		if why != "" {
+			o.broken = why
+			d.missed[tried{c.op, kind}] = c.id
+		}
+	}
+	var client C
+	err, ended, why := d.await(ctx, cancel, t, func() (err error) {
+		client, err = d.suite.NewClient(endpoint)
+		return err
+	})
+	if _, isPanic := errors.AsType[panicked](err); err != nil && ended && why == "" && !isPanic && refusedAtOnce(c, t.seen()) {
+		o.err, o.calls, o.atOnce = err, t.seen(), true
+		o.past, o.lost = t.past.Load(), t.lost.Load()
 		return o, nil
 	}
-	caller, read := &caller{sent: t.seen}, map[string]*asked{} // of this case only: a binding that hangs goes on beside the next one
+	if err != nil || !ended || why != "" { // the other kinds of auth can work
+		o.broken = made + ": " + said.Error(err)
+		if p, isPanic := errors.AsType[panicked](err); isPanic {
+			o.broken = made + " panics: " + said.Value(p.with)
+		} else if !ended {
+			o.broken = made + " does not end in time"
+		}
+		giveUp(why, err)
+		return o, nil
+	}
+	caller, read := &caller{sent: t.seen, held: o.state, before: d.got}, map[string]*asked{} // of this case only: a binding that hangs goes on beside the next one
 	known := map[string]map[string]bool{}
 	for op, names := range d.used {
 		known[op] = maps.Clone(names)
@@ -220,9 +289,21 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 	var withoutLibrary atomic.Bool
 	caller.reads = func(op, name string) bool { return known[op][name] }
 	caller.raw = func(ctx context.Context, op string, params map[string]any) (Output, error) {
+		return caller.as(ctx, kind, op, params)
+	}
+	caller.as = func(ctx context.Context, kind, op string, params map[string]any) (Output, error) {
 		scoped, _ := d.folder.Scope.Operation(op)
 		withoutLibrary.Store(true)
 		return d.raw(ctx, t, d.auth[kind], scoped, params)
+	}
+	document := func(ctx context.Context, op, text string, value func(string) (any, bool)) (Output, error) {
+		scoped, _ := d.folder.Scope.Operation(op)
+		withoutLibrary.Store(true)
+		asked, err := d.graphs[scoped.Spec].Document(op, text, value)
+		if err != nil {
+			return Output{}, ownError(err.Error())
+		}
+		return d.signedIn(ctx, t, d.auth[kind], scoped, func(auth Auth) (Output, error) { return d.ask(ctx, t, auth, scoped, asked) })
 	}
 	caller.open = func(ctx context.Context, first *http.Request, address *url.URL) error {
 		return d.open(ctx, t, first, address)
@@ -230,8 +311,12 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 	caller.token = func(ctx context.Context) (string, error) { return d.clientToken(ctx, t, d.auth[kind]) }
 	caller.with = func(ctx context.Context, op string, params map[string]any, token string) error {
 		scoped, _ := d.folder.Scope.Operation(op)
-		auth := d.auth[contract.AuthOAuth2] // with a key beside the token, where the vendor wants both
+		auth := d.auth[kind] // with a key beside the token, where the vendor wants both
 		auth.Token = token
+		if d.protos[scoped.Spec] != nil {
+			_, err := d.rpc(ctx, t, auth, scoped, params)
+			return err
+		}
 		resp, err := d.send(ctx, t, auth, scoped, params)
 		if err != nil {
 			return err
@@ -242,27 +327,29 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 		if read[op] == nil {
 			read[op] = &asked{}
 		}
-		out, err := d.suite.Bindings[op](ctx, client, Input{params: params, asked: read[op], names: d.names(op),
-			raw: func(ctx context.Context, params map[string]any) (Output, error) { return caller.raw(ctx, op, params) }})
+		in := Input{params: params, asked: read[op], names: d.names(op),
+			raw: func(ctx context.Context, params map[string]any) (Output, error) { return caller.raw(ctx, op, params) }}
+		if scoped, _ := d.folder.Scope.Operation(op); d.graphs[scoped.Spec] != nil {
+			in.document = func(ctx context.Context, text string, value func(string) (any, bool)) (Output, error) {
+				return document(ctx, op, text, value)
+			}
+		}
+		out, err := d.suite.Bindings[op](endpoint.Context(ctx), client, in)
 		caller.outputs = append(caller.outputs, out)
 		return out, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, d.limit)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- guarded(func() error { return c.run(ctx, caller) }) }()
-	select {
-	case o.err = <-done:
-	case <-ctx.Done():
-		select {
-		case o.err = <-done: // it heard of the end
-		case <-time.After(time.Second):
-		}
-		o.hangs = true
-	}
+	o.err, ended, why = d.await(ctx, cancel, t, func() error { return c.run(ctx, caller) })
+	o.hangs = !ended || ctx.Err() != nil
 	o.calls = t.seen()
+	giveUp(why, o.err)
+	if ended {
+		o.closing = d.closed(client)
+	}
+	o.past = t.past.Load()
+	o.lost = t.lost.Load()
 	if !o.hangs { // or else the case still writes them
 		o.outputs, o.raw = caller.outputs, withoutLibrary.Load()
+		d.got = append(d.got, caller.got...)
 		for op, names := range read {
 			if d.used[op] == nil {
 				d.used[op] = map[string]bool{}
@@ -277,7 +364,7 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 func (d *driver[C]) names(id string) []string {
 	op, _ := d.folder.Scope.Operation(id)
 	var out []string
-	if codec := d.codecs[op.Spec]; codec != nil {
+	if codec := d.spec(op); codec != nil {
 		for _, p := range codec.Params(id) {
 			out = append(out, p.Name)
 		}
@@ -286,8 +373,11 @@ func (d *driver[C]) names(id string) []string {
 }
 
 // kinds are the kinds of auth of the scope. One that has none yet, because the token exchange of its App is
-// another issue's work, is tried with the emulator's own token.
+// another issue's work, is tried with the emulator's own token. One whose vendor wants no credential has the kind "".
 func (d *driver[C]) kinds() []string {
+	if d.folder.SignIn.None {
+		return []string{""}
+	}
 	if len(d.folder.Scope.Auth) == 0 {
 		return []string{contract.AuthPAT}
 	}
@@ -328,7 +418,7 @@ func errorText(err error) string {
 	switch err := err.(type) { //nolint:errorlint // what wraps one says more, which nothing knows
 	case nil:
 		return "none"
-	case ownError, statusError, panicked, whyNot:
+	case ownError, statusError, answerErrors, stopped, panicked, whyNot:
 		return err.Error()
 	}
 	return said.Error(err)
@@ -361,18 +451,30 @@ func (d *driver[C]) cases() []testCase {
 // misfits has one failing case for each file whose parameters the specification does not allow. Every other case of the
 // operation would say the same.
 func (d *driver[C]) misfits(op contract.ScopeOperation) []testCase {
-	c := d.codecs[op.Spec]
+	c := d.spec(op)
 	if c == nil {
 		return nil
 	}
 	var out []testCase
 	for _, file := range d.files {
-		written := file.Operations[op.ID]
+		written, ok := file.Operations[op.ID]
+		if !ok {
+			continue // casesOf says it of cases.yaml
+		}
 		wrong := c.Misfit(op.ID, written.Params)
 		for _, nothing := range written.NotFound {
-			for _, one := range c.Misfit(op.ID, merged(written.Params, nothing)) {
+			for _, one := range c.Misfit(op.ID, d.notFound(op, written.Params, nothing)) {
 				if !slices.Contains(wrong, one) && !slices.Contains(wrong, "in notFound, "+one) {
 					wrong = append(wrong, "in notFound, "+one)
+				}
+			}
+		}
+		for _, code := range statusesOf(written.Answers) {
+			for _, params := range written.Answers[code] {
+				for _, one := range c.Misfit(op.ID, params) {
+					if !slices.Contains(wrong, one) && !slices.Contains(wrong, "in answers, "+one) {
+						wrong = append(wrong, "in answers, "+one)
+					}
 				}
 			}
 		}
@@ -400,14 +502,24 @@ func (d *driver[C]) casesOf(op contract.ScopeOperation) []testCase {
 		}
 		name := func(kind string) string { return strings.TrimSuffix(op.ID+"/"+kind+"/"+file.name, "/") }
 		for _, kind := range d.kinds() {
-			out = append(out, d.valid(op, name("valid/"+kind), kind, written))
+			if written.Expect != nil || len(written.Answers) == 0 {
+				out = append(out, d.valid(op, name(strings.TrimSuffix("valid/"+kind, "/")), kind, written))
+			}
 		}
+		out = append(out, d.answerCases(op, name, written)...)
 		for i, nothing := range written.NotFound {
 			id := name("error/404")
+			if d.graphs[op.Spec] != nil {
+				id = name("error/not-found")
+			}
 			if i > 0 {
 				id += "#" + strconv.Itoa(i+1)
 			}
-			out = append(out, d.refused(op, id, http.StatusNotFound, merged(written.Params, nothing), nil, false))
+			if d.graphs[op.Spec] != nil {
+				out = append(out, d.nothingThere(op, id, merged(written.Params, nothing)))
+				continue
+			}
+			out = append(out, d.refused(op, id, http.StatusNotFound, d.notFound(op, written.Params, nothing), nil, false))
 		}
 		if op.Pagination != contract.PaginationNone && (file.name == "" || written.Paginate != nil) {
 			out = append(out, d.paginated(op, name("paginated"), written))
@@ -415,15 +527,22 @@ func (d *driver[C]) casesOf(op contract.ScopeOperation) []testCase {
 		if file.name != "" {
 			continue // the rest does not depend on the parameters
 		}
-		if c := d.codecs[op.Spec]; c != nil {
+		if c := d.spec(op); c != nil {
 			out = append(out, d.parameterCases(c, op, written.Params)...)
 		}
-		out = append(out, d.refused(op, op.ID+"/error/401", http.StatusUnauthorized, written.Params, nil, true))
+		if !d.folder.SignIn.None {
+			out = append(out, d.refused(op, op.ID+"/error/401", http.StatusUnauthorized, written.Params, nil, true))
+		}
 		out = append(out, d.statusCases(op, written)...)
+		if d.graphs[op.Spec] != nil {
+			out = append(out, d.errorsPlayed(op, written.Params))
+		}
 		for _, fault := range d.scopeFaults(op.ID) {
 			out = append(out, testCase{id: op.ID + "/fault/" + fault.Kind, op: op.ID, faults: []contract.Fault{fault},
-				run:   func(ctx context.Context, c *caller) error { _, err := c.call(ctx, op.ID, written.Params); return err },
-				judge: func(o *outcome) string { return recovered(o, op.ID) }})
+				run: func(ctx context.Context, c *caller) error { _, err := c.call(ctx, op.ID, written.Params); return err },
+				judge: func(o *outcome) string {
+					return recovered(o, op.ID, func(status int) bool { return d.leadsTo(op.ID, written.Params, status, d.kinds()[0]) })
+				}})
 		}
 	}
 	out = append(out, d.effectCases(op)...)
@@ -447,6 +566,19 @@ func (d *driver[C]) onlyEmpty(op string) bool {
 	return empty
 }
 
+// notFound is a request for something that is not there.
+func (d *driver[C]) notFound(op contract.ScopeOperation, params, nothing map[string]any) map[string]any {
+	out := merged(params, nothing)
+	if c := d.protos[op.Spec]; c != nil {
+		for _, p := range c.Params(op.ID) {
+			if value, there := nothing[p.Name]; there {
+				out = with(out, p, value)
+			}
+		}
+	}
+	return out
+}
+
 func merged(a, b map[string]any) map[string]any {
 	out := maps.Clone(a)
 	if out == nil {
@@ -461,6 +593,16 @@ func allOK(o *outcome, op string) string {
 	if p, isPanic := errors.AsType[panicked](o.err); isPanic {
 		return p.Error()
 	}
+	if reason := wrongRecord(o); reason != "" {
+		return reason
+	}
+	if records, _ := o.of(op); len(records) == 0 {
+		return "the client made no call of the operation: " + others(o, op)
+	}
+	return ""
+}
+
+func wrongRecord(o *outcome) string {
 	for _, r := range o.records {
 		if r.Verdict == contract.OK {
 			continue
@@ -478,25 +620,35 @@ func allOK(o *outcome, op string) string {
 		}
 		return fmt.Sprintf("record %d of %s: %s", r.Seq, what, reason)
 	}
-	if records, _ := o.of(op); len(records) == 0 {
-		return "the client made no call of the operation: " + others(o, op)
-	}
 	return ""
 }
 
-func (d *driver[C]) valid(op contract.ScopeOperation, id, kind string, written contract.OperationCases) testCase {
-	c := testCase{id: id, op: op.ID, auth: kind,
-		run: func(ctx context.Context, c *caller) error { _, err := c.call(ctx, op.ID, written.Params); return err }}
+// notesOf says what no case looks at that shows a right answer of an operation.
+func (d *driver[C]) notesOf(op contract.ScopeOperation, kind string) (notes []string) {
 	if kind == contract.AuthBasic && d.folder.SignIn.Basic.IsSigned() {
-		c.notes = append(c.notes, "nothing checked the signature of the request")
+		notes = append(notes, "nothing checked the signature of the request")
 	}
-	if len(d.folder.Scope.Auth) == 0 {
-		c.notes = append(c.notes, "the scope has no kind of auth yet, so the emulator's own token was used")
+	if len(d.folder.Scope.AuthPending) > 0 {
+		notes = append(notes, "the scope has no kind of auth yet, so the emulator's own token was used")
 	}
-	if codec := d.codecs[op.Spec]; codec != nil {
+	if codec := d.spec(op); codec != nil {
 		if untried := d.untried(codec, op); len(untried) > 0 {
-			c.notes = append(c.notes, "no value was tried for "+strings.Join(untried, ", "))
+			notes = append(notes, "no value was tried for "+strings.Join(untried, ", "))
 		}
+	}
+	return notes
+}
+
+func (d *driver[C]) valid(op contract.ScopeOperation, id, kind string, written contract.OperationCases) testCase {
+	c := testCase{id: id, op: op.ID, auth: kind, notes: d.notesOf(op, kind)}
+	var read whole
+	c.run = func(ctx context.Context, c *caller) (err error) {
+		read, err = d.readWhole(ctx, c, op, written)
+		c.keep(op.ID, written.Params, kind, 0)
+		return err
+	}
+	if g := d.graphs[op.Spec]; g != nil && g.Needs(op.ID) && !slices.ContainsFunc(d.files, func(f caseFile) bool { return len(f.Operations[op.ID].NotFound) > 0 }) {
+		c.notes = append(c.notes, "without notFound in cases.yaml the resolver is never asked for something that is not there")
 	}
 	c.judge = func(o *outcome) string {
 		if reason := allOK(o, op.ID); reason != "" {
@@ -506,37 +658,64 @@ func (d *driver[C]) valid(op contract.ScopeOperation, id, kind string, written c
 			return "the client has an error: " + errorText(o.err)
 		}
 		_, calls := o.of(op.ID)
+		if last := calls[len(calls)-1]; last.failed() {
+			return "the client takes " + last.what() + " for an answer"
+		}
 		if written.Expect == nil {
-			const missing = "cases.yaml has no expect, so nothing shows that the answer is right"
+			missing := "cases.yaml has no expect, so nothing shows that the answer is right"
+			if c := d.codecs[op.Spec]; c != nil {
+				if statuses, ok := c.SaysByStatus(op.ID); ok {
+					missing += ". No good answer of the operation has a body: answers says in its place which parameters lead to " + strings.Trim(strings.ReplaceAll(fmt.Sprint(statuses), " ", " and which to "), "[]")
+				}
+			}
 			if op.Use == contract.UseRead {
 				return missing
 			}
 			o.notes = append(o.notes, missing)
 		}
-		return d.compare(op, written.Expect, o, calls[len(calls)-1:], o.outputs)
+		if read.wrong != "" {
+			return read.wrong
+		}
+		if read.note != "" {
+			o.notes = append(o.notes, read.note)
+		}
+		if read.pages == nil {
+			read.pages = calls[len(calls)-1:]
+		}
+		return d.compare(op, written.Expect, o, read.pages, o.outputs)
 	}
 	return c
 }
 
 // refused is a case that has to end with an error of the vendor, and with one of the client.
 func (d *driver[C]) refused(op contract.ScopeOperation, id string, status int, params map[string]any, faults []contract.Fault, bad bool) testCase {
-	return testCase{id: id, op: op.ID, bad: bad, faults: faults,
+	return testCase{id: id, op: op.ID, bad: bad, faults: faults, refuses: true,
 		run: func(ctx context.Context, c *caller) error { _, err := c.call(ctx, op.ID, params); return err },
 		judge: func(o *outcome) string {
-			if reason := allOK(o, op.ID); reason != "" {
-				if d.codecs[op.Spec] != nil && !d.codecs[op.Spec].Declares(op.ID, status) {
+			_, calls := o.of(op.ID)
+			if o.atOnce && op.Use != contract.UseAuth { // a token is no binding's
+				o.notes = append(o.notes, failsAtOnce)
+			}
+			if o.atOnce && len(calls) == 0 {
+				return wrongRecord(o)
+			}
+			planned := bad && d.takesJWTsOnly() && len(calls) > 0 // the finding for what stands in the place of the JWT
+			if reason := allOK(o, op.ID); reason != "" && !planned {
+				if d.spec(op) != nil && !d.spec(op).Declares(op.ID, status) {
 					reason += fmt.Sprintf(". Neither the specification nor the plan has %d for %s: when the vendor answers so, add it to the errors of the operation in the plan, with errorDocs", status, op.ID)
 				}
 				return reason
 			}
-			_, calls := o.of(op.ID)
-			switch got := calls[len(calls)-1].status; {
-			case got != status:
-				return fmt.Sprintf("the answer has the status %d", got)
+			last := calls[len(calls)-1]
+			switch {
+			case last.status != status:
+				return fmt.Sprintf("the answer has the status %d", last.status)
+			case o.err == nil && d.isAnswer(op.ID, status):
+				return ""
 			case o.err == nil:
-				return fmt.Sprintf("the client takes the status %d for an answer", status)
+				return fmt.Sprintf("the client takes the status %d for an answer", status) + d.wayToList(op, status)
 			}
-			return ""
+			return wrongCode(o, last, status)
 		}}
 }
 
@@ -566,8 +745,12 @@ func (d *driver[C]) exchangeCases(op contract.ScopeOperation, kind string) []tes
 	}
 	call := func(ctx context.Context, c *caller) error { _, err := c.call(ctx, other, params); return err }
 	notes := []string{"its parameters and its body were not tried"}
-	if kind == contract.AuthOAuth2 {
+	var alone atomic.Bool // the client asks for no token
+	switch kind {
+	case contract.AuthOAuth2:
 		notes = nil // RFC 6749 says what they are, and the proxy looks at them in every case
+	case contract.AuthJWTBearer: // and RFC 7523
+		notes, call = nil, d.exchanged(other, params, &alone)
 	}
 	out := []testCase{{id: op.ID + "/valid/" + kind, op: op.ID, auth: kind, run: call, notes: notes, judge: func(o *outcome) string {
 		if reason := allOK(o, op.ID); reason != "" {
@@ -575,6 +758,9 @@ func (d *driver[C]) exchangeCases(op contract.ScopeOperation, kind string) []tes
 		}
 		if o.err != nil {
 			return "the client has an error: " + errorText(o.err)
+		}
+		if alone.Load() {
+			o.notes = append(o.notes, "the client signs its calls and asks for no token, so the exchange was made without it")
 		}
 		return ""
 	}}}

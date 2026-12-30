@@ -1,0 +1,566 @@
+{
+ "smithy": "2.0",
+ "metadata": {
+  "notice": "Copyright Amazon.com, Inc. or its affiliates. Licensed under the Apache License, Version 2.0: LICENSE and NOTICE beside this file. Changed: this is a part of a model of github.com/aws/api-models-aws at the commit 5f67801665323ce243c208079783ed895324e99a, cut to a few operations, without most documentation, examples, tests and rules of endpoints, and with at most four values of an enum."
+ },
+ "shapes": {
+  "com.amazonaws.ecr#AmazonEC2ContainerRegistry_V20150921": {
+   "type": "service",
+   "version": "2015-09-21",
+   "operations": [
+    {
+     "target": "com.amazonaws.ecr#DescribeRepositories"
+    },
+    {
+     "target": "com.amazonaws.ecr#ListImages"
+    }
+   ],
+   "traits": {
+    "aws.api#service": {
+     "sdkId": "ECR",
+     "arnNamespace": "ecr",
+     "cloudFormationName": "ECR",
+     "cloudTrailEventSource": "ecr.amazonaws.com",
+     "endpointPrefix": "api.ecr"
+    },
+    "aws.auth#sigv4": {
+     "name": "ecr"
+    },
+    "aws.protocols#awsJson1_1": {},
+    "smithy.api#title": "Amazon Elastic Container Registry",
+    "smithy.api#xmlNamespace": {
+     "uri": "http://ecr.amazonaws.com/doc/2015-09-21/"
+    }
+   }
+  },
+  "com.amazonaws.ecr#Arn": {
+   "type": "string"
+  },
+  "com.amazonaws.ecr#CreationTimestamp": {
+   "type": "timestamp"
+  },
+  "com.amazonaws.ecr#DescribeRepositories": {
+   "type": "operation",
+   "input": {
+    "target": "com.amazonaws.ecr#DescribeRepositoriesRequest"
+   },
+   "output": {
+    "target": "com.amazonaws.ecr#DescribeRepositoriesResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.ecr#InvalidParameterException"
+    },
+    {
+     "target": "com.amazonaws.ecr#RepositoryNotFoundException"
+    },
+    {
+     "target": "com.amazonaws.ecr#ServerException"
+    }
+   ],
+   "traits": {
+    "smithy.api#documentation": "<p>Describes image repositories in a registry.</p>",
+    "smithy.api#paginated": {
+     "inputToken": "nextToken",
+     "outputToken": "nextToken",
+     "items": "repositories",
+     "pageSize": "maxResults"
+    }
+   }
+  },
+  "com.amazonaws.ecr#DescribeRepositoriesRequest": {
+   "type": "structure",
+   "members": {
+    "registryId": {
+     "target": "com.amazonaws.ecr#RegistryId",
+     "traits": {}
+    },
+    "repositoryNames": {
+     "target": "com.amazonaws.ecr#RepositoryNameList",
+     "traits": {}
+    },
+    "nextToken": {
+     "target": "com.amazonaws.ecr#NextToken",
+     "traits": {}
+    },
+    "maxResults": {
+     "target": "com.amazonaws.ecr#MaxResults",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#input": {}
+   }
+  },
+  "com.amazonaws.ecr#DescribeRepositoriesResponse": {
+   "type": "structure",
+   "members": {
+    "repositories": {
+     "target": "com.amazonaws.ecr#RepositoryList",
+     "traits": {}
+    },
+    "nextToken": {
+     "target": "com.amazonaws.ecr#NextToken",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.ecr#EncryptionConfiguration": {
+   "type": "structure",
+   "members": {
+    "encryptionType": {
+     "target": "com.amazonaws.ecr#EncryptionType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "kmsKey": {
+     "target": "com.amazonaws.ecr#KmsKey",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.ecr#EncryptionType": {
+   "type": "enum",
+   "members": {
+    "AES256": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "AES256"
+     }
+    },
+    "KMS": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "KMS"
+     }
+    },
+    "KMS_DSSE": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "KMS_DSSE"
+     }
+    }
+   }
+  },
+  "com.amazonaws.ecr#ExceptionMessage": {
+   "type": "string"
+  },
+  "com.amazonaws.ecr#ImageDigest": {
+   "type": "string"
+  },
+  "com.amazonaws.ecr#ImageIdentifier": {
+   "type": "structure",
+   "members": {
+    "imageDigest": {
+     "target": "com.amazonaws.ecr#ImageDigest",
+     "traits": {}
+    },
+    "imageTag": {
+     "target": "com.amazonaws.ecr#ImageTag",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.ecr#ImageIdentifierList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.ecr#ImageIdentifier"
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 100
+    }
+   }
+  },
+  "com.amazonaws.ecr#ImageScanningConfiguration": {
+   "type": "structure",
+   "members": {
+    "scanOnPush": {
+     "target": "com.amazonaws.ecr#ScanOnPushFlag",
+     "traits": {
+      "smithy.api#default": false
+     }
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.ecr#ImageStatusFilter": {
+   "type": "enum",
+   "members": {
+    "ACTIVE": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ACTIVE"
+     }
+    },
+    "ARCHIVED": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ARCHIVED"
+     }
+    },
+    "ACTIVATING": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ACTIVATING"
+     }
+    },
+    "ANY": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ANY"
+     }
+    }
+   }
+  },
+  "com.amazonaws.ecr#ImageTag": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 300
+    }
+   }
+  },
+  "com.amazonaws.ecr#ImageTagMutability": {
+   "type": "enum",
+   "members": {
+    "MUTABLE": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "MUTABLE"
+     }
+    },
+    "IMMUTABLE": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "IMMUTABLE"
+     }
+    },
+    "IMMUTABLE_WITH_EXCLUSION": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "IMMUTABLE_WITH_EXCLUSION"
+     }
+    },
+    "MUTABLE_WITH_EXCLUSION": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "MUTABLE_WITH_EXCLUSION"
+     }
+    }
+   }
+  },
+  "com.amazonaws.ecr#ImageTagMutabilityExclusionFilter": {
+   "type": "structure",
+   "members": {
+    "filterType": {
+     "target": "com.amazonaws.ecr#ImageTagMutabilityExclusionFilterType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "filter": {
+     "target": "com.amazonaws.ecr#ImageTagMutabilityExclusionFilterValue",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.ecr#ImageTagMutabilityExclusionFilterType": {
+   "type": "enum",
+   "members": {
+    "WILDCARD": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "WILDCARD"
+     }
+    }
+   }
+  },
+  "com.amazonaws.ecr#ImageTagMutabilityExclusionFilterValue": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 128
+    },
+    "smithy.api#pattern": "^[0-9a-zA-Z._*-]{1,128}$"
+   }
+  },
+  "com.amazonaws.ecr#ImageTagMutabilityExclusionFilters": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.ecr#ImageTagMutabilityExclusionFilter"
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 5
+    }
+   }
+  },
+  "com.amazonaws.ecr#InvalidParameterException": {
+   "type": "structure",
+   "members": {
+    "message": {
+     "target": "com.amazonaws.ecr#ExceptionMessage",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "client"
+   }
+  },
+  "com.amazonaws.ecr#KmsKey": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 2048
+    }
+   }
+  },
+  "com.amazonaws.ecr#ListImages": {
+   "type": "operation",
+   "input": {
+    "target": "com.amazonaws.ecr#ListImagesRequest"
+   },
+   "output": {
+    "target": "com.amazonaws.ecr#ListImagesResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.ecr#InvalidParameterException"
+    },
+    {
+     "target": "com.amazonaws.ecr#RepositoryNotFoundException"
+    },
+    {
+     "target": "com.amazonaws.ecr#ServerException"
+    }
+   ],
+   "traits": {
+    "smithy.api#documentation": "<p>Lists all the image IDs for the specified repository.</p>",
+    "smithy.api#paginated": {
+     "inputToken": "nextToken",
+     "outputToken": "nextToken",
+     "items": "imageIds",
+     "pageSize": "maxResults"
+    }
+   }
+  },
+  "com.amazonaws.ecr#ListImagesFilter": {
+   "type": "structure",
+   "members": {
+    "tagStatus": {
+     "target": "com.amazonaws.ecr#TagStatus",
+     "traits": {}
+    },
+    "imageStatus": {
+     "target": "com.amazonaws.ecr#ImageStatusFilter",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.ecr#ListImagesRequest": {
+   "type": "structure",
+   "members": {
+    "registryId": {
+     "target": "com.amazonaws.ecr#RegistryId",
+     "traits": {}
+    },
+    "repositoryName": {
+     "target": "com.amazonaws.ecr#RepositoryName",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "nextToken": {
+     "target": "com.amazonaws.ecr#NextToken",
+     "traits": {}
+    },
+    "maxResults": {
+     "target": "com.amazonaws.ecr#MaxResults",
+     "traits": {}
+    },
+    "filter": {
+     "target": "com.amazonaws.ecr#ListImagesFilter",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#input": {}
+   }
+  },
+  "com.amazonaws.ecr#ListImagesResponse": {
+   "type": "structure",
+   "members": {
+    "imageIds": {
+     "target": "com.amazonaws.ecr#ImageIdentifierList",
+     "traits": {}
+    },
+    "nextToken": {
+     "target": "com.amazonaws.ecr#NextToken",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.ecr#MaxResults": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 1,
+     "max": 1000
+    }
+   }
+  },
+  "com.amazonaws.ecr#NextToken": {
+   "type": "string"
+  },
+  "com.amazonaws.ecr#RegistryId": {
+   "type": "string",
+   "traits": {
+    "smithy.api#pattern": "^[0-9]{12}$"
+   }
+  },
+  "com.amazonaws.ecr#Repository": {
+   "type": "structure",
+   "members": {
+    "repositoryArn": {
+     "target": "com.amazonaws.ecr#Arn",
+     "traits": {}
+    },
+    "registryId": {
+     "target": "com.amazonaws.ecr#RegistryId",
+     "traits": {}
+    },
+    "repositoryName": {
+     "target": "com.amazonaws.ecr#RepositoryName",
+     "traits": {}
+    },
+    "repositoryUri": {
+     "target": "com.amazonaws.ecr#Url",
+     "traits": {}
+    },
+    "createdAt": {
+     "target": "com.amazonaws.ecr#CreationTimestamp",
+     "traits": {}
+    },
+    "imageTagMutability": {
+     "target": "com.amazonaws.ecr#ImageTagMutability",
+     "traits": {}
+    },
+    "imageTagMutabilityExclusionFilters": {
+     "target": "com.amazonaws.ecr#ImageTagMutabilityExclusionFilters",
+     "traits": {}
+    },
+    "imageScanningConfiguration": {
+     "target": "com.amazonaws.ecr#ImageScanningConfiguration"
+    },
+    "encryptionConfiguration": {
+     "target": "com.amazonaws.ecr#EncryptionConfiguration",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.ecr#RepositoryList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.ecr#Repository"
+   }
+  },
+  "com.amazonaws.ecr#RepositoryName": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 2,
+     "max": 256
+    },
+    "smithy.api#pattern": "^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(\\/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$"
+   }
+  },
+  "com.amazonaws.ecr#RepositoryNameList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.ecr#RepositoryName"
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 100
+    }
+   }
+  },
+  "com.amazonaws.ecr#RepositoryNotFoundException": {
+   "type": "structure",
+   "members": {
+    "message": {
+     "target": "com.amazonaws.ecr#ExceptionMessage",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "client"
+   }
+  },
+  "com.amazonaws.ecr#ScanOnPushFlag": {
+   "type": "boolean",
+   "traits": {
+    "smithy.api#default": false
+   }
+  },
+  "com.amazonaws.ecr#ServerException": {
+   "type": "structure",
+   "members": {
+    "message": {
+     "target": "com.amazonaws.ecr#ExceptionMessage",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "server"
+   }
+  },
+  "com.amazonaws.ecr#TagStatus": {
+   "type": "enum",
+   "members": {
+    "TAGGED": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "TAGGED"
+     }
+    },
+    "UNTAGGED": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "UNTAGGED"
+     }
+    },
+    "ANY": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ANY"
+     }
+    }
+   }
+  },
+  "com.amazonaws.ecr#Url": {
+   "type": "string"
+  }
+ }
+}

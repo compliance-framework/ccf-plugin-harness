@@ -36,10 +36,11 @@ const (
 	AuthBasic     = "basic"
 	AuthAPIKey    = "api-key"
 	AuthOAuth2    = "oauth2-client-credentials"
+	AuthJWTBearer = "jwt-bearer" // a client that signs a JWT with its private key, as RFC 7523 has it
 )
 
 // authKinds are those that the harness has.
-var authKinds = []string{AuthPAT, AuthBearer, AuthGitHubApp, AuthBasic, AuthAPIKey, AuthOAuth2}
+var authKinds = []string{AuthPAT, AuthBearer, AuthGitHubApp, AuthBasic, AuthAPIKey, AuthOAuth2, AuthJWTBearer}
 
 // AuthSupported tells whether the harness has this kind of auth.
 func AuthSupported(kind string) bool {
@@ -55,6 +56,9 @@ const (
 // FaultDisconnect is a connection that ends without an answer. No scope lists it, since it has no status.
 const FaultDisconnect = "disconnect"
 
+// FaultQueryError is an answer of GraphQL with errors and the status 200. No scope lists it: any operation can end so.
+const FaultQueryError = "query-error"
+
 // Scope is emulator/scope.json: the part of the plugin's plan that the emulator needs, for the
 // operations that the emulator has so far.
 type Scope struct {
@@ -64,8 +68,10 @@ type Scope struct {
 	Manifest   ScopeSource      `json:"manifest" doc:"The plan this was projected from"`
 	Operations []ScopeOperation `json:"operations"`
 	Requests   ScopeRequests    `json:"requests"`
-	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key or oauth2-client-credentials"`
-	Faults     []string         `json:"faults" list:"unique" enum:"rate-limit|server-error" doc:"The faults whose status counts as documented for every operation"`
+	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer. Empty: the vendor's server wants none, unless authPending has a kind"`
+	// AuthPending keeps apart a server without sign-in and an emulator that grows issue by issue.
+	AuthPending []string `json:"authPending,omitempty" list:"nonempty unique" rule:"slug" doc:"Only while auth is empty: the kinds of the plan that wait for the operation that gives their token. Until then the emulator takes a token of its own"`
+	Faults      []string `json:"faults" list:"unique" enum:"rate-limit|server-error" doc:"The faults whose status counts as documented for every operation"`
 }
 
 // ScopeSource names a manifest.
@@ -81,7 +87,7 @@ type ScopeRequests struct {
 
 // ScopeOperation is one operation of the scope.
 type ScopeOperation struct {
-	ID         string   `json:"id" rule:"operation" doc:"The operationId; for GraphQL, Query.<field> or Mutation.<field>"`
+	ID         string   `json:"id" rule:"operation" doc:"The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>"`
 	Spec       string   `json:"spec" rule:"slug" doc:"The id of its specification in spec.lock"`
 	Use        Use      `json:"use" enum:"read|auth|seed"`
 	Docs       string   `json:"docs" rule:"url"`
@@ -130,6 +136,9 @@ func (s *Scope) check() []Problem {
 		if _, ok := s.Requests.TokenExchange[kind]; kind == AuthGitHubApp && !ok {
 			p.add("requests.tokenExchange", "github-app needs the operation that gives it a token")
 		}
+	}
+	if len(s.Auth) > 0 && len(s.AuthPending) > 0 {
+		p.add("authPending", "it is there only while auth is empty")
 	}
 	exchanges := map[string]bool{}
 	for _, kind := range slices.Sorted(maps.Keys(s.Requests.TokenExchange)) {

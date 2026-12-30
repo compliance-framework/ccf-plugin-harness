@@ -78,9 +78,6 @@ func (f *Folder) addTokenEndpoint() error {
 	if !slices.Contains(f.Scope.Auth, AuthOAuth2) || f.Scope.Requests.TokenExchange[AuthOAuth2] != "" {
 		return nil
 	}
-	refuse := func(format string, args ...any) error {
-		return &MismatchError{[]string{fmt.Sprintf(format, args...)}}
-	}
 	address := f.Config.OAuth2.TokenURL
 	if address == "" {
 		if len(f.Scope.Operations) == 0 { // the first issue of an emulator only sets up its folder
@@ -94,9 +91,18 @@ func (f *Folder) addTokenEndpoint() error {
 		}
 		slices.Sort(found)
 		if found = slices.Compact(found); len(found) != 1 {
-			return refuse("%s: %s", ConfigFile, NoTokenURL)
+			return &MismatchError{[]string{ConfigFile + ": " + NoTokenURL}}
 		}
 		address = found[0]
+	}
+	return f.addTokenSpec("oauth2.tokenUrl", address, "RFC 6749", "client credentials", f.Config.OAuth2.withDefaults().Bodies, AuthOAuth2)
+}
+
+// addTokenSpec adds the harness's own specification of a token address. setting is where harness.yaml has the address,
+// and kind is the auth whose exchange it is.
+func (f *Folder) addTokenSpec(setting, address, rfc, flow string, bodies []string, kind string) error {
+	refuse := func(format string, args ...any) error {
+		return &MismatchError{[]string{fmt.Sprintf(format, args...)}}
 	}
 	host, path, err := tokenAddress(address)
 	if err != nil { // the one in harness.yaml was looked at when it was read
@@ -107,26 +113,29 @@ func (f *Folder) addTokenEndpoint() error {
 	}
 	for _, r := range f.Config.Routes {
 		if r.EndpointPrefix+r.BasePath+r.Path == path {
-			return refuse("%s: the route of %s has the path of oauth2.tokenUrl: give it an endpointPrefix", ConfigFile, r.Spec)
+			return refuse("%s: the route of %s has the path of %s: give it an endpointPrefix", ConfigFile, r.Spec, setting)
 		}
 		if spec := f.Specs[r.Spec]; spec != nil {
 			for _, op := range spec.Index.Operations {
 				if op.Method == http.MethodPost && r.EndpointPrefix+r.BasePath+op.Path == path && r.LeadsTo(op.Path) {
+					if kind != AuthOAuth2 {
+						return refuse("%s: %s of %s has the path of %s too: give the route an endpointPrefix", ConfigFile, op.ID, r.Spec, setting)
+					}
 					return refuse("%s: %s of %s has the path of oauth2.tokenUrl too. When it is the operation that gives the token, name it as exchange in the plan's auth, and leave tokenUrl out; if not, give the route an endpointPrefix", ConfigFile, op.ID, r.Spec)
 				}
 			}
 		}
 	}
-	data, err := tokenDocument(path, f.Config.OAuth2.withDefaults().Bodies)
+	data, err := tokenDocument(path, rfc+", "+flow, bodies)
 	if err != nil {
 		return err
 	}
-	f.Specs[TokenSpec] = &Spec{LockedSpec: LockedSpec{ID: TokenSpec, Format: FormatOpenAPI, Subset: LockedFile{Path: "RFC 6749"}}, SubsetData: data,
+	f.Specs[TokenSpec] = &Spec{LockedSpec: LockedSpec{ID: TokenSpec, Format: FormatOpenAPI, Subset: LockedFile{Path: rfc}}, SubsetData: data,
 		Index: &Index{Format: FormatOpenAPI, Operations: []IndexOperation{{ID: TokenOperation, Method: http.MethodPost, Path: path}}}}
 	scope := *f.Scope
 	f.Scope = &scope
 	scope.Operations = append(slices.Clone(scope.Operations), ScopeOperation{ID: TokenOperation, Spec: TokenSpec, Use: UseAuth, Docs: address, Pagination: PaginationNone, Errors: []int{}})
-	scope.Requests.TokenExchange = map[string]string{AuthOAuth2: TokenOperation}
+	scope.Requests.TokenExchange = map[string]string{kind: TokenOperation}
 	maps.Copy(scope.Requests.TokenExchange, f.Written.Requests.TokenExchange)
 	f.Config.Routes = append(f.Config.Routes, Route{Spec: TokenSpec, Hosts: []string{host}, Path: path})
 	if f.Config.ErrorEnvelopes == nil {
@@ -160,8 +169,16 @@ const (
 
 // ToWrite tells what a person still has to write before an emulator can run with this folder.
 func (f *Folder) ToWrite() error {
+	for name := range f.Config.APIKeyHeaders {
+		if http.CanonicalHeaderKey(name) == KeyHeaderToWrite {
+			return &MismatchError{[]string{fmt.Sprintf("%s: apiKeyHeaders still has what harness init emulator wrote: look into the vendor's documentation for the header of the API key, and write it there with what stands before the key, such as { X-Api-Key: \"\" } or { Authorization: \"SSWS \" }, or write apiKeyParams: [api_key] in its place for a key in the query", ConfigFile)}}
+		}
+	}
 	if u := f.Config.OAuth2.TokenURL; u == TokenURLToWrite || u == guessedTokenURL {
 		return &MismatchError{[]string{fmt.Sprintf("%s: oauth2.tokenUrl is still what harness init emulator wrote: look into the vendor's documentation for the address that gives a token for client credentials, and write it there", ConfigFile)}}
+	}
+	if own := f.Config.JWTBearer; own != nil && own.TokenURL == TokenURLToWrite {
+		return &MismatchError{[]string{fmt.Sprintf("%s: jwtBearer.tokenUrl is still what harness init emulator wrote: look into the vendor's documentation for the address that gives a token for a signed JWT, and write it there, or leave it out with uses: [bearer]", ConfigFile)}}
 	}
 	return nil
 }
@@ -237,7 +254,7 @@ func (f *Folder) tokenCall() (*TokenCall, error) {
 
 // tokenDocument is the specification of a token address, as RFC 6749 has it in 4.4.2, 5.1 and 5.2. What a request
 // has to have is not in it, because codec.CheckTokenRequest looks at that, for a vendor's own operation too.
-func tokenDocument(path string, bodies []string) ([]byte, error) {
+func tokenDocument(path, title string, bodies []string) ([]byte, error) {
 	type object = map[string]any
 	text := object{"type": "string"}
 	content := object{}
@@ -248,7 +265,7 @@ func tokenDocument(path string, bodies []string) ([]byte, error) {
 		return object{"description": schema, "content": object{"application/json": object{"schema": object{"$ref": schemaPointer + schema}}}}
 	}
 	return JSON(object{
-		"openapi": "3.0.3", "info": object{"title": "RFC 6749, client credentials", "version": "1"},
+		"openapi": "3.0.3", "info": object{"title": title, "version": "1"},
 		"paths": object{path: object{"post": object{
 			"operationId": TokenOperation, "requestBody": object{"required": true, "content": content},
 			"responses": object{"200": answer("token"), "400": answer("error"), "401": answer("error")},

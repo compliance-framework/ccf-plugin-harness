@@ -2,6 +2,33 @@
 apiVersion: harness.ccf.dev/v1alpha1
 kind: SpecLock
 specs:
+  - id: graphql
+    format: graphql
+    version: ccfc6c70f93de0ad357f5471c2198a1edbf70005
+    source:
+      url: https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198a1edbf70005/src/graphql/data/fpt/schema.docs.graphql
+      upstream: https://raw.githubusercontent.com/github/docs/HEAD/src/graphql/data/fpt/schema.docs.graphql
+      revision: ccfc6c70f93de0ad357f5471c2198a1edbf70005
+      sha256: eaa0503910c1b5f7e03eae4cd0835d5e3c11fb7b27feebd04285ec365e634992
+      bytes: 1601306
+    licence:
+      spdx: CC-BY-4.0
+      source: https://github.com/github/docs/blob/ccfc6c70f93de0ad357f5471c2198a1edbf70005/LICENSE
+      attribution: A part of https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198a1edbf70005/src/graphql/data/fpt/schema.docs.graphql, version ccfc6c70f93de0ad357f5471c2198a1edbf70005, under CC-BY-4.0
+      text:
+        url: https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198a1edbf70005/LICENSE
+        path: spec/graphql.licence.txt
+        sha256: 12d3a82a7d1378e6f597ec23d63a081aeb6ec4bc8de2a76ee9dc96c34c6d7a1b
+    vendored: true
+    subset:
+      path: spec/graphql.graphql
+      sha256: 19c675ce03e5a1cdca432400e21963728ce45a0de6fcae76a99f7d5d9c15b269
+    index:
+      path: spec/graphql.index.json
+      sha256: b325a292b0e71831c4b8329c6015976b945c01dacf6c9a0ec38ce1ae2f86a4ae
+    transforms:
+      - graphql-strip-deprecated
+    uncheckedPatterns: []
   - id: rest
     format: openapi
     version: 60dbd8d9cee2f5525c96fd058bbbbbf0633108d1

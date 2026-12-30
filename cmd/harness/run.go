@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/google"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/secret"
 	"github.com/compliance-framework/ccf-plugin-harness/proxy"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
@@ -29,6 +31,7 @@ func runRun(e env, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	var f proxyFlags
 	f.define(fs, "127.0.0.1:0", "127.0.0.1:0")
+	fs.StringVar(&f.coverage, "coverage", "none", coverageHelp)
 	keep := fs.String("keep-env", "", "variables that the command gets although their name says that they hold a credential, separated by commas")
 	var command []string
 	if i := slices.Index(args, "--"); i >= 0 {
@@ -43,11 +46,14 @@ func runRun(e env, args []string) error {
 	if err := f.onThisMachine(); err != nil {
 		return err
 	}
+	if _, err := report.NewGate(f.failOn, f.coverage); err != nil { // before the wait for an emulator
+		return err
+	}
 	program, err := exec.LookPath(command[0])
 	if err != nil {
 		return usagef("run: %s cannot be started: %w", command[0], err)
 	}
-	ctx, stop := signal.NotifyContext(e.context(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := e.untilEnded()
 	defer stop()
 	if _, _, err := f.open(); err != nil { // before the wait for an emulator that cannot start with this folder either
 		return err
@@ -59,6 +65,7 @@ func runRun(e env, args []string) error {
 	if err != nil {
 		return err
 	}
+	defer s.removeClientFile() // for a run without a command
 	err = e.awaitEmulator(ctx, s, f.upstream)
 	var environ []string
 	if err == nil {
@@ -70,8 +77,8 @@ func runRun(e env, args []string) error {
 	if filepath.Base(program) == "go" {
 		e.downloadModules(ctx, program, command[1:])
 	}
-	run := contract.Run{Command: filepath.Base(program), FailOn: f.failOn, Started: time.Now().UTC(), Reasons: []string{}}
-	run.ExitCode = e.execute(ctx, program, command, environ)
+	run := contract.Run{Command: filepath.Base(program), FailOn: f.failOn, Coverage: f.coverage, Started: time.Now().UTC(), Reasons: []string{}}
+	run.ExitCode = e.execute(ctx, program, command, environ, s.removeClientFile)
 	run.Finished = time.Now().UTC()
 	cut := run.ExitCode < 0 || ctx.Err() != nil // whatever came of it is not what a whole run gives
 	result, err := e.finish(s, cut)
@@ -79,6 +86,28 @@ func runRun(e env, args []string) error {
 		return err
 	}
 	return e.endRun(f.out, run, result)
+}
+
+// untilEnded gives a context that ends with a signal which still lets the harness clean up.
+func (e env) untilEnded() (ctx context.Context, stop func()) {
+	ctx, cancel := signal.NotifyContext(e.context(), endings()...)
+	// When the reader of the output goes away, the next line would end the harness on the spot. With somebody who takes the
+	// signal it fails to write, and goes on. It is no ending: a client that leaves a connection sends one too.
+	pipe := make(chan os.Signal, 1)
+	signal.Notify(pipe, syscall.SIGPIPE)
+	return ctx, func() { cancel(); signal.Stop(pipe) }
+}
+
+// endings are the signals that end a run. A terminal that goes away sends SIGHUP; under nohup that is ignored, and it stays
+// so, as SIGQUIT does for a command that a script starts in the background.
+func endings() []os.Signal {
+	out := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	for _, one := range []os.Signal{syscall.SIGHUP, syscall.SIGQUIT} {
+		if !signal.Ignored(one) {
+			out = append(out, one)
+		}
+	}
+	return out
 }
 
 // onThisMachine refuses addresses that the command could not use, or that would let it reach the vendor.
@@ -174,6 +203,10 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 		"EMU_URL":         s.URL() + "/", // go-github wants the slash
 		"EMU_GRAPHQL_URL": s.URL() + s.folder.GraphQLPath(),
 	}
+	if s.folder.UsesProtobuf() {
+		set["EMU_GRPC_ENDPOINT"] = s.Address() // without a scheme, which a client of gRPC does not take, and without a slash, which Google's REST clients double
+	}
+	maps.Copy(set, google.Variables(strings.TrimPrefix(s.ForwardURL(), "http://")))
 	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"} {
 		set[name], set[strings.ToLower(name)] = s.ForwardURL(), s.ForwardURL()
 	}
@@ -181,7 +214,7 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 	set["no_proxy"] = set["NO_PROXY"]
 	if s.creds != nil {
 		// A credential that the plan's auth does not have would tempt a client into the use of it.
-		if signIn := s.folder.SignIn; len(signIn.Kinds) == 0 || signIn.Has(contract.AuthGitHubApp) {
+		if s.folder.SignIn.TakesApp() {
 			key, err := filepath.Abs(s.creds.KeyFile)
 			if err != nil {
 				return nil, err
@@ -196,14 +229,23 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 		if client := s.creds.OAuth2; client != nil && token != nil {
 			set["EMU_CLIENT_ID"], set["EMU_CLIENT_SECRET"], set["EMU_TOKEN_URL"] = client.ClientID, client.ClientSecret, s.URL()+token.Path
 		}
+		if s.folder.SignIn.Has(contract.AuthJWTBearer) {
+			if err := s.jwtVariables(set); err != nil {
+				return nil, err
+			}
+		}
 		if basic := s.creds.Basic; basic != nil {
 			set["EMU_USER"], set["EMU_PASSWORD"] = basic.User, basic.Password
 		}
+		different := map[string]bool{}
 		for _, keys := range []map[string]string{s.creds.Keys, s.creds.Params} {
 			for name, key := range keys {
-				if set[contract.EmuKeyName(name)] = key; len(s.creds.Keys)+len(s.creds.Params) == 1 {
-					set["EMU_API_KEY"] = key
-				}
+				set[contract.EmuKeyName(name)], different[key] = key, true
+			}
+		}
+		for key := range different {
+			if len(different) == 1 { // which can have several places
+				set["EMU_API_KEY"] = key
 			}
 		}
 	}
@@ -213,7 +255,7 @@ func (s *session) environ(base, keep []string) ([]string, error) {
 		name, value, _ := strings.Cut(entry, "=")
 		_, replaced := set[name]
 		switch {
-		case replaced || contract.IsEmuName(name): // an old EMU_ value would lead somewhere else
+		case replaced || contract.IsEmuName(name) || google.LeadsElsewhere(name): // an old EMU_ value would lead somewhere else
 		case holdsCredential(name) && !slices.Contains(keep, name):
 		case name == "GODEBUG" && value != "":
 			godebug = value + "," + godebug
@@ -244,18 +286,20 @@ func (e env) downloadModules(ctx context.Context, program string, args []string)
 	}
 }
 
-// execute runs the command and gives its exit code; -1 when a signal ended it or it did not start.
-func (e env) execute(ctx context.Context, program string, command, environ []string) int {
+// execute runs the command and gives its exit code; -1 when a signal ended it or it did not start. ended is called before
+// anything is said of it: a line that nobody reads any more can be the harness's last.
+func (e env) execute(ctx context.Context, program string, command, environ []string, ended func()) int {
 	cmd := exec.CommandContext(ctx, program, command[1:]...)
 	cmd.Env, cmd.Stdout, cmd.Stderr = environ, e.stdout, e.stderr
 	err := runGroup(cmd, e.stdin)
+	ended()
 	if cmd.ProcessState == nil {
 		fmt.Fprintf(e.stderr, "harness: %s did not start: %v\n", command[0], err)
 		return -1
 	}
-	if _, ended := errors.AsType[*exec.ExitError](err); ctx.Err() != nil {
+	if _, failed := errors.AsType[*exec.ExitError](err); ctx.Err() != nil {
 		fmt.Fprintf(e.stderr, "harness: %s was stopped\n", command[0])
-	} else if err != nil && !ended { // such as an output that nobody takes
+	} else if err != nil && !failed { // such as an output that nobody takes
 		fmt.Fprintf(e.stderr, "harness: %s: %v\n", command[0], err)
 	}
 	return cmd.ProcessState.ExitCode()

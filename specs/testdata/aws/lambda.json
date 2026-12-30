@@ -1,0 +1,641 @@
+{
+ "smithy": "2.0",
+ "metadata": {
+  "notice": "Copyright Amazon.com, Inc. or its affiliates. Licensed under the Apache License, Version 2.0: LICENSE and NOTICE beside this file. Changed: this is a part of a model of github.com/aws/api-models-aws at the commit 94d1c4f606b1c030d04410d6615f4d2f3afff085, cut to a few operations, without most documentation, examples, tests and rules of endpoints, and with at most four values of an enum."
+ },
+ "shapes": {
+  "com.amazonaws.lambda#AWSGirApiService": {
+   "type": "service",
+   "version": "2015-03-31",
+   "resources": [
+    {
+     "target": "com.amazonaws.lambda#Function"
+    }
+   ],
+   "traits": {
+    "aws.api#service": {
+     "sdkId": "Lambda",
+     "arnNamespace": "lambda",
+     "cloudFormationName": "Lambda",
+     "cloudTrailEventSource": "lambda.amazonaws.com",
+     "endpointPrefix": "lambda"
+    },
+    "aws.auth#sigv4": {
+     "name": "lambda"
+    },
+    "aws.protocols#restJson1": {},
+    "smithy.api#paginated": {
+     "inputToken": "Marker",
+     "outputToken": "NextMarker",
+     "pageSize": "MaxItems"
+    },
+    "smithy.api#title": "AWS Lambda"
+   }
+  },
+  "com.amazonaws.lambda#AllowCredentials": {
+   "type": "boolean",
+   "traits": {}
+  },
+  "com.amazonaws.lambda#AllowMethodsList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.lambda#Method",
+    "traits": {}
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 6
+    }
+   }
+  },
+  "com.amazonaws.lambda#AllowOriginsList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.lambda#Origin",
+    "traits": {}
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 100
+    }
+   }
+  },
+  "com.amazonaws.lambda#Cors": {
+   "type": "structure",
+   "members": {
+    "AllowCredentials": {
+     "target": "com.amazonaws.lambda#AllowCredentials",
+     "traits": {}
+    },
+    "AllowHeaders": {
+     "target": "com.amazonaws.lambda#HeadersList",
+     "traits": {}
+    },
+    "AllowMethods": {
+     "target": "com.amazonaws.lambda#AllowMethodsList",
+     "traits": {}
+    },
+    "AllowOrigins": {
+     "target": "com.amazonaws.lambda#AllowOriginsList",
+     "traits": {}
+    },
+    "ExposeHeaders": {
+     "target": "com.amazonaws.lambda#HeadersList",
+     "traits": {}
+    },
+    "MaxAge": {
+     "target": "com.amazonaws.lambda#MaxAge",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.lambda#Function": {
+   "type": "resource",
+   "identifiers": {
+    "FunctionName": {
+     "target": "com.amazonaws.lambda#FunctionName"
+    }
+   },
+   "collectionOperations": [
+    {
+     "target": "com.amazonaws.lambda#GetFunctionUrlConfig"
+    },
+    {
+     "target": "com.amazonaws.lambda#ListFunctionUrlConfigs"
+    }
+   ],
+   "traits": {
+    "aws.iam#conditionKeys": [
+     "aws:ResourceTag/${TagKey}"
+    ]
+   }
+  },
+  "com.amazonaws.lambda#FunctionArn": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 10000
+    },
+    "smithy.api#pattern": "^arn:(aws[a-zA-Z-]*)?:lambda:(eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:\\d{12}:function:[a-zA-Z0-9-_]+(:(\\$LATEST|[a-zA-Z0-9-_]+))?$"
+   }
+  },
+  "com.amazonaws.lambda#FunctionName": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 140
+    },
+    "smithy.api#pattern": "^(arn:(aws[a-zA-Z-]*)?:lambda:)?((eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:)?(\\d{12}:)?(function:)?([a-zA-Z0-9-_]+)(:(\\$LATEST|[a-zA-Z0-9-_]+))?$"
+   }
+  },
+  "com.amazonaws.lambda#FunctionUrl": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 40,
+     "max": 100
+    }
+   }
+  },
+  "com.amazonaws.lambda#FunctionUrlAuthType": {
+   "type": "enum",
+   "members": {
+    "NONE": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "NONE"
+     }
+    },
+    "AWS_IAM": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "AWS_IAM"
+     }
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.lambda#FunctionUrlConfig": {
+   "type": "structure",
+   "members": {
+    "FunctionUrl": {
+     "target": "com.amazonaws.lambda#FunctionUrl",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "FunctionArn": {
+     "target": "com.amazonaws.lambda#FunctionArn",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "CreationTime": {
+     "target": "com.amazonaws.lambda#Timestamp",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "LastModifiedTime": {
+     "target": "com.amazonaws.lambda#Timestamp",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "Cors": {
+     "target": "com.amazonaws.lambda#Cors",
+     "traits": {}
+    },
+    "AuthType": {
+     "target": "com.amazonaws.lambda#FunctionUrlAuthType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "InvokeMode": {
+     "target": "com.amazonaws.lambda#InvokeMode",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.lambda#FunctionUrlConfigList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.lambda#FunctionUrlConfig",
+    "traits": {}
+   },
+   "traits": {}
+  },
+  "com.amazonaws.lambda#FunctionUrlFunctionName": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 140
+    },
+    "smithy.api#pattern": "^(arn:(aws[a-zA-Z-]*)?:lambda:)?((eusc-)?[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}:)?(\\d{12}:)?(function:)?([a-zA-Z0-9-_]{1,64})(:((?!\\d+$)[0-9a-zA-Z-_]+))?$"
+   }
+  },
+  "com.amazonaws.lambda#FunctionUrlQualifier": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 128
+    },
+    "smithy.api#pattern": "^((?!^\\d+$)^[0-9a-zA-Z-_]+$)$"
+   }
+  },
+  "com.amazonaws.lambda#GetFunctionUrlConfig": {
+   "type": "operation",
+   "input": {
+    "target": "com.amazonaws.lambda#GetFunctionUrlConfigRequest"
+   },
+   "output": {
+    "target": "com.amazonaws.lambda#GetFunctionUrlConfigResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.lambda#InvalidParameterValueException"
+    },
+    {
+     "target": "com.amazonaws.lambda#ResourceNotFoundException"
+    },
+    {
+     "target": "com.amazonaws.lambda#ServiceException"
+    },
+    {
+     "target": "com.amazonaws.lambda#TooManyRequestsException"
+    }
+   ],
+   "traits": {
+    "aws.iam#conditionKeys": [
+     "lambda:FunctionArn",
+     "lambda:FunctionUrlAuthType"
+    ],
+    "aws.iam#iamAction": {
+     "documentation": "Grants permission to read function url configuration for a Lambda function",
+     "relativeDocumentation": "API_GetFunctionUrlConfig.html",
+     "resources": {
+      "required": {
+       "function": {}
+      }
+     }
+    },
+    "smithy.api#documentation": "<p>Returns details about a Lambda function URL.</p>",
+    "smithy.api#http": {
+     "method": "GET",
+     "uri": "/2021-10-31/functions/{FunctionName}/url",
+     "code": 200
+    },
+    "smithy.api#readonly": {}
+   }
+  },
+  "com.amazonaws.lambda#GetFunctionUrlConfigRequest": {
+   "type": "structure",
+   "members": {
+    "FunctionName": {
+     "target": "com.amazonaws.lambda#FunctionUrlFunctionName",
+     "traits": {
+      "smithy.api#httpLabel": {},
+      "smithy.api#required": {}
+     }
+    },
+    "Qualifier": {
+     "target": "com.amazonaws.lambda#FunctionUrlQualifier",
+     "traits": {
+      "smithy.api#httpQuery": "Qualifier"
+     }
+    }
+   },
+   "traits": {
+    "smithy.api#input": {}
+   }
+  },
+  "com.amazonaws.lambda#GetFunctionUrlConfigResponse": {
+   "type": "structure",
+   "members": {
+    "FunctionUrl": {
+     "target": "com.amazonaws.lambda#FunctionUrl",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "FunctionArn": {
+     "target": "com.amazonaws.lambda#FunctionArn",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "AuthType": {
+     "target": "com.amazonaws.lambda#FunctionUrlAuthType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "Cors": {
+     "target": "com.amazonaws.lambda#Cors",
+     "traits": {}
+    },
+    "CreationTime": {
+     "target": "com.amazonaws.lambda#Timestamp",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "LastModifiedTime": {
+     "target": "com.amazonaws.lambda#Timestamp",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "InvokeMode": {
+     "target": "com.amazonaws.lambda#InvokeMode",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.lambda#Header": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 1024
+    },
+    "smithy.api#pattern": ".*"
+   }
+  },
+  "com.amazonaws.lambda#HeadersList": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.lambda#Header",
+    "traits": {}
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 100
+    }
+   }
+  },
+  "com.amazonaws.lambda#InvalidParameterValueException": {
+   "type": "structure",
+   "members": {
+    "Type": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    },
+    "message": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "client",
+    "smithy.api#httpError": 400
+   }
+  },
+  "com.amazonaws.lambda#InvokeMode": {
+   "type": "enum",
+   "members": {
+    "BUFFERED": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "BUFFERED"
+     }
+    },
+    "RESPONSE_STREAM": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "RESPONSE_STREAM"
+     }
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.lambda#ListFunctionUrlConfigs": {
+   "type": "operation",
+   "input": {
+    "target": "com.amazonaws.lambda#ListFunctionUrlConfigsRequest"
+   },
+   "output": {
+    "target": "com.amazonaws.lambda#ListFunctionUrlConfigsResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.lambda#InvalidParameterValueException"
+    },
+    {
+     "target": "com.amazonaws.lambda#ResourceNotFoundException"
+    },
+    {
+     "target": "com.amazonaws.lambda#ServiceException"
+    },
+    {
+     "target": "com.amazonaws.lambda#TooManyRequestsException"
+    }
+   ],
+   "traits": {
+    "aws.iam#conditionKeys": [
+     "lambda:FunctionUrlAuthType"
+    ],
+    "aws.iam#iamAction": {
+     "documentation": "Grants permission to read function url configurations for a function",
+     "relativeDocumentation": "API_ListFunctionUrlConfigs.html",
+     "resources": {
+      "required": {
+       "function": {}
+      }
+     }
+    },
+    "smithy.api#documentation": "<p>Returns a list of Lambda function URLs for the specified function.</p>",
+    "smithy.api#http": {
+     "method": "GET",
+     "uri": "/2021-10-31/functions/{FunctionName}/urls",
+     "code": 200
+    },
+    "smithy.api#paginated": {
+     "items": "FunctionUrlConfigs"
+    },
+    "smithy.api#readonly": {}
+   }
+  },
+  "com.amazonaws.lambda#ListFunctionUrlConfigsRequest": {
+   "type": "structure",
+   "members": {
+    "FunctionName": {
+     "target": "com.amazonaws.lambda#FunctionUrlFunctionName",
+     "traits": {
+      "smithy.api#httpLabel": {},
+      "smithy.api#required": {}
+     }
+    },
+    "Marker": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {
+      "smithy.api#httpQuery": "Marker"
+     }
+    },
+    "MaxItems": {
+     "target": "com.amazonaws.lambda#MaxItems",
+     "traits": {
+      "smithy.api#httpQuery": "MaxItems"
+     }
+    }
+   },
+   "traits": {
+    "smithy.api#input": {}
+   }
+  },
+  "com.amazonaws.lambda#ListFunctionUrlConfigsResponse": {
+   "type": "structure",
+   "members": {
+    "FunctionUrlConfigs": {
+     "target": "com.amazonaws.lambda#FunctionUrlConfigList",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "NextMarker": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.lambda#MaxAge": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 0,
+     "max": 86400
+    }
+   }
+  },
+  "com.amazonaws.lambda#MaxItems": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 1,
+     "max": 50
+    }
+   }
+  },
+  "com.amazonaws.lambda#Method": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 6
+    },
+    "smithy.api#pattern": ".*"
+   }
+  },
+  "com.amazonaws.lambda#Origin": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 253
+    },
+    "smithy.api#pattern": ".*"
+   }
+  },
+  "com.amazonaws.lambda#ResourceNotFoundException": {
+   "type": "structure",
+   "members": {
+    "Type": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    },
+    "Message": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "client",
+    "smithy.api#httpError": 404
+   }
+  },
+  "com.amazonaws.lambda#ServiceException": {
+   "type": "structure",
+   "members": {
+    "Type": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    },
+    "Message": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "server",
+    "smithy.api#httpError": 500
+   }
+  },
+  "com.amazonaws.lambda#String": {
+   "type": "string",
+   "traits": {}
+  },
+  "com.amazonaws.lambda#ThrottleReason": {
+   "type": "enum",
+   "members": {
+    "ConcurrentInvocationLimitExceeded": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ConcurrentInvocationLimitExceeded"
+     }
+    },
+    "FunctionInvocationRateLimitExceeded": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "FunctionInvocationRateLimitExceeded"
+     }
+    },
+    "ReservedFunctionConcurrentInvocationLimitExceeded": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ReservedFunctionConcurrentInvocationLimitExceeded"
+     }
+    },
+    "ReservedFunctionInvocationRateLimitExceeded": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "ReservedFunctionInvocationRateLimitExceeded"
+     }
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.lambda#Timestamp": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 100
+    },
+    "smithy.api#pattern": "^.*$"
+   }
+  },
+  "com.amazonaws.lambda#TooManyRequestsException": {
+   "type": "structure",
+   "members": {
+    "retryAfterSeconds": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {
+      "smithy.api#httpHeader": "Retry-After"
+     }
+    },
+    "Type": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    },
+    "message": {
+     "target": "com.amazonaws.lambda#String",
+     "traits": {}
+    },
+    "Reason": {
+     "target": "com.amazonaws.lambda#ThrottleReason",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#error": "client",
+    "smithy.api#httpError": 429
+   }
+  }
+ }
+}

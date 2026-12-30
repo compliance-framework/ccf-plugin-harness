@@ -16,9 +16,28 @@ concurrency:
 
 jobs:
   ci:
+    needs: googletest # when it fails there is no `ci / required`, and without that nothing can be merged
     uses: compliance-framework/workflows/.github/workflows/ci-go-lib.yml@683eacac90b6430d7b4ec3c1cca0f362fbec6897 # v1.11.0
     permissions:
       actions: read
       contents: read
       pull-requests: read
       security-events: write
+
+  # internal/googletest is a module of its own, which `ci` does not see. The shared workflow makes `ci / required` out of
+  # its own jobs alone, so `ci` waits for this one.
+  googletest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: internal/googletest/go.mod
+          cache-dependency-path: internal/googletest/go.sum
+      - run: go vet ./... && go test -race ./... && go mod tidy -diff
+        working-directory: internal/googletest

@@ -1,0 +1,20 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: "A project with five buckets" }
+clock: "2026-01-15T12:00:00Z"
+state:
+  project:
+    - object: { name: projects/north }
+  resource:
+    - parent: projects/north
+      repeat: 5
+      object:
+        name: "//storage.googleapis.com/bucket-{{n}}"
+        assetType: storage.googleapis.com/Bucket
+        project: projects/1
+        displayName: "bucket-{{n}}"
+        location: eu
+        labels: { owner: example }
+        state: ACTIVE
+        createTime: "2026-01-10T08:00:00Z"
+        additionalAttributes: { public: false }

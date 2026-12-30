@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -11,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 )
 
 var now = time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
@@ -271,5 +274,89 @@ func TestKeysOfTheQuery(t *testing.T) {
 	c := i.Creds()
 	if len(c.Keys) != 1 || len(c.Params) != 2 || c.Keys["Api-Key"] != c.Params["api_key"] || c.Params["app"] == c.Params["api_key"] || c.Key("Api-Key") != c.Keys["Api-Key"] || c.Key(contract.InQuery("app")) != c.Params["app"] {
 		t.Error("the keys are not those of their names")
+	}
+}
+
+// A reset writes the files again. What is right stays, and whatever became of them is put right.
+func TestWriteAgain(t *testing.T) {
+	i, dir := issuer(t), t.TempDir()
+	name, key := filepath.Join(dir, "creds.json"), filepath.Join(dir, "app-key.pem")
+	write := func() (creds, app os.FileInfo) {
+		t.Helper()
+		if err := i.Write(name); err != nil {
+			t.Fatal(err)
+		}
+		var infos []os.FileInfo
+		for _, file := range []string{name, key} {
+			info, err := os.Lstat(file)
+			if err != nil || info.Mode() != 0o600 {
+				t.Fatalf("%s: %v, %v", file, info, err)
+			}
+			infos = append(infos, info)
+		}
+		return infos[0], infos[1]
+	}
+	creds, app := write()
+	if c, a := write(); !os.SameFile(creds, c) || !os.SameFile(app, a) {
+		t.Error("files that are right were written again")
+	}
+	right, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for how, spoil := range map[string]func() error{
+		"it is gone":         func() error { return os.Remove(key) },
+		"it has another key": func() error { return os.WriteFile(key, []byte(files.Mark+"x"), 0o600) },
+		"others can read it": func() error { return os.Chmod(key, 0o644) },
+	} {
+		if err := spoil(); err != nil {
+			t.Fatal(err)
+		}
+		write()
+		if data, err := os.ReadFile(key); err != nil || !bytes.Equal(data, right) {
+			t.Errorf("%s: the key is not written again: %v", how, err)
+		}
+	}
+	theirs := `{"token": "theirs", "bearer": "theirs", "app": {"id": 1, "installationId": 1, "keyFile": "app-key.pem"}}` // it can be read, and has no token of a kit
+	other := filepath.Join(t.TempDir(), "creds.json")
+	if err := os.WriteFile(other, []byte(theirs), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = i.Write(other)
+	if _, foreign := errors.AsType[*files.ForeignError](err); !foreign {
+		t.Errorf("credentials of somebody else: got %v", err)
+	}
+	if data, err := os.ReadFile(other); err != nil || string(data) != theirs {
+		t.Errorf("credentials of somebody else are written over: %v", err)
+	}
+	i.SetActors([]contract.ScenarioActor{{Token: "reader"}})
+	write()
+	if data, err := os.ReadFile(name); err != nil || !strings.Contains(string(data), `"reader"`) {
+		t.Errorf("a new actor is not in creds.json: %v", err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "key")
+	if err := errors.Join(os.Rename(key, elsewhere), os.Symlink(elsewhere, key)); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Write(name); err == nil || !strings.Contains(err.Error(), "is a symbolic link") {
+		t.Errorf("a link to a file with the same content: %v", err)
+	}
+}
+
+// Google has one key for both of its places, and other vendors have one for each name.
+func TestTheKeyOfGoogle(t *testing.T) {
+	const header = "X-Goog-Api-Key"
+	i, err := NewIssuer(contract.SignIn{Kinds: []string{contract.AuthAPIKey}, Keys: map[string]string{header: "", contract.InQuery("key"): "", "X-Api-Key": ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := i.Creds()
+	if c.Keys[header] == "" || c.Keys[header] != c.Params["key"] || c.Keys["X-Api-Key"] == c.Params["key"] {
+		t.Error("the two places of Google do not have one key, or another place has it too")
+	}
+	for _, name := range []string{header, contract.InQuery("key")} {
+		if _, err := i.authenticateKeys(http.Header{name: {c.Params["key"]}}, []string{name}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

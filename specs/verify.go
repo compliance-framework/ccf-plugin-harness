@@ -30,7 +30,7 @@ func (t *Tool) Fetch(ctx context.Context) error {
 		if err == nil && contract.Sum(have) == spec.Subset.SHA256 {
 			continue
 		}
-		derived, err := t.derive(ctx, spec)
+		derived, err := t.derive(ctx, lock, spec)
 		if err != nil {
 			return err
 		}
@@ -53,7 +53,7 @@ func (t *Tool) Verify(ctx context.Context, upstream bool) error {
 		return err
 	}
 	for _, locked := range folder.Lock.Specs {
-		if _, err := t.derive(ctx, locked); err != nil {
+		if _, err := t.derive(ctx, folder.Lock, locked); err != nil {
 			return err
 		}
 	}
@@ -70,26 +70,43 @@ func CheckFolder(folder *contract.Folder) error {
 	return nil
 }
 
+// UnlistedIn is Unlisted for each specification of a folder.
+func UnlistedIn(folder *contract.Folder) []string {
+	var out []string
+	for _, locked := range folder.Lock.Specs {
+		if locked.Format == contract.FormatGraphQL {
+			out = append(out, Unlisted(folder.Specs[locked.ID].Index, of(folder.Scope.Operations, locked.ID))...)
+		}
+	}
+	return out
+}
+
+// of gives the operations of one specification.
+func of(scope []contract.ScopeOperation, spec string) []contract.ScopeOperation {
+	return slices.DeleteFunc(slices.Clone(scope), func(op contract.ScopeOperation) bool { return op.Spec != spec })
+}
+
 // sameOperations tells whether the subset was made for the scope as it is now.
 func sameOperations(folder *contract.Folder, spec *contract.Spec) error {
-	subset, err := document(spec.SubsetData)
+	subset, err := read(spec.SubsetData)
 	if err != nil {
 		return fmt.Errorf("%s: %w", spec.Subset.Path, err)
 	}
+	return subset.madeFor(of(folder.Scope.Operations, spec.ID), spec)
+}
+
+func (d *openAPI) madeFor(scope []contract.ScopeOperation, spec *contract.Spec) error {
 	inScope := map[string]bool{}
-	if again := oas.UncheckedPatterns(subset.doc); !slices.Equal(again, spec.UncheckedPatterns) {
+	if again := oas.UncheckedPatterns(d.doc); !slices.Equal(again, spec.UncheckedPatterns) {
 		return mismatch("%s: uncheckedPatterns of %s are not those of its subset", contract.LockFile, spec.ID)
 	}
-	for _, op := range folder.Scope.Operations {
-		if op.Spec != spec.ID {
-			continue
-		}
+	for _, op := range scope {
 		inScope[op.ID] = true
-		if _, ok := subset.operations[op.ID]; !ok {
+		if _, ok := d.offers(op); !ok {
 			return mismatch("%s: does not have %s, which is in the scope; run harness spec pin", spec.Subset.Path, op.ID)
 		}
 	}
-	for id := range subset.operations {
+	for id := range d.operations {
 		if !inScope[id] {
 			return mismatch("%s: has %s, which is not in the scope; run harness spec pin", spec.Subset.Path, id)
 		}
@@ -98,12 +115,12 @@ func sameOperations(folder *contract.Folder, spec *contract.Spec) error {
 }
 
 // derive downloads a pinned specification and derives its files, which have to be those of the lock.
-func (t *Tool) derive(ctx context.Context, spec contract.LockedSpec) (*Derived, error) {
+func (t *Tool) derive(ctx context.Context, lock *contract.Lock, spec contract.LockedSpec) (*Derived, error) {
 	scope, err := load(t.Dir, contract.ScopeFile, contract.ParseScope)
 	if err != nil {
 		return nil, err
 	}
-	config, err := load(t.Dir, contract.ConfigFile, contract.ParseConfig)
+	config, err := t.config(lock.Specs)
 	if err != nil {
 		return nil, err
 	}

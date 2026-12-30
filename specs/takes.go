@@ -44,6 +44,9 @@ func (i *inclusion) settle(ask func() (bool, error)) (bool, error) {
 		if !i.holds[i.now] {
 			continue
 		}
+		if err := i.spent.step(1); err != nil {
+			return false, err
+		}
 		if len(i.holds) > maxPairs {
 			return false, nil
 		}

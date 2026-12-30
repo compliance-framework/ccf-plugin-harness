@@ -1,0 +1,13 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: HarnessConfig
+routes:
+  - { spec: depot, hosts: [depot.example.com] }
+jwtBearer:
+  uses: [bearer, grant]
+  tokenUrl: https://auth.depot.example.com/token
+  credentialsFile: google-service-account
+requiredResponseHeaders: []
+undeclaredParams: []
+resources:
+  - { name: depot, key: [name] }
+  - { name: crate, schema: depot.v1.Crate, key: [name], parent: depot }

@@ -1,0 +1,33 @@
+{
+  "format": "protobuf",
+  "operations": [
+    {
+      "id": "depot.v1.Depot/GetCrate",
+      "method": "POST",
+      "path": "/depot.v1.Depot/GetCrate"
+    },
+    {
+      "id": "depot.v1.Depot/ListCrates",
+      "method": "POST",
+      "path": "/depot.v1.Depot/ListCrates",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{parent=depots/*}/crates"
+        }
+      ]
+    },
+    {
+      "id": "depot.v1.Depot/Load",
+      "method": "POST",
+      "path": "/depot.v1.Depot/Load",
+      "stream": "client"
+    },
+    {
+      "id": "depot.v1.Depot/WatchCrates",
+      "method": "POST",
+      "path": "/depot.v1.Depot/WatchCrates",
+      "stream": "server"
+    }
+  ]
+}

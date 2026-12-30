@@ -72,7 +72,7 @@ func TestRunMain(t *testing.T) {
 	if _ = resp.Body.Close(); !strings.Contains(stderr.String(), "fails: no hahaha") {
 		t.Errorf("debug does not show the error of a handler: %d, %s", resp.StatusCode, stderr)
 	}
-	if !strings.Contains(string(body), `"orgs/get"`) || !strings.Contains(stderr.String(), "3 operations have no handler") {
+	if !strings.Contains(string(body), `"orgs/get"`) || !strings.Contains(stderr.String(), "4 operations have no handler") {
 		t.Errorf("got %s and %s", body, stderr)
 	}
 	cancel()

@@ -19,14 +19,8 @@ import (
 
 // What a client that knows the specification can make of it: requests, right and wrong ones.
 
-// Param is a parameter of an operation, with values to try. Only what the specification itself shows is tried: a
-// text, a cursor or an id that is made up names nothing, and a right emulator refuses it.
-type Param struct {
-	Name, In string
-	Required bool
-	Valid    []any // every value of an enum, or the bounds, or the default; empty when its schema shows none
-	Invalid  []any // each breaks the schema; empty when it takes every text
-}
+// Param is a parameter of an operation.
+type Param = codec.Param
 
 // Params lists the parameters of a scoped operation, but for its headers and cookies.
 func (c *Codec) Params(id string) []Param {

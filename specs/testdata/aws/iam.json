@@ -1,0 +1,533 @@
+{
+ "smithy": "2.0",
+ "metadata": {
+  "notice": "Copyright Amazon.com, Inc. or its affiliates. Licensed under the Apache License, Version 2.0: LICENSE and NOTICE beside this file. Changed: this is a part of a model of github.com/aws/api-models-aws at the commit 3d711031c80d8b198bf8f308d4e5cb446b28954b, cut to a few operations, without most documentation, examples, tests and rules of endpoints, and with at most four values of an enum."
+ },
+ "shapes": {
+  "com.amazonaws.iam#AWSIdentityManagementV20100508": {
+   "type": "service",
+   "version": "2010-05-08",
+   "operations": [
+    {
+     "target": "com.amazonaws.iam#GetAccountPasswordPolicy"
+    },
+    {
+     "target": "com.amazonaws.iam#GetUser"
+    },
+    {
+     "target": "com.amazonaws.iam#ListUsers"
+    }
+   ],
+   "traits": {
+    "aws.api#service": {
+     "sdkId": "IAM",
+     "arnNamespace": "iam",
+     "cloudFormationName": "IAM",
+     "cloudTrailEventSource": "iam.amazonaws.com",
+     "endpointPrefix": "iam"
+    },
+    "aws.auth#sigv4": {
+     "name": "iam"
+    },
+    "aws.protocols#awsQuery": {},
+    "smithy.api#title": "AWS Identity and Access Management",
+    "smithy.api#xmlNamespace": {
+     "uri": "https://iam.amazonaws.com/doc/2010-05-08/"
+    }
+   }
+  },
+  "com.amazonaws.iam#AttachedPermissionsBoundary": {
+   "type": "structure",
+   "members": {
+    "PermissionsBoundaryType": {
+     "target": "com.amazonaws.iam#PermissionsBoundaryAttachmentType",
+     "traits": {}
+    },
+    "PermissionsBoundaryArn": {
+     "target": "com.amazonaws.iam#arnType",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.iam#GetAccountPasswordPolicy": {
+   "type": "operation",
+   "input": {
+    "target": "smithy.api#Unit"
+   },
+   "output": {
+    "target": "com.amazonaws.iam#GetAccountPasswordPolicyResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.iam#NoSuchEntityException"
+    },
+    {
+     "target": "com.amazonaws.iam#ServiceFailureException"
+    }
+   ],
+   "traits": {
+    "smithy.api#documentation": "<p>Retrieves the password policy for the Amazon Web Services account.</p>"
+   }
+  },
+  "com.amazonaws.iam#GetAccountPasswordPolicyResponse": {
+   "type": "structure",
+   "members": {
+    "PasswordPolicy": {
+     "target": "com.amazonaws.iam#PasswordPolicy",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.iam#GetUser": {
+   "type": "operation",
+   "input": {
+    "target": "com.amazonaws.iam#GetUserRequest"
+   },
+   "output": {
+    "target": "com.amazonaws.iam#GetUserResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.iam#NoSuchEntityException"
+    },
+    {
+     "target": "com.amazonaws.iam#ServiceFailureException"
+    }
+   ],
+   "traits": {
+    "smithy.api#documentation": "<p>Retrieves information about the specified IAM user, including the user's creation\n            date, path, unique ID, and ARN.</p>"
+   }
+  },
+  "com.amazonaws.iam#GetUserRequest": {
+   "type": "structure",
+   "members": {
+    "UserName": {
+     "target": "com.amazonaws.iam#existingUserNameType",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#input": {}
+   }
+  },
+  "com.amazonaws.iam#GetUserResponse": {
+   "type": "structure",
+   "members": {
+    "User": {
+     "target": "com.amazonaws.iam#User",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.iam#ListUsers": {
+   "type": "operation",
+   "input": {
+    "target": "com.amazonaws.iam#ListUsersRequest"
+   },
+   "output": {
+    "target": "com.amazonaws.iam#ListUsersResponse"
+   },
+   "errors": [
+    {
+     "target": "com.amazonaws.iam#ServiceFailureException"
+    }
+   ],
+   "traits": {
+    "smithy.api#documentation": "<p>Lists the IAM users that have the specified path prefix.</p>",
+    "smithy.api#paginated": {
+     "inputToken": "Marker",
+     "outputToken": "Marker",
+     "items": "Users",
+     "pageSize": "MaxItems"
+    }
+   }
+  },
+  "com.amazonaws.iam#ListUsersRequest": {
+   "type": "structure",
+   "members": {
+    "PathPrefix": {
+     "target": "com.amazonaws.iam#pathPrefixType",
+     "traits": {}
+    },
+    "Marker": {
+     "target": "com.amazonaws.iam#markerType",
+     "traits": {}
+    },
+    "MaxItems": {
+     "target": "com.amazonaws.iam#maxItemsType",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#input": {}
+   }
+  },
+  "com.amazonaws.iam#ListUsersResponse": {
+   "type": "structure",
+   "members": {
+    "Users": {
+     "target": "com.amazonaws.iam#userListType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "IsTruncated": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "Marker": {
+     "target": "com.amazonaws.iam#responseMarkerType",
+     "traits": {}
+    }
+   },
+   "traits": {
+    "smithy.api#output": {}
+   }
+  },
+  "com.amazonaws.iam#NoSuchEntityException": {
+   "type": "structure",
+   "members": {
+    "message": {
+     "target": "com.amazonaws.iam#noSuchEntityMessage"
+    }
+   },
+   "traits": {
+    "aws.protocols#awsQueryError": {
+     "code": "NoSuchEntity",
+     "httpResponseCode": 404
+    },
+    "smithy.api#error": "client",
+    "smithy.api#httpError": 404
+   }
+  },
+  "com.amazonaws.iam#PasswordPolicy": {
+   "type": "structure",
+   "members": {
+    "MinimumPasswordLength": {
+     "target": "com.amazonaws.iam#minimumPasswordLengthType",
+     "traits": {}
+    },
+    "RequireSymbols": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "RequireNumbers": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "RequireUppercaseCharacters": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "RequireLowercaseCharacters": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "AllowUsersToChangePassword": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "ExpirePasswords": {
+     "target": "com.amazonaws.iam#booleanType",
+     "traits": {
+      "smithy.api#default": false
+     }
+    },
+    "MaxPasswordAge": {
+     "target": "com.amazonaws.iam#maxPasswordAgeType",
+     "traits": {}
+    },
+    "PasswordReusePrevention": {
+     "target": "com.amazonaws.iam#passwordReusePreventionType",
+     "traits": {}
+    },
+    "HardExpiry": {
+     "target": "com.amazonaws.iam#booleanObjectType",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.iam#PermissionsBoundaryAttachmentType": {
+   "type": "enum",
+   "members": {
+    "Policy": {
+     "target": "smithy.api#Unit",
+     "traits": {
+      "smithy.api#enumValue": "PermissionsBoundaryPolicy"
+     }
+    }
+   }
+  },
+  "com.amazonaws.iam#ServiceFailureException": {
+   "type": "structure",
+   "members": {
+    "message": {
+     "target": "com.amazonaws.iam#serviceFailureExceptionMessage"
+    }
+   },
+   "traits": {
+    "aws.protocols#awsQueryError": {
+     "code": "ServiceFailure",
+     "httpResponseCode": 500
+    },
+    "smithy.api#error": "server",
+    "smithy.api#httpError": 500
+   }
+  },
+  "com.amazonaws.iam#Tag": {
+   "type": "structure",
+   "members": {
+    "Key": {
+     "target": "com.amazonaws.iam#tagKeyType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "Value": {
+     "target": "com.amazonaws.iam#tagValueType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.iam#User": {
+   "type": "structure",
+   "members": {
+    "Path": {
+     "target": "com.amazonaws.iam#pathType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "UserName": {
+     "target": "com.amazonaws.iam#userNameType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "UserId": {
+     "target": "com.amazonaws.iam#idType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "Arn": {
+     "target": "com.amazonaws.iam#arnType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "CreateDate": {
+     "target": "com.amazonaws.iam#dateType",
+     "traits": {
+      "smithy.api#required": {}
+     }
+    },
+    "PasswordLastUsed": {
+     "target": "com.amazonaws.iam#dateType",
+     "traits": {}
+    },
+    "PermissionsBoundary": {
+     "target": "com.amazonaws.iam#AttachedPermissionsBoundary",
+     "traits": {}
+    },
+    "Tags": {
+     "target": "com.amazonaws.iam#tagListType",
+     "traits": {}
+    }
+   },
+   "traits": {}
+  },
+  "com.amazonaws.iam#arnType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 20,
+     "max": 2048
+    }
+   }
+  },
+  "com.amazonaws.iam#booleanObjectType": {
+   "type": "boolean"
+  },
+  "com.amazonaws.iam#booleanType": {
+   "type": "boolean",
+   "traits": {
+    "smithy.api#default": false
+   }
+  },
+  "com.amazonaws.iam#dateType": {
+   "type": "timestamp"
+  },
+  "com.amazonaws.iam#existingUserNameType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 128
+    },
+    "smithy.api#pattern": "^[\\w+=,.@-]+$"
+   }
+  },
+  "com.amazonaws.iam#idType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 16,
+     "max": 128
+    },
+    "smithy.api#pattern": "^[\\w]+$"
+   }
+  },
+  "com.amazonaws.iam#markerType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 320
+    },
+    "smithy.api#pattern": "^[\\u0020-\\u00FF]+$"
+   }
+  },
+  "com.amazonaws.iam#maxItemsType": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 1,
+     "max": 1000
+    }
+   }
+  },
+  "com.amazonaws.iam#maxPasswordAgeType": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 1,
+     "max": 1095
+    }
+   }
+  },
+  "com.amazonaws.iam#minimumPasswordLengthType": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 6,
+     "max": 128
+    }
+   }
+  },
+  "com.amazonaws.iam#noSuchEntityMessage": {
+   "type": "string"
+  },
+  "com.amazonaws.iam#passwordReusePreventionType": {
+   "type": "integer",
+   "traits": {
+    "smithy.api#range": {
+     "min": 1,
+     "max": 24
+    }
+   }
+  },
+  "com.amazonaws.iam#pathPrefixType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 512
+    },
+    "smithy.api#pattern": "^\\u002F[\\u0021-\\u007F]*$"
+   }
+  },
+  "com.amazonaws.iam#pathType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 512
+    },
+    "smithy.api#pattern": "^(\\u002F)|(\\u002F[\\u0021-\\u007E]+\\u002F)$"
+   }
+  },
+  "com.amazonaws.iam#responseMarkerType": {
+   "type": "string"
+  },
+  "com.amazonaws.iam#serviceFailureExceptionMessage": {
+   "type": "string"
+  },
+  "com.amazonaws.iam#tagKeyType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 128
+    },
+    "smithy.api#pattern": "^[\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]+$"
+   }
+  },
+  "com.amazonaws.iam#tagListType": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.iam#Tag"
+   },
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 50
+    }
+   }
+  },
+  "com.amazonaws.iam#tagValueType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 0,
+     "max": 256
+    },
+    "smithy.api#pattern": "^[\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*$"
+   }
+  },
+  "com.amazonaws.iam#userListType": {
+   "type": "list",
+   "member": {
+    "target": "com.amazonaws.iam#User"
+   },
+   "traits": {}
+  },
+  "com.amazonaws.iam#userNameType": {
+   "type": "string",
+   "traits": {
+    "smithy.api#length": {
+     "min": 1,
+     "max": 64
+    },
+    "smithy.api#pattern": "^[\\w+=,.@-]+$"
+   }
+  }
+ }
+}

@@ -29,7 +29,11 @@ func runScenarioCheck(e env, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := kit.CheckScenario(os.DirFS(*folder), name, data); err != nil {
+		notes, err := kit.NotesOnScenario(os.DirFS(*folder), name, data)
+		for _, note := range notes {
+			fmt.Fprintln(e.stderr, "harness: note:", note)
+		}
+		if err != nil {
 			fmt.Fprintln(e.stderr, "harness:", err)
 			wrong++
 		}

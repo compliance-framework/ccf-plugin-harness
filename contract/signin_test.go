@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -154,6 +155,66 @@ func TestBasicAuth(t *testing.T) {
 		_, err := ParseConfig("harness.yaml", []byte(strings.Replace(string(folder()["harness.yaml"].Data), "requiredResponseHeaders", "basicAuth: "+config+", requiredResponseHeaders", 1)))
 		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", config, err)
+		}
+	}
+}
+
+// Without a kind in the plan nobody has to sign in. Before there is a kind for an App, a token is taken.
+func TestASignInThatNobodyWants(t *testing.T) {
+	none := SignIn{None: true}
+	none.withoutCredential(map[string][]Way{"a": {{Keys: []string{"?api_key", "A"}}}})
+	if len(none.Ways("a")) > 0 || none.HasToken() || none.TakesFixedTokens() || none.TakesApp() || len(none.Keys) > 0 {
+		t.Errorf("got %+v with %v", none, none.Ways("a"))
+	}
+	if !none.TakesParam("a", "api_key") || none.TakesParam("a", "A") {
+		t.Error("a key in the query is not taken where the specification has it, or elsewhere")
+	}
+	if notes := strings.Join(none.Notes, ""); !strings.Contains(notes, "auth: []") {
+		t.Errorf("the notes are %q", notes)
+	}
+	if later := (SignIn{}); len(later.Ways("a")) != 1 || !later.HasToken() || !later.TakesFixedTokens() || !later.TakesApp() {
+		t.Errorf("got %+v with %v", later, later.Ways("a"))
+	}
+}
+
+// Before there was authPending an empty auth was also that of a plan whose kinds were still to come. Where harness.yaml says
+// how clients sign in, it is one of those.
+func TestAnEmptyAuthThatMeansLater(t *testing.T) {
+	const again, waits = "harness scope project", `"auth": [], "authPending": ["github-app"]`
+	open := func(auth, config, index string) (*Folder, error) {
+		m := folder()
+		m["scope.json"].Data = []byte(strings.Replace(string(m["scope.json"].Data), `"auth": ["pat"]`, auth, 1))
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "undeclaredParams: []", "undeclaredParams: []"+config, 1))
+		before := m["spec/rest.index.json"].Data
+		after := []byte(strings.Replace(string(before), `"operations": [`, `"operations": [`+index, 1))
+		m["spec.lock"].Data = []byte(strings.Replace(string(m["spec.lock"].Data), Sum(before), Sum(after), 1))
+		m["spec/rest.index.json"].Data = after
+		return Open(m)
+	}
+	for name, config := range map[string]string{
+		"apiKeyHeaders": `{ X-Api-Key: "" }`, "apiKeyParams": "[key]", "basicAuth": "{ keyAs: user, password: X }", "oauth2": `{ tokenUrl: "https://auth.vendor.example/token" }`, "jwtBearer": "{ uses: [bearer] }",
+	} {
+		config = ", " + name + ": " + config
+		_, err := open(`"auth": []`, config, "")
+		if _, ok := errors.AsType[*MismatchError](err); !ok || !strings.Contains(err.Error(), "harness.yaml has "+name+",") || !strings.Contains(err.Error(), again) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := open(waits, config, ""); err != nil {
+			t.Errorf("%s, and a kind that waits: %v", name, err)
+		}
+	}
+	// What gives an App its token is in GitHub's specification, whoever reads it, so it is no more than a hint.
+	const app = `{"id": "apps/token", "method": "POST", "path": "/app/installations/{installation_id}/access_tokens"}, `
+	for name, tc := range map[string]struct {
+		auth, index string
+		told        bool
+	}{"an App": {`"auth": []`, app, true}, "an App that waits": {waits, app, false}, "no App": {`"auth": []`, `{"id": "a", "method": "GET", "path": "/app/installations/{id}"}, {"id": "b", "method": "POST", "path": "/users/{id}/access_tokens"}, `, false}} {
+		f, err := open(tc.auth, "", tc.index)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if notes := strings.Join(f.SignIn.Notes, ""); strings.Contains(notes, again) != tc.told || strings.Contains(notes, "apps/token") != tc.told {
+			t.Errorf("%s: %q", name, notes)
 		}
 	}
 }

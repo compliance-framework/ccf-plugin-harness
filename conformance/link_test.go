@@ -11,6 +11,7 @@ import (
 )
 
 func TestLinksOf(t *testing.T) {
+	t.Parallel()
 	client, err := url.Parse("http://127.0.0.1:1/orgs/a/teams?page=1")
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +37,7 @@ func TestLinksOf(t *testing.T) {
 
 // What a vendor writes in front of a path is known to its documentation only, so a link that lacks it is no mistake.
 func TestALinkWithoutTheBasePath(t *testing.T) {
+	t.Parallel()
 	d := ended(t)
 	folder := *d.folder
 	config := *folder.Config

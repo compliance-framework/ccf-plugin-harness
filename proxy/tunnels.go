@@ -29,6 +29,18 @@ type secured struct {
 	net.Conn // a tls.Conn. It is not embedded as one: Go 1.26 speaks no HTTP/2 on a connection that tells of its TLS
 	c        *connection
 	frames   frames
+	said     frames // by the server
+}
+
+func newSecured(c *connection) *secured {
+	return &secured{Conn: c.tls, c: c, frames: frames{over: c.heard}, said: frames{started: true, over: c.told}}
+}
+
+func (s *secured) Write(b []byte) (int, error) {
+	if s.c.http2.Load() {
+		s.said.read(b)
+	}
+	return s.Conn.Write(b)
 }
 
 func (s *secured) Read(b []byte) (int, error) {
@@ -41,6 +53,10 @@ func (s *secured) Read(b []byte) (int, error) {
 		s.c.refused.Store(true)
 	}
 	s.c.opened.Add(s.frames.read(b[:n]))
+	if s.frames.started {
+		s.c.http2.Store(true)
+	}
+	s.c.half.Store(s.frames.begun)
 	return n, err
 }
 
@@ -57,6 +73,12 @@ type frames struct {
 	head    []byte // what there is of the next frame's head
 	skip    int    // what is left of the last frame
 	last    uint32 // the last stream that was opened
+	begun   bool   // the frame that opens it is not whole yet
+
+	over   func(kind byte, stream uint32, start []byte) // called for each frame that is whole; can be nil
+	kind   byte                                         // of the last frame
+	stream uint32                                       // the same
+	start  []byte                                       // what it begins with, up to startOfFrame
 }
 
 const (
@@ -64,15 +86,22 @@ const (
 	frameHead = 9 // three bytes of length, the type, the flags, and four of the stream
 
 	headersFrame = 1
+	resetFrame   = 3
+	goAwayFrame  = 7
+
+	startOfFrame = 8 // a GOAWAY has its reason there, behind the last stream
 )
 
 // read gives how many streams, and so requests, these bytes open: each begins with a HEADERS frame of a stream
-// above all before it.
+// above all before it. One that is not whole opens nothing. The end of a connection can cut it off, when a client takes its
+// call back and leaves.
 func (f *frames) read(b []byte) (opened int64) {
 	for len(b) > 0 && !f.other {
 		if f.skip > 0 {
 			n := min(f.skip, len(b))
+			f.start = append(f.start, b[:min(n, startOfFrame-len(f.start))]...)
 			f.skip, b = f.skip-n, b[n:]
+			opened += f.whole()
 			continue
 		}
 		want := frameHead
@@ -91,13 +120,29 @@ func (f *frames) read(b []byte) (opened int64) {
 			f.skip = int(f.head[0])<<16 | int(f.head[1])<<8 | int(f.head[2])
 			stream := binary.BigEndian.Uint32(f.head[5:]) & (1<<31 - 1)
 			if f.head[3] == headersFrame && stream > f.last {
-				f.last = stream
-				opened++
+				f.last, f.begun = stream, true
 			}
+			f.kind, f.stream, f.start = f.head[3], stream, f.start[:0]
+			opened += f.whole()
 		}
 		f.started, f.head = true, f.head[:0]
 	}
 	return opened
+}
+
+// whole gives 1 when the frame that opens a stream has come to its end.
+func (f *frames) whole() int64 {
+	if f.skip > 0 {
+		return 0
+	}
+	if f.over != nil {
+		f.over(f.kind, f.stream, f.start)
+	}
+	if !f.begun {
+		return 0
+	}
+	f.begun = false
+	return 1
 }
 
 // tunnels hands the connections to the server inside them.

@@ -28,6 +28,8 @@ type Proposal struct {
 	Keys   []string // the headers in which the operations want an API key
 	// KeyElsewhere is where the specification has the key when that is no header.
 	KeyElsewhere string
+	// Ways are those to sign in, by operation. One that says nothing the harness knows has none.
+	Ways map[string][]contract.Way
 	// DeclaredKeys are the keys that the specification declares, in a header or in the query, when the operations want none.
 	DeclaredKeys []string
 	KeyWords     string   // what the specification says of a key that goes into Authorization
@@ -39,6 +41,7 @@ type Proposal struct {
 	// OtherTokenURLs are the token addresses of other flows, when there is none for client credentials: a vendor mostly
 	// has one address for all.
 	OtherTokenURLs []contract.TokenFlow
+	Operations     []contract.IndexOperation // all that the specification has
 }
 
 // Propose reads a specification for what a person would look up in it.
@@ -48,6 +51,9 @@ func Propose(data []byte, ops []contract.ScopeOperation) (*Proposal, error) {
 		return nil, err
 	}
 	out := &Proposal{}
+	for _, id := range slices.Sorted(maps.Keys(d.operations)) {
+		out.Operations = append(out.Operations, contract.IndexOperation{ID: id, Method: d.operations[id].Method, Path: d.operations[id].Path})
+	}
 	for _, op := range ops {
 		found, ok := d.operations[op.ID]
 		if !ok {
@@ -55,9 +61,10 @@ func Propose(data []byte, ops []contract.ScopeOperation) (*Proposal, error) {
 		}
 		out.Paths = append(out.Paths, found.Path)
 	}
-	if out.Keys, out.KeyElsewhere, out.KeyWords, err = d.keyHeaders(ops); err != nil {
+	if out.Ways, out.KeyElsewhere, out.KeyWords, err = d.waysOf(ops); err != nil {
 		return nil, err
 	}
+	out.Keys, _ = contract.KeysOf(out.Ways)
 	if len(out.Keys) == 0 && out.KeyElsewhere == "" {
 		out.DeclaredKeys = d.declaredKeys()
 	}
@@ -285,7 +292,7 @@ func (d *openAPI) commonError(list []operation) string {
 	return names[0]
 }
 
-func (d *openAPI) keyHeaders(ops []contract.ScopeOperation) (names []string, elsewhere, words string, err error) {
+func (d *openAPI) waysOf(ops []contract.ScopeOperation) (byOp map[string][]contract.Way, elsewhere, words string, err error) {
 	subset, err := d.subset(ops, "")
 	if err != nil {
 		return nil, "", "", err
@@ -294,8 +301,8 @@ func (d *openAPI) keyHeaders(ops []contract.ScopeOperation) (names []string, els
 	if err != nil {
 		return nil, "", "", err
 	}
-	byOp, err := contract.Ways(text)
-	names, elsewhere = contract.KeysOf(byOp)
+	byOp, err = contract.Ways(text)
+	_, elsewhere = contract.KeysOf(byOp)
 	schemes := object(object(subset["components"])["securitySchemes"])
 	for _, id := range slices.Sorted(maps.Keys(schemes)) {
 		scheme := object(schemes[id])
@@ -304,7 +311,7 @@ func (d *openAPI) keyHeaders(ops []contract.ScopeOperation) (names []string, els
 			words = short(text)
 		}
 	}
-	return names, elsewhere, words, err
+	return byOp, elsewhere, words, err
 }
 
 // declaredKeys lists the keys that the whole document asks for, or else all that it declares: an operation can name another

@@ -1,0 +1,6 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  Query.organization:
+    params: { login: example-org, Organization.ipAllowListEntries.first: 100, Organization.teams.first: 100, Organization.teams.query: TEAM-2 }
+    expect: { resource: team, parent: example-org, where: { slug: team-2 }, at: /teams/nodes, as: { id: node_id } }

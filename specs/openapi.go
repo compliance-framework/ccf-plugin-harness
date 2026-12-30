@@ -21,6 +21,7 @@ import (
 type openAPI struct {
 	doc        map[string]any
 	operations map[string]operation // by id
+	others     map[string]operation // those of the kinds that came with OpenAPI 3.2, which can only be compared
 	outlines   map[string]*outline  // what was read of the schemas already
 }
 
@@ -32,7 +33,7 @@ type operation struct {
 }
 
 func parseOpenAPI(doc map[string]any) (*openAPI, error) {
-	d := &openAPI{doc: doc, operations: map[string]operation{}, outlines: map[string]*outline{}}
+	d := &openAPI{doc: doc, operations: map[string]operation{}, others: map[string]operation{}, outlines: map[string]*outline{}}
 	paths, _ := doc["paths"].(map[string]any)
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		if !strings.HasPrefix(path, "/") {
@@ -42,11 +43,9 @@ func parseOpenAPI(doc map[string]any) (*openAPI, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		for _, method := range oas.Methods() {
-			if item[method] == nil {
-				continue
-			}
-			op, err := d.object(item[method])
+		for _, m := range d.methods(item) {
+			method := m.name
+			op, err := d.object(m.operation)
 			if err != nil {
 				return nil, fmt.Errorf("%s %s: %w", method, path, err)
 			}
@@ -54,7 +53,7 @@ func parseOpenAPI(doc map[string]any) (*openAPI, error) {
 			if id == "" {
 				id = strings.ToUpper(method) + " " + path
 			}
-			if other, twice := d.operations[id]; twice {
+			if other := d.find(id); other.ID != "" {
 				return nil, fmt.Errorf("%s %s and %s %s have one id, %s", other.Method, other.key, strings.ToUpper(method), path, id)
 			}
 			base, err := basePath(op, item, doc)
@@ -65,16 +64,56 @@ func parseOpenAPI(doc map[string]any) (*openAPI, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", id, err)
 			}
-			d.operations[id] = operation{
+			m.into[id] = operation{
 				IndexOperation: contract.IndexOperation{ID: id, Method: strings.ToUpper(method), Path: base + path, MultiSegment: multi},
 				key:            path, item: item, object: op,
 			}
 		}
 	}
-	if len(d.operations) == 0 {
+	if len(d.operations)+len(d.others) == 0 {
 		return nil, fmt.Errorf("the specification has no operation")
 	}
 	return d, nil
+}
+
+type method struct {
+	name      string
+	operation any
+	into      map[string]operation
+}
+
+// methods lists the operations of a path.
+func (d *openAPI) methods(item map[string]any) []method {
+	var out []method
+	for _, name := range oas.Methods() {
+		if item[name] != nil {
+			out = append(out, method{name, item[name], d.operations})
+		}
+	}
+	if !d.v32() {
+		return out
+	}
+	if item["query"] != nil {
+		out = append(out, method{"query", item["query"], d.others})
+	}
+	more := object(item["additionalOperations"])
+	for _, name := range slices.Sorted(maps.Keys(more)) {
+		out = append(out, method{name, more[name], d.others})
+	}
+	return out
+}
+
+func (d *openAPI) v32() bool {
+	version, _ := d.doc["openapi"].(string)
+	return d.v31() && !strings.HasPrefix(version, "3.1")
+}
+
+// find gives an operation of any kind, or one without an id.
+func (d *openAPI) find(id string) operation {
+	if op, ok := d.operations[id]; ok {
+		return op
+	}
+	return d.others[id]
 }
 
 var serverVariable = regexp.MustCompile(`\{[^}]*\}`)
@@ -83,28 +122,36 @@ var serverVariable = regexp.MustCompile(`\{[^}]*\}`)
 // servers of an operation stand in the place of those of its path, and those in the place of the
 // document's: holders come in this order.
 func basePath(holders ...map[string]any) (string, error) {
-	var servers []any
-	for _, h := range holders {
-		if servers, _ = h["servers"].([]any); len(servers) > 0 {
-			break
-		}
-	}
-	if len(servers) == 0 {
+	all := servers(holders...)
+	if len(all) == 0 {
 		return "", nil
 	}
-	server, _ := servers[0].(map[string]any)
-	address, _ := server["url"].(string)
-	variables, _ := server["variables"].(map[string]any)
-	address = serverVariable.ReplaceAllStringFunc(address, func(name string) string {
-		v, _ := variables[strings.Trim(name, "{}")].(map[string]any)
-		value, _ := v["default"].(string)
-		return value
-	})
-	u, err := url.Parse(address)
+	u, err := url.Parse(serverAddress(all[0]))
 	if err != nil {
 		return "", fmt.Errorf("the address of the first server cannot be read")
 	}
 	return strings.TrimSuffix(u.EscapedPath(), "/"), nil
+}
+
+func servers(holders ...map[string]any) []any {
+	for _, h := range holders {
+		if list, _ := h["servers"].([]any); len(list) > 0 {
+			return list
+		}
+	}
+	return nil
+}
+
+// serverAddress puts the defaults of its variables into the address of a server.
+func serverAddress(v any) string {
+	server := object(v)
+	address, _ := server["url"].(string)
+	variables, _ := server["variables"].(map[string]any)
+	return serverVariable.ReplaceAllStringFunc(address, func(name string) string {
+		v, _ := variables[strings.Trim(name, "{}")].(map[string]any)
+		value, _ := v["default"].(string)
+		return value
+	})
 }
 
 // multiSegment lists the path parameters that can hold a slash.

@@ -21,7 +21,7 @@ func (c *Codec) Fields(id string, resp *codec.Response) (has, lacks []string) {
 	if schema == nil || resp.Status/100 != 2 || !declaresFields([]*openapi3.Schema{schema}) {
 		return nil, nil
 	}
-	value, err := decode(resp.Body)
+	value, err := codec.Decode(resp.Body)
 	if err != nil {
 		return nil, nil
 	}

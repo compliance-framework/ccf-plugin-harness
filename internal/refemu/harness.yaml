@@ -2,9 +2,13 @@ apiVersion: harness.ccf.dev/v1alpha1
 kind: HarnessConfig
 routes:
   - { spec: rest, hosts: [api.github.com], prefix: / }
-errorEnvelope:
-  schema: "#/components/schemas/basic-error"
-  template: { message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
+  - { spec: graphql, hosts: [api.github.com], path: /graphql }
+errorEnvelopes:
+  rest:
+    schema: "#/components/schemas/basic-error"
+    template: { message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
+  graphql: # what comes before GraphQL answers, such as a 401
+    template: { message: "{{.Message}}", documentation_url: "{{.DocsURL}}", status: "{{.Status}}" }
 rateLimit:
   headers:
     limit: X-RateLimit-Limit
@@ -21,4 +25,5 @@ resources:
   - { name: organization, schema: "#/components/schemas/organization-full", key: [login] }
   - { name: member, schema: "#/components/schemas/simple-user", key: [login], parent: organization, own: [role] }
   - { name: team, schema: "#/components/schemas/team", key: [slug], parent: organization }
+  - { name: allowed, schema: IpAllowListEntry, key: [allowListValue], parent: organization }
   - { name: content, schema: "#/components/schemas/content-file", key: [repository, path], parent: organization, own: [repository] }

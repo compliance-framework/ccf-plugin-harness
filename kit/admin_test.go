@@ -29,7 +29,7 @@ func TestAdminInfo(t *testing.T) {
 	if info["contract"] != 1.0 || info["plugin"] != "plugin-reference" || info["kit"] == "" || info["scopeSha256"] != contract.Sum([]byte(read(t, "scope.json"))) || info["lockSha256"] != contract.Sum([]byte(read(t, "spec.lock"))) {
 		t.Errorf("got %v", info)
 	}
-	if !slices.Equal(handlers, []string{"apps/create-installation-access-token", "orgs/get", "teams/list"}) || len(missing) != 3 || !slices.Contains(missing, "repos/get-content") {
+	if !slices.Equal(handlers, []string{"Query.node", "apps/create-installation-access-token", "orgs/get", "teams/list"}) || len(missing) != 4 || !slices.Contains(missing, "repos/get-content") {
 		t.Errorf("handlers %v, missing %v", handlers, missing)
 	}
 }
@@ -189,7 +189,7 @@ func TestTheAdminAPIBesideRequests(t *testing.T) {
 	h := s.Handler()
 	calls := [][2]string{
 		{"GET /orgs/example-org", ""}, {"POST /_emu/seed", failing}, {"POST /_emu/reset", ""}, {"GET /_emu/state", ""},
-		{"POST /_emu/clock", `{"advance": "1h"}`}, {"GET /_emu/info", ""},
+		{"POST /_emu/clock", `{"advance": "1h"}`}, {"GET /_emu/info", ""}, {"GET /_emu/faults", ""}, {"PUT /_emu/faults", `{"faults": [{"kind": "latency", "op": "*", "delay": "1ms"}]}`},
 	}
 	var all sync.WaitGroup
 	for i := range 40 * len(calls) {

@@ -22,6 +22,19 @@ const Undeclared = "*"
 // Place shows a JSON pointer without the names that nothing declares. The number of an item goes too: it can be the name of
 // a field, such as the id of an account.
 func Place(at string, declared map[string]bool) string {
+	for _, part := range []string{"body/variables", "body/query"} { // of a GraphQL request
+		if below, ok := strings.CutPrefix(at, part+"/"); ok {
+			first := ""
+			if part == "body/query" { // a line and a column, or a field with its argument
+				first, below, ok = strings.Cut(below, "/")
+				first = "/" + first
+			}
+			if !ok {
+				return at
+			}
+			return part + first + Place("/"+below, declared)
+		}
+	}
 	if !strings.HasPrefix(at, "/") {
 		return at
 	}

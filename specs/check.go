@@ -24,7 +24,7 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 	}
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	docs := map[string]*openAPI{}
+	docs := map[string]source{}
 	for _, spec := range plan.Vendor.Specs {
 		err := d.notABranch(ctx, spec.URL) // spec pin would refuse it, also when nobody can tell
 		if moves, ok := errors.AsType[*BranchError](err); ok {
@@ -39,8 +39,11 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 		if sum := contract.Sum(data); sum != spec.SHA256 {
 			add("vendor.specs %s: %s has the SHA-256 %s, and the plan says %s", spec.ID, contract.ShowAddress(spec.URL), sum, spec.SHA256)
 		}
-		if docs[spec.ID], err = document(data); err != nil {
+		if docs[spec.ID], err = read(data); err != nil {
 			return fmt.Errorf("%s: %w", contract.ShowAddress(spec.URL), err)
+		}
+		if format := docs[spec.ID].format(); format != spec.Format {
+			add("vendor.specs %s: %s has the format %s, and the plan says %s", spec.ID, contract.ShowAddress(spec.URL), format, spec.Format)
 		}
 	}
 	operations := map[string]contract.ManifestOperation{}
@@ -48,21 +51,59 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 	for _, op := range plan.Emulator.Operations {
 		operations[op.ID] = op
 		doc := docs[op.Spec]
-		found, ok := doc.operations[op.ID]
-		if !ok {
-			add("operation %s: is not in the specification %s%s", op.ID, op.Spec, likely(doc.near(op.ID)))
+		if what, ok := doc.offers(op.ScopeOperation); !ok {
+			if what != op.ID {
+				what = op.ID + ": " + what
+			}
+			near := ""
+			switch d := doc.(type) {
+			case *openAPI:
+				near = likely(d.near(op.ID))
+			case *protobuf:
+				near = d.near(op.ID)
+			}
+			add("operation %s: is not in the specification %s%s", what, op.Spec, near)
 			continue
 		}
-		if op.Use != contract.UseAuth && !slices.Contains(op.Errors, http.StatusUnauthorized) && !found.declares(http.StatusUnauthorized) {
+		if p, isProtobuf := doc.(*protobuf); isProtobuf {
+			if err := p.fits(op.ID); err != nil {
+				add("operation %s: %v", op.ID, err)
+				continue
+			}
+		}
+		if op.Use != contract.UseAuth && !slices.Contains(op.Errors, http.StatusUnauthorized) && !doc.declares(op.ID, http.StatusUnauthorized) {
 			refuses = append(refuses, op.ID)
 		}
 		for _, status := range op.Errors {
-			if op.ErrorDocs == "" && !found.declares(status) {
+			if op.ErrorDocs == "" && !doc.declares(op.ID, status) {
 				add("operation %s: the specification does not list the error %d, so errorDocs has to say where it is documented", op.ID, status)
 			}
 		}
 	}
-	if len(refuses) > 0 {
+	for _, spec := range plan.Vendor.Specs {
+		g, isGraphQL := docs[spec.ID].(*graphQL)
+		if !isGraphQL {
+			continue
+		}
+		var scope []contract.ScopeOperation
+		for _, op := range plan.Emulator.Operations {
+			if op.Spec == spec.ID {
+				scope = append(scope, op.ScopeOperation)
+			}
+		}
+		data, err := g.index()
+		if err != nil {
+			return err
+		}
+		index, err := contract.ParseIndex(spec.ID, data)
+		if err != nil {
+			return err
+		}
+		for _, text := range Unlisted(index, scope) {
+			note(text)
+		}
+	}
+	if len(refuses) > 0 && len(plan.Vendor.Auth) > 0 { // or else there is no wrong credential
 		note(fmt.Sprintf("neither the plan nor the specification has the error 401 for %s. The conformance suite tries a wrong credential, the emulator answers 401, and the run fails for a status that nobody declares: when the vendor answers so, add 401 to their errors, with errorDocs", strings.Join(refuses, ", ")))
 	}
 	for _, subject := range plan.Subjects {
@@ -71,7 +112,17 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 			if len(field.From) != 1 || first == "collection_status" || contract.IsGraphQL(field.From[0]) {
 				continue // the plugin makes collection_status itself
 			}
-			doc := docs[operations[field.From[0]].Spec]
+			from := operations[field.From[0]]
+			if p, isProtobuf := docs[from.Spec].(*protobuf); isProtobuf && p.Method(from.ID) != nil {
+				if err := p.answers(from.ID, rest); err != nil {
+					add("subject %s: %s: %v", subject.Type, field.Path, err)
+				}
+				continue
+			}
+			doc, isOpenAPI := docs[from.Spec].(*openAPI)
+			if !isOpenAPI {
+				continue // reported above
+			}
 			op, ok := doc.operations[field.From[0]]
 			if !ok {
 				continue // reported above
@@ -87,9 +138,15 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 	return nil
 }
 
-// declares tells whether the specification lists a status for the operation.
-func (op operation) declares(status int) bool {
-	responses := object(op.object["responses"])
+func (d *openAPI) format() string { return contract.FormatOpenAPI }
+
+func (d *openAPI) offers(op contract.ScopeOperation) (what string, ok bool) {
+	_, ok = d.operations[op.ID]
+	return op.ID, ok
+}
+
+func (d *openAPI) declares(id string, status int) bool {
+	responses := object(d.operations[id].object["responses"])
 	code := strconv.Itoa(status)
 	return responses[code] != nil || responses[code[:1]+"XX"] != nil || responses["default"] != nil
 }
@@ -194,7 +251,7 @@ func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, n
 		}
 	}
 	for name, pair := range map[string][2]any{
-		"auth": {have.Auth, want.Auth}, "requests": {have.Requests, want.Requests}, "faults": {have.Faults, want.Faults},
+		"auth": {have.Auth, want.Auth}, "authPending": {have.AuthPending, want.AuthPending}, "requests": {have.Requests, want.Requests}, "faults": {have.Faults, want.Faults},
 	} {
 		if !reflect.DeepEqual(pair[0], pair[1]) {
 			add("%s: %s is not as the plan gives it", contract.ScopeFile, name)

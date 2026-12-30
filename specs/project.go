@@ -1,6 +1,7 @@
 package specs
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -47,13 +48,15 @@ func Project(plan Plan, have *contract.Scope, operations *[]string) (*contract.S
 			out.Operations = append(out.Operations, old)
 		}
 	}
+	var pending []string
 	for _, a := range plan.Vendor.Auth {
-		if err := unsupportedFlow(a); err != nil {
+		if err := errors.Join(unsupportedFlow(a), unsupportedJWT(a)); err != nil {
 			return nil, err
 		}
 		if a.Exchange != "" {
 			if _, there := out.Operation(a.Exchange); !there {
-				continue // nothing could answer its exchange yet
+				pending = append(pending, a.Kind) // nothing could answer its exchange yet
+				continue
 			}
 			if out.Requests.TokenExchange == nil {
 				out.Requests.TokenExchange = map[string]string{}
@@ -61,6 +64,9 @@ func Project(plan Plan, have *contract.Scope, operations *[]string) (*contract.S
 			out.Requests.TokenExchange[a.Kind] = a.Exchange
 		}
 		out.Auth = append(out.Auth, a.Kind)
+	}
+	if len(out.Auth) == 0 {
+		out.AuthPending = pending
 	}
 	data, err := contract.JSON(out)
 	if err != nil {

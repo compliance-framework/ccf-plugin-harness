@@ -49,6 +49,9 @@ func TestDev(t *testing.T) {
 	go func() { done <- run(args, env{ctx: ctx, environ: os.Environ(), stdout: io.Discard, stderr: stderr}) }()
 	untilDevServes(t, stderr, done)
 	url := waitFor(t, stderr, regexp.MustCompile(`use (http://127\.0\.0\.1:\d+/) as the vendor's address`))
+	if want := " and " + url + "graphql for GraphQL, with the credentials in "; !strings.Contains(stderr.String(), want) {
+		t.Errorf("the address of GraphQL is not said: %s", stderr)
+	}
 	file := waitFor(t, stderr, regexp.MustCompile(`credentials in (\S+);`))
 	data, err := os.ReadFile(file)
 	if err != nil {

@@ -40,12 +40,17 @@
                 "type": "object",
                 "additionalProperties": {}
               },
+              "as": {
+                "description": "GraphQL: the stored name of a field that the answer has under another one, such as id: node_id for a resource with the schema of a REST API",
+                "type": "object",
+                "additionalProperties": {"type": "string"}
+              },
               "empty": {
                 "description": "The right answer has no object, such as that of a filter which nothing fits. Another case of the operation has to have objects",
                 "type": "boolean"
               },
               "fields": {
-                "description": "The values of fields beside the list, such as a count, by their name or their path",
+                "description": "The values of fields beside the list, such as a count, by their name or their path. protobuf: what the messages of a stream have beside their objects, by a path such as *.time, with a value for each object by its key",
                 "type": "object",
                 "additionalProperties": {}
               }
@@ -57,6 +62,18 @@
               {"type": "object", "additionalProperties": {}},
               {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": {}}}
             ]
+          },
+          "answers": {
+            "description": "REST: the parameters that lead to a status, or a list of such sets, for an answer that is right without a body to compare. They are put over params",
+            "type": "object",
+            "propertyNames": {"pattern": "^[2-5][0-9][0-9]$"},
+            "minProperties": 1,
+            "additionalProperties": {
+              "anyOf": [
+                {"type": "object", "additionalProperties": {}},
+                {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": {}}}
+              ]
+            }
           },
           "paginate": {
             "type": "object",

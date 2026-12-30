@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -26,12 +25,21 @@ import (
 func (d *driver[C]) statusCases(op contract.ScopeOperation, written contract.OperationCases) []testCase {
 	var out []testCase
 	for _, status := range d.errorsOf(op) {
-		if status == http.StatusUnauthorized || status == http.StatusNotFound && len(written.NotFound) > 0 {
+		if status == http.StatusUnauthorized || status == http.StatusNotFound && len(written.NotFound) > 0 || d.isAsked(op.ID, status) {
 			continue
 		}
 		c := d.refused(op, op.ID+"/error/"+strconv.Itoa(status), status, written.Params, []contract.Fault{{Kind: "status", Op: op.ID, Status: status}}, false)
 		if status == http.StatusNotFound {
-			c.notes = append(c.notes, "the 404 was played: without notFound in cases.yaml the handler is never asked for something that is not there")
+			judge := c.judge
+			c.judge = func(o *outcome) string {
+				switch {
+				case !d.isAnswer(op.ID, status):
+					o.notes = append(o.notes, "the 404 was played: without notFound in cases.yaml the handler is never asked for something that is not there")
+				case !slices.ContainsFunc(d.kinds(), func(kind string) bool { return d.leadsTo(op.ID, written.Params, status, kind) }): // or else the handler gave it too
+					o.notes = append(o.notes, "the 404 was played: no parameter leads to it, so the handler was not asked for it")
+				}
+				return judge(o)
+			}
 		}
 		out = append(out, c)
 	}
@@ -40,7 +48,7 @@ func (d *driver[C]) statusCases(op contract.ScopeOperation, written contract.Ope
 
 func (d *driver[C]) errorsOf(op contract.ScopeOperation) []int {
 	list := slices.Clone(op.Errors)
-	if c := d.codecs[op.Spec]; c != nil {
+	if c := d.spec(op); c != nil {
 		list = append(list, c.Errors(op.ID)...)
 	}
 	slices.Sort(list)
@@ -49,12 +57,13 @@ func (d *driver[C]) errorsOf(op contract.ScopeOperation) []int {
 
 // scopeFaults are the failures that the scope lists, short enough to wait for.
 func (d *driver[C]) scopeFaults(op string) []contract.Fault {
+	scoped, _ := d.folder.Scope.Operation(op)
 	var out []contract.Fault
 	for _, kind := range d.folder.Scope.Faults {
 		switch kind {
 		case contract.FaultRateLimit:
 			out = append(out, contract.Fault{Kind: kind, Op: op, Times: 1, ResetIn: "1s"})
-			if limits := d.folder.Config.RateLimit; limits != nil && limits.Secondary != nil {
+			if limits := d.folder.Config.RateLimit; limits != nil && limits.Secondary != nil && d.protos[scoped.Spec] == nil { // which has a form over HTTP only
 				out = append(out, contract.Fault{Kind: "secondary-rate-limit", Op: op, Times: 1, RetryAfter: "1s"})
 			}
 		case contract.FaultServerError:
@@ -65,13 +74,12 @@ func (d *driver[C]) scopeFaults(op string) []contract.Fault {
 }
 
 // parameterCases tries the parameters that params leaves out, and wrong values for all of them.
-func (d *driver[C]) parameterCases(codec *openapi.Codec, op contract.ScopeOperation, params map[string]any) []testCase {
+func (d *driver[C]) parameterCases(codec specification, op contract.ScopeOperation, params map[string]any) []testCase {
 	var out []testCase
-	paging := d.pagingOf(op)
 	for _, p := range codec.Params(op.ID) {
 		requests := d.requestsWith(op.ID, p, params)
 		// The kit makes the cursors, and the ids are the items'. The case paginated gets both from the pages.
-		if !p.Required && len(requests) > 0 && p.Name != paging.Cursor && p.Name != paging.LastID {
+		if !p.Required && len(requests) > 0 && !d.isCursor(op, p.Name) {
 			out = append(out, testCase{id: op.ID + "/optional/" + p.Name, op: op.ID,
 				run: func(ctx context.Context, c *caller) error {
 					var err error
@@ -79,7 +87,7 @@ func (d *driver[C]) parameterCases(codec *openapi.Codec, op contract.ScopeOperat
 						before := len(c.sent())
 						if c.reads(op.ID, p.Name) {
 							_, err = c.call(ctx, op.ID, request)
-							if _, was := statusOf(codec, op.ID, request, p.Name, d.callsOf(op, c.sent()[before:])); was {
+							if _, was := d.callWith(op, request, p.Name, callsOf(op.ID, c.sent()[before:])); was {
 								continue
 							}
 						}
@@ -93,11 +101,15 @@ func (d *driver[C]) parameterCases(codec *openapi.Codec, op contract.ScopeOperat
 					}
 					_, calls := o.of(op.ID)
 					for _, request := range requests {
-						switch status, was := statusOf(codec, op.ID, request, p.Name, calls); {
+						switch call, was := d.callWith(op, request, p.Name, calls); {
 						case !was:
 							return fmt.Sprintf("the value %s was never sent: %s", said.Value(request[p.Name]), errorText(o.err))
-						case status >= http.StatusBadRequest:
-							return fmt.Sprintf("the value %s is refused with the status %d", said.Value(request[p.Name]), status)
+						case call.failed() && !d.leadsTo(op.ID, request, call.status, d.kinds()[0]) && !d.leadsTo(op.ID, params, call.status, d.kinds()[0]):
+							refused := fmt.Sprintf("the value %s is refused with %s", said.Value(request[p.Name]), call.what())
+							if d.isAnswer(op.ID, call.status) {
+								refused += ". When that is right, answers lists this value under it"
+							}
+							return refused
 						}
 					}
 					return ""
@@ -108,16 +120,23 @@ func (d *driver[C]) parameterCases(codec *openapi.Codec, op contract.ScopeOperat
 				run: func(ctx context.Context, c *caller) error {
 					var err error
 					for _, value := range p.Invalid {
-						_, failed := c.raw(ctx, op.ID, merged(params, map[string]any{p.Name: value}))
-						if _, isAnswer := errors.AsType[statusError](failed); !isAnswer { // which is what the case is for
-							err = errors.Join(err, failed)
+						_, failed := c.raw(ctx, op.ID, with(params, p, value))
+						if err == nil && !isAnswer(failed) { // which is what the case is for
+							err = failed // the first one says why, and the others mostly say the same
 						}
 					}
 					return err
 				},
-				judge: func(o *outcome) string { return d.invalid(codec, op, p, o) }})
+				judge: func(o *outcome) string { return d.invalid(op, p, o) }})
 		}
 	}
+	return out
+}
+
+// with gives a request another value for a parameter, which takes the place of another member of its oneof.
+func with(params map[string]any, p codec.Param, value any) map[string]any {
+	out := merged(params, map[string]any{p.Name: value})
+	maps.DeleteFunc(out, func(name string, _ any) bool { return slices.Contains(p.Or, name) })
 	return out
 }
 
@@ -127,7 +146,7 @@ func (d *driver[C]) parameterCases(codec *openapi.Codec, op contract.ScopeOperat
 func (d *driver[C]) requestsWith(op string, p openapi.Param, params map[string]any) []map[string]any {
 	var out []map[string]any
 	for _, value := range p.Valid {
-		out = append(out, merged(params, map[string]any{p.Name: value}))
+		out = append(out, with(params, p, value))
 	}
 	for _, file := range d.files {
 		value, there := file.Operations[op].Params[p.Name]
@@ -144,54 +163,74 @@ func (d *driver[C]) isUnchecked(op, name string) bool {
 }
 
 // untried lists what no case gives a value for, and that nothing else in the result tells of.
-func (d *driver[C]) untried(codec *openapi.Codec, op contract.ScopeOperation) []string {
-	return slices.DeleteFunc(codec.Untried(op.ID), func(at string) bool {
+func (d *driver[C]) untried(codec specification, op contract.ScopeOperation) []string {
+	out := slices.DeleteFunc(codec.Untried(op.ID), func(at string) bool {
 		name, isQuery := strings.CutPrefix(at, "query/")
-		written := slices.ContainsFunc(d.files, func(f caseFile) bool { _, there := f.Operations[op.ID].Params[name]; return there })
+		written := slices.ContainsFunc(d.files, func(f caseFile) bool { return f.Operations[op.ID].Has(name) })
 		return isQuery && (written || d.isPage(op, name) || d.isUnchecked(op.ID, name))
 	})
-}
-
-// statusOf finds the call in whose query a parameter is as a request has to have it, and gives its status: the
-// one that was taken when there is one.
-func statusOf(codec *openapi.Codec, op string, request map[string]any, name string, calls []exchange) (status int, was bool) {
-	built, err := codec.Build(op, request)
-	if err != nil {
-		return 0, false
-	}
-	want, err := url.ParseQuery(built.RawQuery)
-	if err != nil {
-		return 0, false
-	}
-	for _, call := range calls {
-		if slices.Equal(call.query[name], want[name]) && (!was || call.status < status) {
-			status, was = call.status, true
-		}
-	}
-	return status, was
-}
-
-// callsOf leaves out the calls of other operations, while a case runs: a client can ask for the details of what it lists.
-func (d *driver[C]) callsOf(op contract.ScopeOperation, calls []exchange) []exchange {
-	var out []exchange
-	for _, call := range calls {
-		route, path := d.routes.Find("", call.sent.URL.EscapedPath())
-		if route != nil && route.Codec.Identify(&codec.Request{Method: call.sent.Method, Path: path, RawQuery: call.sent.URL.RawQuery, Header: call.sent.Header}).Op == op.ID {
-			out = append(out, call)
+	if d.codecs[op.Spec] == nil {
+		for i := range out {
+			out[i] = strings.TrimPrefix(out[i], "query/") // an argument, or a field of a message, is in no query of an address
 		}
 	}
 	return out
 }
 
+// sender is a specification whose parameters stand in the body of a request.
+type sender interface {
+	Sent(op string, req *codec.Request, name string) (value any, was bool)
+}
+
+// callWith finds the call in which a parameter is as a request has to have it: the one that was taken when there is one.
+func (d *driver[C]) callWith(op contract.ScopeOperation, request map[string]any, name string, calls []exchange) (found exchange, was bool) {
+	c := d.spec(op)
+	built, err := c.Build(op.ID, request)
+	if err != nil {
+		return exchange{}, false
+	}
+	want, err := url.ParseQuery(built.RawQuery)
+	if err != nil {
+		return exchange{}, false
+	}
+	has := func(call exchange) bool { return slices.Equal(call.query[name], want[name]) }
+	if s, ok := c.(sender); ok {
+		value, _ := s.Sent(op.ID, built, name)
+		has = func(call exchange) bool {
+			if call.request == nil { // the proxy refused it
+				return false
+			}
+			sent, was := s.Sent(op.ID, call.request, name)
+			return was && equalValue(sent, value)
+		}
+	}
+	for _, call := range calls {
+		if has(call) && (!was || call.status < found.status || found.failed() && !call.failed()) {
+			found, was = call, true
+		}
+	}
+	return found, was
+}
+
+// callsOf leaves out the calls of other operations: a client can ask for the details of what it lists.
+func callsOf(op string, calls []exchange) []exchange {
+	return slices.DeleteFunc(calls, func(call exchange) bool { return call.op != op })
+}
+
 // recovered wants of a client that met a failure what a plugin needs: an answer in the end, or an error. One
-// that takes the failure for an answer makes evidence out of nothing.
-func recovered(o *outcome, op string) string {
+// that takes the failure for an answer makes evidence out of nothing. isListed says which statuses are the answer to the
+// request, when the emulator was not told to give them.
+func recovered(o *outcome, op string, isListed func(status int) bool) string {
 	if reason := allOK(o, op); reason != "" {
 		return reason
 	}
-	_, calls := o.of(op)
-	if last := calls[len(calls)-1].status; last >= http.StatusBadRequest && o.err == nil {
-		return fmt.Sprintf("the client takes the status %d for an answer", last)
+	records, calls := o.of(op)
+	last, answer := calls[len(calls)-1], records[len(records)-1].Response
+	if isPlayed := answer == nil || answer.Fault; !isPlayed && isListed != nil && isListed(last.status) {
+		return ""
+	}
+	if last.failed() && o.err == nil {
+		return "the client takes " + last.what() + " for an answer"
 	}
 	return ""
 }
@@ -199,8 +238,26 @@ func recovered(o *outcome, op string) string {
 // isPage tells whether the case paginated shows what a parameter does: its size, and the one that leads to the
 // next page. Where a list has two of those, the other one is a parameter as any.
 func (d *driver[C]) isPage(op contract.ScopeOperation, name string) bool {
-	paging := d.pagingOf(op)
-	return name != "" && (name == paging.Name() || name == paging.Size)
+	return name != "" && slices.ContainsFunc(d.pagings(op), func(p openapi.Paging) bool { return name == p.Name() || name == p.Size })
+}
+
+// isCursor tells whether a parameter holds what the page before gave.
+func (d *driver[C]) isCursor(op contract.ScopeOperation, name string) bool {
+	return slices.ContainsFunc(d.pagings(op), func(p openapi.Paging) bool { return name == p.Cursor || name == p.LastID })
+}
+
+// pagings are the ways through the lists of an operation that its cases go through page by page.
+func (d *driver[C]) pagings(op contract.ScopeOperation) []openapi.Paging {
+	if d.graphs[op.Spec] == nil {
+		return []openapi.Paging{d.pagingOf(op, nil)}
+	}
+	var out []openapi.Paging
+	for _, file := range d.files {
+		if written := file.Operations[op.ID]; written.Paginate != nil {
+			out = append(out, d.pagingOf(op, pageExpect(written)))
+		}
+	}
+	return out
 }
 
 // effectCases show for the parameters of the written cases that the emulator looks at them: that an answer has other
@@ -209,7 +266,7 @@ func (d *driver[C]) isPage(op contract.ScopeOperation, name string) bool {
 // filters the same parameter can change nothing. An error without the parameter shows nothing of its value. A
 // parameter that is listed as unchecked is written only to have a value that is right.
 func (d *driver[C]) effectCases(op contract.ScopeOperation) []testCase {
-	codec := d.codecs[op.Spec]
+	codec := d.spec(op)
 	if codec == nil {
 		return nil
 	}
@@ -233,30 +290,41 @@ func (d *driver[C]) effectCases(op contract.ScopeOperation) []testCase {
 			run: func(ctx context.Context, c *caller) error {
 				call := func(params map[string]any) (exchange, error) {
 					from := len(c.sent())
-					_, err := c.call(ctx, op.ID, params)
+					out, err := c.call(ctx, op.ID, params)
 					spans, errs = append(spans, [2]int{from, len(c.sent())}), append(errs, err)
-					if calls := d.callsOf(op, c.sent()[from:]); len(calls) > 0 {
-						return calls[len(calls)-1], err
+					if calls := callsOf(op.ID, c.sent()[from:]); len(calls) > 0 {
+						last := calls[len(calls)-1]
+						last.given = out.Next
+						return last, err
 					}
 					return exchange{}, cmp.Or(err, errNoCall)
 				}
 				for i, pair := range pairs {
 					a, errA := call(pair[0].Params)
 					b, errB := call(pair[1].Params)
-					if errA != nil || errB != nil {
+					if errA != nil || errB != nil || a.failed() || b.failed() {
 						continue // the judge sees what it was
 					}
 					for side, answer := range []exchange{a, b} {
 						pair[side].Expect = d.placed(op, answer.status, pair[side].Expect)
 					}
 					made := len(spans)
-					reason, err := effect(p.Name, other, pair, a.body, b.body, func(side int) ([]byte, error) {
-						answer, err := call(pair[side].Params)
-						if err != nil {
-							err = ownError(errorText(err))
+					reason, err := effect(p.Name, other, func(side int, again bool) ([]any, error) {
+						answer := [2]exchange{a, b}[side]
+						if again {
+							var err error
+							if answer, err = call(pair[side].Params); err != nil {
+								return nil, ownError(errorText(err))
+							}
 						}
-						return answer.body, err
+						return d.objects(op, pair[side].Expect, answer)
 					})
+					if err == nil && reason != "" && (d.leadsOn(op, pair[0].Expect, a) || d.leadsOn(op, pair[1].Expect, b)) {
+						// What differs can be behind the first page.
+						reason, err = effect(p.Name, other, func(side int, _ bool) ([]any, error) {
+							return d.wholeList(op, pair[side], len(c.held[pair[side].Expect.Resource]), call)
+						})
+					}
 					spans, errs = spans[:made], errs[:made]
 					if reasons[i] = reason; err != nil {
 						reasons[i] = err.Error()
@@ -276,13 +344,15 @@ func (d *driver[C]) effectCases(op contract.ScopeOperation) []testCase {
 					switch {
 					case !called:
 						return fmt.Sprintf("the client did not make every call: %s", errorText(errs[i]))
-					case last.status >= http.StatusBadRequest && errs[i] == nil:
-						return fmt.Sprintf("the client takes the status %d for an answer", last.status)
-					case last.status/100 == 4 && last.status != http.StatusTooManyRequests && i%2 == 1 && i/2 >= complete:
+					case last.failed() && errs[i] == nil && !d.isAnswer(op.ID, last.status):
+						return "the client takes " + last.what() + " for an answer"
+					case last.refused() && i%2 == 1 && i/2 >= complete:
 						// the vendor wants the parameter, or another one in its place
 						if i/2 == 0 { // no other pair says more
 							reason = "without " + p.Name + " the answer is an error, which shows that it has to be there and not that its value has an effect: " + d.wayOut(codec, op.ID, p.Name)
 						}
+					case last.failed() && errs[i] == nil:
+						return "the client takes " + last.what() + " for an answer"
 					case errs[i] != nil:
 						return "the client has an error: " + errorText(errs[i])
 					case i%2 == 1:
@@ -333,14 +403,36 @@ func (d *driver[C]) withAnother(op, name string) [][2]contract.OperationCases {
 }
 
 // namesNothing tells whether a case asks for something that is not there by one parameter alone. Its answer 404
-// shows that the emulator looks at that one.
+// shows that the emulator looks at that one. So do two statuses under answers whose parameters differ in it alone.
 func (d *driver[C]) namesNothing(op, name string) bool {
+	return slices.ContainsFunc(d.kinds(), func(kind string) bool { return d.namesNothingWith(op, name, kind) })
+}
+
+// namesNothingWith is that with one kind of credential: two requests show something when they differ in nothing else.
+func (d *driver[C]) namesNothingWith(op, name, kind string) bool {
 	return slices.ContainsFunc(d.files, func(f caseFile) bool {
 		written := f.Operations[op]
-		return slices.ContainsFunc(written.NotFound, func(one map[string]any) bool {
-			changed := differ(written.Params, merged(written.Params, one))
-			return len(changed) == 1 && changed[0] == name
-		})
+		byStatus := map[string][]map[string]any{}
+		for code, list := range written.Answers {
+			status, _ := strconv.Atoi(code)
+			byStatus[code] = slices.DeleteFunc(slices.Clone(list), func(one map[string]any) bool { return !d.leadsTo(op, one, status, kind) })
+		}
+		if written.Expect != nil || len(written.Answers) == 0 { // or else params is one of these
+			byStatus["valid"] = []map[string]any{written.Params}
+		}
+		for _, one := range written.NotFound {
+			byStatus["404"] = append(byStatus["404"], merged(written.Params, one))
+		}
+		for code, list := range byStatus {
+			for other, others := range byStatus {
+				for _, a := range list {
+					if code < other && slices.ContainsFunc(others, func(b map[string]any) bool { return slices.Equal(differ(a, b), []string{name}) }) {
+						return true
+					}
+				}
+			}
+		}
+		return false
 	})
 }
 
@@ -358,7 +450,7 @@ func differ(a, b map[string]any) []string {
 
 // wayOut says what to write for a parameter whose effect nothing shows, and for the required ones of the operation of which
 // the same is true, ready to copy.
-func (d *driver[C]) wayOut(codec *openapi.Codec, op, name string) string {
+func (d *driver[C]) wayOut(codec specification, op, name string) string {
 	written := d.files[0].Operations[op]
 	var list []map[string]any
 	for _, p := range codec.Params(op) {
@@ -403,8 +495,8 @@ func (d *driver[C]) isShown(op, name string) bool {
 
 // lastCall is the last one of an operation among some of the calls.
 func lastCall(o *outcome, op string, start, end int) (last exchange, called bool) {
-	for i := start; i < min(end, len(o.records), len(o.calls)); i++ {
-		if o.records[i].Op == op {
+	for i := start; i < min(end, len(o.calls)); i++ {
+		if o.calls[i].op == op {
 			last, called = o.calls[i], true
 		}
 	}
@@ -417,7 +509,7 @@ func lastCall(o *outcome, op string, start, end int) (last exchange, called bool
 func (d *driver[C]) effects() (missing []contract.CaseResult, unchecked []contract.UncheckedParam, unused map[string][]string) {
 	unchecked, unused = []contract.UncheckedParam{}, map[string][]string{}
 	for _, op := range d.folder.Scope.Operations {
-		codec := d.codecs[op.Spec]
+		codec := d.spec(op)
 		if codec == nil || d.untriedOps[op.ID] {
 			continue
 		}
@@ -465,7 +557,7 @@ func (d *driver[C]) effects() (missing []contract.CaseResult, unchecked []contra
 
 // invalid wants a violation of the request, for the parameter and nothing else, and an error of the
 // vendor. Which status that has is judged only where the vendor says it.
-func (d *driver[C]) invalid(codec *openapi.Codec, op contract.ScopeOperation, p openapi.Param, o *outcome) string {
+func (d *driver[C]) invalid(op contract.ScopeOperation, p openapi.Param, o *outcome) string {
 	var records []*contract.Record // without those of a token exchange
 	for _, r := range o.records {
 		if r.Op == op.ID {
@@ -484,6 +576,12 @@ func (d *driver[C]) invalid(codec *openapi.Codec, op contract.ScopeOperation, p 
 				return fmt.Sprintf("record %d: %s at %s: %s", r.Seq, f.Kind, f.At, f.Rule)
 			}
 		}
+		if d.graphs[op.Spec] != nil {
+			if reason := invalidAnswer(r); reason != "" {
+				return reason
+			}
+			continue
+		}
 		if r.Response == nil || r.Response.Status/100 != 4 {
 			return fmt.Sprintf("record %d: the emulator takes a value that the specification forbids", r.Seq)
 		}
@@ -494,6 +592,9 @@ func (d *driver[C]) invalid(codec *openapi.Codec, op contract.ScopeOperation, p 
 // others says what became of the calls in a case that are of no operation, or of another one than it is about.
 func others(o *outcome, op string) string {
 	var out []string
+	if o.past {
+		out = append(out, "calls came past e.Transport, which a client over REST needs in its http.Client: for Google's libraries by option.WithHTTPClient, and then it signs in by itself")
+	}
 	for _, r := range o.records {
 		if what := fmt.Sprintf("%s %s ended as %s", r.Request.Method, r.Request.Path, cmp.Or(string(r.Verdict), r.Error)); r.Op != op && !slices.Contains(out, what) {
 			out = append(out, what)
@@ -513,5 +614,11 @@ func (d *driver[C]) planned(r *contract.Record, f contract.Finding) bool {
 	if r.Case == unsignedCase(r.Op) {
 		return f.Kind == contract.ReqAuthShape && f.At == "header/authorization"
 	}
-	return strings.HasPrefix(r.Case, r.Op+"/invalid/") && f.Kind == contract.ReqParamInvalid
+	if d.takesJWTsOnly() && r.Case == r.Op+"/error/401" {
+		return f.Kind == contract.ReqAuthShape && f.At == "header/authorization"
+	}
+	if op, _ := d.folder.Scope.Operation(r.Op); d.protos[op.Spec] != nil {
+		return isInvalid(r, f)
+	}
+	return strings.HasPrefix(r.Case, r.Op+"/invalid/") && (f.Kind == contract.ReqParamInvalid || f.Kind == contract.ReqVariableInvalid)
 }

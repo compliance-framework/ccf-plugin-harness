@@ -37,7 +37,7 @@ func changedCases(pairs ...string) func(*conformance.Suite[client]) {
 // changedBaseline is the reference emulator with another baseline.
 func changedBaseline(t *testing.T, old, text string) fs.FS {
 	t.Helper()
-	files, ok := cut(t, 5).(fstest.MapFS)
+	files, ok := cut(t, 7).(fstest.MapFS)
 	const name = "scenarios/baseline.yaml"
 	if !ok || !strings.Contains(string(files[name].Data), old) {
 		t.Fatalf("%s is not in the baseline", old)
@@ -48,6 +48,7 @@ func changedBaseline(t *testing.T, old, text string) fs.FS {
 
 // What only somebody sees who follows the pages, because every single one is right by the specification.
 func TestListsThatAreFollowed(t *testing.T) {
+	t.Parallel()
 	turn := 0
 	for name, tc := range map[string]struct {
 		op     string
@@ -67,6 +68,7 @@ func TestListsThatAreFollowed(t *testing.T) {
 		}), "teams/list/paginated", "the order of the list changes"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s := ofRefemu()
 			s.Register = with(tc.op, tc.change)
 			if _, fails, _ := execute(t, s); !strings.Contains(fails[tc.want], tc.reason) {
@@ -87,6 +89,7 @@ func TestListsThatAreFollowed(t *testing.T) {
 
 // What is wrong in the suite itself.
 func TestWrongSuitesOfLists(t *testing.T) {
+	t.Parallel()
 	cases := changedCases
 	call := func(change func(binding) binding, op string) func(*conformance.Suite[client]) {
 		return func(s *conformance.Suite[client]) { s.Bindings[op] = change(s.Bindings[op]) }
@@ -102,7 +105,7 @@ func TestWrongSuitesOfLists(t *testing.T) {
 				out.Next = "1"
 				return out, err
 			}
-		}, "teams/list"), "teams/list/paginated", "the client has an error: the list does not end"},
+		}, "teams/list"), "teams/list/paginated", "the driver stopped after 16 pages, and the last one still leads on: they have 32 objects together, and the emulator holds 5, for which 3 pages are enough"},
 		"an error on a later page": {call(func(b binding) binding {
 			return func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
 				out, err := b(ctx, c, in)
@@ -112,10 +115,14 @@ func TestWrongSuitesOfLists(t *testing.T) {
 				return out, err
 			}
 		}, "teams/list"), "teams/list/paginated", "the client has an error: lost"},
-		"objects of another kind": {func(s *conformance.Suite[client]) { s.Contract = changedBaseline(t, "role: admin", "role: member") }, "orgs/list-members/paginated", "that expect would hold"},
-		"no pages":                {cases("    paginate: { pageSize: 2, repeat: 5, resource: team }\n", ""), "teams/list/paginated", "cases.yaml has no paginate"},
+		"objects of another kind": {func(s *conformance.Suite[client]) { s.Contract = changedBaseline(t, "role: admin", "role: member") }, "orgs/list-members/paginated",
+			"for the resource member that expect would hold, to make more objects from. It needs one with repeat: 1 or more, {{n}} in its key (login), the parent that expect has and the values of where. No entry with repeat has these values"},
+		"objects of another parent": {func(s *conformance.Suite[client]) {
+			s.Contract = changedBaseline(t, "parent: example-org\n      repeat: 3\n      object:\n        slug", "parent: other-org\n      repeat: 3\n      object:\n        slug")
+		}, "teams/list/paginated", "It needs one with repeat: 1 or more, {{n}} in its key (slug) and the parent that expect has. The entry with repeat has another parent"},
+		"no pages": {cases("    paginate: { pageSize: 2, repeat: 5, resource: team }\n", ""), "teams/list/paginated", "cases.yaml has no paginate"},
 		"a resource without a repeat": {cases("paginate: { pageSize: 2, repeat: 5, resource: team }", "paginate: { pageSize: 2, repeat: 5, resource: content }"),
-			"teams/list/paginated", "the baseline has no entry with repeat"},
+			"teams/list/paginated", "the baseline has no entry with repeat for the resource content that expect would hold, to make more objects from. It needs one with repeat: 1 or more, {{n}} in its key (repository, path) and the parent that expect has"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -131,7 +138,7 @@ func TestWrongSuitesOfLists(t *testing.T) {
 // respec is the reference emulator with other parameters of teams/list. change gets those of the specification.
 func respec(t *testing.T, change func([]any) []any) fstest.MapFS {
 	t.Helper()
-	files, ok := cut(t, 5).(fstest.MapFS)
+	files, ok := cut(t, 7).(fstest.MapFS)
 	if !ok {
 		t.Fatal("no files")
 	}
@@ -157,6 +164,7 @@ func without(name string) func(any) bool {
 
 // A vendor whose pages have one size has no parameter for it, and paginate says what the size is.
 func TestPagesOfOneSize(t *testing.T) {
+	t.Parallel()
 	files := respec(t, func(list []any) []any { return slices.DeleteFunc(list, without("per-page")) })
 	s := ofRefemu()
 	s.Contract = files

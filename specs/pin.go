@@ -43,14 +43,21 @@ func mismatch(format string, args ...any) error {
 // Pin writes the subset, the index and the lock again, together: of the source's specification, or of
 // every one in the lock when source is nil. A specification that the scope no longer uses goes.
 func (t *Tool) Pin(ctx context.Context, scope *contract.Scope, source *Source) error {
-	config, err := load(t.Dir, contract.ConfigFile, contract.ParseConfig)
-	if err != nil {
-		return err
-	}
 	lock, err := load(t.Dir, contract.LockFile, contract.ParseLock)
 	if errors.Is(err, fs.ErrNotExist) {
 		lock, err = &contract.Lock{APIVersion: "harness.ccf.dev/v1alpha1", Kind: "SpecLock", Specs: []contract.LockedSpec{}}, nil
 	}
+	if err != nil {
+		return err
+	}
+	known := lock.Specs
+	if source != nil { // it can have another format from now on
+		known = slices.DeleteFunc(slices.Clone(known), func(s contract.LockedSpec) bool { return s.ID == source.Spec })
+		if isProto(source.URL) {
+			known = append(known, contract.LockedSpec{ID: source.Spec, Format: contract.FormatProtobuf})
+		}
+	}
+	config, err := t.config(known)
 	if err != nil {
 		return err
 	}
@@ -74,13 +81,20 @@ func (t *Tool) Pin(ctx context.Context, scope *contract.Scope, source *Source) e
 		case !locked:
 			return fmt.Errorf("the specification %s is not pinned yet: give --spec %s, --url, --version and --licence", id, id)
 		}
+		address := old.Source.Address()
+		if source != nil {
+			address = source.URL
+		}
 		envelope, ok := config.Envelope(id)
-		if !ok && !config.ErrorEnvelopes[id].None {
+		if !isProto(address) && !ok && !config.ErrorEnvelopes[id].None {
 			return fmt.Errorf("%s has no error envelope for %s: name its schema and template, or say none: true", contract.ConfigFile, id)
 		}
 		spec, derived, err := t.pin(ctx, id, old, source, wanted[id], envelope.Schema)
 		if err != nil {
 			return err
+		}
+		if err := config.ErrorEnvelopes[id].Fits(spec.Format); err != nil {
+			return fmt.Errorf("%s: errorEnvelopes.%s: %w", contract.ConfigFile, id, err)
 		}
 		specs = append(specs, spec)
 		written[spec.Index.Path] = derived.Index
@@ -95,7 +109,27 @@ func (t *Tool) Pin(ctx context.Context, scope *contract.Scope, source *Source) e
 			written[spec.Licence.Text.Path] = derived.Licence
 		}
 	}
+	if err := config.Check(contract.ConfigFile, formatsOf(specs)); err != nil {
+		return err
+	}
 	return t.write(lock.Specs, specs, written, dropped)
+}
+
+// config reads harness.yaml. What depends on the format of a specification that is not in the lock yet is left open.
+func (t *Tool) config(known []contract.LockedSpec) (*contract.Config, error) {
+	return load(t.Dir, contract.ConfigFile, func(name string, data []byte) (*contract.Config, error) {
+		return contract.ParseConfigOf(name, data, formatsOf(known))
+	})
+}
+
+func formatsOf(specs []contract.LockedSpec) contract.FormatOf {
+	return func(id string) string {
+		i := slices.IndexFunc(specs, func(s contract.LockedSpec) bool { return s.ID == id })
+		if i < 0 {
+			return ""
+		}
+		return specs[i].Format
+	}
 }
 
 // pin downloads one specification and derives its files. source is nil for one that stays as the lock
@@ -141,6 +175,11 @@ func (t *Tool) pin(ctx context.Context, id string, old contract.LockedSpec, sour
 		derived.Licence, err = t.licence(ctx, &spec, source)
 		if _, isGitHub := parseGitHub(spec.Source.URL); err == nil && spec.Source.URL != "" && spec.Source.Revision == "" && !isGitHub {
 			t.Note(moves(spec))
+		}
+		if err == nil && spec.Vendored && spec.Format == contract.FormatProtobuf {
+			if text := unlicensed(spec, derived.Subset); text != "" {
+				t.Note(text)
+			}
 		}
 	} else {
 		derived.Licence, err = t.lockedText(ctx, old)

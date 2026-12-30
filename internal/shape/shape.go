@@ -33,8 +33,11 @@ type node struct {
 	keys   string  // map: the rule of its keys
 	items  *node   // array, and map: what it holds
 
-	nonempty, unique bool // array
-	single           bool // array: one item alone stands for a list with it
+	nonempty bool // array, and map
+	unique   bool // array
+	single   bool // array: one item alone stands for a list with it
+
+	scalar bool // any: a text, a number or a boolean
 
 	rule     string   // string
 	enum     []string // string
@@ -45,6 +48,8 @@ type node struct {
 type field struct {
 	name     string
 	required bool
+	unless   string   // the field in whose absence this one is required
+	with     []string // of which that field needs one beside it to stand for this one
 	node     *node
 }
 
@@ -55,7 +60,11 @@ type field struct {
 //	enum:"read|auth"        the values, in the same places
 //	min:"1" max:"9"         the limits of an integer, in the same places
 //	list:"nonempty unique"  for a list; single: one item alone will do as well
+//	of:"scalar"             for a value of any type, or a map of them: a text, a number, or true or false
 //	keys:"slug"             the rule of a map's keys
+//	map:"nonempty"          for a map
+//	unless:"extends"        required when the object does not have that field; for one with omitempty or omitzero
+//	with:"faults|auth"      beside unless: that field needs one of these too, which is no empty list
 //	doc:"..."               what the field means
 func describe(t reflect.Type, tag reflect.StructTag) *node {
 	n := &node{}
@@ -63,6 +72,7 @@ func describe(t reflect.Type, tag reflect.StructTag) *node {
 	case t == reflect.TypeFor[time.Time]():
 		n.kind, n.time = stringKind, true
 	case t == reflect.TypeFor[json.RawMessage]() || t.Kind() == reflect.Interface:
+		n.scalar = tag.Get("of") == "scalar"
 		return n
 	case t.Kind() == reflect.Pointer:
 		n = describe(t.Elem(), tag)
@@ -83,7 +93,7 @@ func describe(t reflect.Type, tag reflect.StructTag) *node {
 			child.doc = f.Tag.Get("doc")
 			required := options != "omitempty" && options != "omitzero"
 			child.nullable = required && f.Type.Kind() == reflect.Pointer
-			n.fields = append(n.fields, field{name, required, child})
+			n.fields = append(n.fields, field{name, required, f.Tag.Get("unless"), strings.FieldsFunc(f.Tag.Get("with"), func(r rune) bool { return r == '|' }), child})
 		}
 	case t.Kind() == reflect.Slice:
 		n.kind, n.items = arrayKind, describe(t.Elem(), tag)
@@ -91,7 +101,9 @@ func describe(t reflect.Type, tag reflect.StructTag) *node {
 		n.unique = strings.Contains(tag.Get("list"), "unique")
 		n.single = strings.Contains(tag.Get("list"), "single")
 	case t.Kind() == reflect.Map:
-		n.kind, n.items, n.keys = objectKind, describe(t.Elem(), tag), tag.Get("keys")
+		n.keys, n.nonempty = tag.Get("keys"), tag.Get("map") == "nonempty"
+		inside := strings.Replace(strings.Replace(string(tag), `keys:"`+n.keys+`"`, "", 1), `map:"nonempty"`, "", 1) // a map in it has rules of its own
+		n.kind, n.items = objectKind, describe(t.Elem(), reflect.StructTag(inside))
 	case t.Kind() == reflect.String:
 		n.kind, n.rule = stringKind, tag.Get("rule")
 		if e := tag.Get("enum"); e != "" {
@@ -147,12 +159,19 @@ func (n *node) check(v any, at string) []Problem {
 		return []Problem{{at, fmt.Sprintf(format, args...)}}
 	}
 	if v == nil {
-		if n.nullable || n.kind == anyKind {
+		if n.nullable || n.kind == anyKind && !n.scalar {
 			return nil
 		}
 		return problem("must not be null")
 	}
 	switch n.kind {
+	case anyKind:
+		switch v.(type) {
+		case map[string]any, []any:
+			if n.scalar {
+				return problem("must be a text, a number, or true or false")
+			}
+		}
 	case objectKind:
 		m, ok := v.(map[string]any)
 		if !ok {
@@ -233,8 +252,11 @@ func (n *node) checkFields(m map[string]any, at string) []Problem {
 	for _, f := range n.fields {
 		if v, there := m[f.name]; there {
 			out = append(out, f.node.check(v, join(at, f.name))...)
-		} else if f.required {
+		} else if _, instead := m[f.unless]; f.required || f.unless != "" && !instead {
 			out = append(out, Problem{join(at, f.name), "is missing"})
+		} else if len(f.with) > 0 && !slices.ContainsFunc(f.with, func(name string) bool { return isThere(m[name]) }) {
+			last := len(f.with) - 1
+			out = append(out, Problem{join(at, f.name), fmt.Sprintf("is missing, and so are %s and %s: %s alone changes nothing", strings.Join(f.with[:last], ", "), f.with[last], f.unless)})
 		}
 	}
 	for _, k := range sorted(m) {
@@ -245,7 +267,15 @@ func (n *node) checkFields(m map[string]any, at string) []Problem {
 	return out
 }
 
+func isThere(v any) bool {
+	list, isList := v.([]any)
+	return v != nil && (!isList || len(list) > 0)
+}
+
 func (n *node) checkMap(m map[string]any, at string) []Problem {
+	if n.nonempty && len(m) == 0 {
+		return []Problem{{at, "must not be empty"}}
+	}
 	var out []Problem
 	for _, k := range sorted(m) {
 		if n.keys != "" && !Accepts(n.keys, k) {

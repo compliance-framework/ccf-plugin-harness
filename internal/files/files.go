@@ -87,10 +87,10 @@ func (e *ForeignError) Error() string {
 }
 
 // Replace writes files of the harness in the place of those that it wrote before. It looks at all of them first: when one
-// is somebody else's it gives a ForeignError and has written none. One that is empty has nothing to lose. The last one is
-// written last.
+// is somebody else's it gives a ForeignError and has written none. One that is empty has nothing to lose. One that is as it
+// should be stays. The last one is written last.
 func Replace(dir string, list ...Own) error {
-	seen := map[string]bool{}
+	seen, right := map[string]bool{}, map[string]bool{}
 	for _, own := range list {
 		if seen[own.Name] {
 			return fmt.Errorf("%s: two files would have this name", filepath.Join(dir, own.Name))
@@ -106,8 +106,14 @@ func Replace(dir string, list ...Own) error {
 		if len(have) > 0 && (own.Known == nil || !own.Known(have)) {
 			return &ForeignError{File: filepath.Join(dir, own.Name)}
 		}
+		if info, err := os.Lstat(filepath.Join(dir, own.Name)); err == nil && info.Mode() == own.Perm {
+			right[own.Name] = bytes.Equal(have, own.Data)
+		}
 	}
 	for _, own := range list {
+		if right[own.Name] {
+			continue
+		}
 		if err := Write(dir, own.Name, own.Data, own.Perm); err != nil {
 			return err
 		}

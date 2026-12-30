@@ -2,10 +2,7 @@ package openapi
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"slices"
@@ -162,14 +159,15 @@ func (c *Codec) CheckRequest(req *codec.Request, m codec.Match) []codec.Finding 
 	}
 	f := &findings{}
 	isToken := op.exchange == contract.AuthOAuth2 && c.signIn.Token != nil
-	if !isToken {
+	forJWT := op.exchange == contract.AuthJWTBearer && c.signIn.JWT != nil
+	if !isToken && !forJWT {
 		f.list = codec.CheckAuth(codec.WithParams(req.Header, req.RawQuery, c.signIn), c.signIn, m.Op, op.exchange != "")
 	}
 	f.checkSlash(op, req.Path)
 	c.checkParameters(f, op, req, m)
 	c.checkBody(f, op, req)
 	for i := range f.list {
-		if one := &f.list[i]; m.Op == contract.TokenOperation && one.Kind == contract.ReqContentType {
+		if one := &f.list[i]; m.Op == contract.TokenOperation && isToken && one.Kind == contract.ReqContentType {
 			one.Rule += "; bodies under oauth2 in " + contract.ConfigFile + " says whether the vendor takes a form, JSON or both: [form, json]"
 		}
 	}
@@ -179,6 +177,9 @@ func (c *Codec) CheckRequest(req *codec.Request, m codec.Match) []codec.Finding 
 				f.list = append(f.list, one)
 			}
 		}
+	}
+	if forJWT {
+		f.list = append(f.list, codec.CheckAssertionRequest(req, c.signIn.JWT)...)
 	}
 	return f.list
 }
@@ -201,7 +202,7 @@ func (c *Codec) checkBody(f *findings, op *operation, req *codec.Request) {
 	if !ok || !isJSON || media.Schema == nil {
 		return
 	}
-	value, err := decode(req.Body)
+	value, err := codec.Decode(req.Body)
 	if err != nil {
 		f.add(contract.ReqBodyInvalid, "body", "is not JSON")
 		return
@@ -230,19 +231,6 @@ func (f *findings) media(kind string, h http.Header, declared openapi3.Content) 
 		return nil, false, false
 	}
 	return media, name == "application/json" || strings.HasSuffix(name, "+json"), true
-}
-
-func decode(data []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("there is something after the value")
-	}
-	return v, nil
 }
 
 // validationOptions are for the parts of the library that judge a whole message.

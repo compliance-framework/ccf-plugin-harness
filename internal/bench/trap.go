@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/compliance-framework/ccf-plugin-harness/internal/google"
 )
 
 // trap is where the clients of this process go that use neither an emulator's address nor its transport. It
@@ -33,8 +36,13 @@ var theTrap = &trap{watched: map[*Bench]bool{}}
 // It has to come before the first request of the process. When it is too late it says so, because nothing
 // would hold such a client back.
 func (b *Bench) Enclose() error {
-	if err := SetTrap(); err != nil {
+	if err := setTrap(); err != nil {
 		return err
+	}
+	if b.Folder.UsesProtobuf() {
+		if err := forgetOtherEmulators(); err != nil {
+			return err
+		}
 	}
 	theTrap.mu.Lock()
 	defer theTrap.mu.Unlock()
@@ -42,10 +50,41 @@ func (b *Bench) Enclose() error {
 	return nil
 }
 
-// SetTrap sets the trap without a bench, for a process that makes requests before its first one.
-func SetTrap() error {
+// forgetOtherEmulators takes away what would send a client of this process to the emulator of somebody else.
+func forgetOtherEmulators() error {
+	var err error
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); google.LeadsElsewhere(name) {
+			err = errors.Join(err, os.Unsetenv(name))
+		}
+	}
+	return err
+}
+
+// SetTrap sets the trap without a bench, for a process that makes requests before its first one. It has the process trust
+// the emulators' addresses too, which has to come before its first TLS connection.
+func SetTrap() error { return errors.Join(setTrap(), theCA.make()) }
+
+func setTrap() error {
 	theTrap.once.Do(func() { theTrap.err = theTrap.set() })
 	return theTrap.err
+}
+
+// mostTried is how many hosts Elsewhere names. The reports have all of them.
+const mostTried = 5
+
+// Elsewhere lists the hosts that came to the trap since Forget.
+func (b *Bench) Elsewhere() []string {
+	theTrap.mu.Lock()
+	defer theTrap.mu.Unlock()
+	return slices.Clone(b.tried)
+}
+
+// Forget begins the list of Elsewhere again.
+func (b *Bench) Forget() {
+	theTrap.mu.Lock()
+	defer theTrap.mu.Unlock()
+	b.tried = nil
 }
 
 func (p *trap) forget(b *Bench) {
@@ -66,6 +105,9 @@ func (p *trap) set() error {
 	values := map[string]string{"HTTPS_PROXY": p.address, "HTTP_PROXY": p.address, "ALL_PROXY": p.address, "NO_PROXY": "localhost,127.0.0.1,::1"}
 	for name, value := range values {
 		err = errors.Join(err, os.Setenv(name, value), os.Setenv(strings.ToLower(name), value))
+	}
+	for name, value := range google.Variables(l.Addr().String()) {
+		err = errors.Join(err, os.Setenv(name, value))
 	}
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {
 		t.Proxy = http.ProxyFromEnvironment
@@ -92,7 +134,14 @@ func (p *trap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for b := range p.watched {
-		b.escaped(b.Report.Escape(r.Method, r.Host, time.Now(), false))
+		host := r.Host
+		if google.AsksForMetadata(r) {
+			host = google.MetadataHost + ":80"
+		}
+		b.escaped(b.Report.Escape(r.Method, host, time.Now(), false))
+		if !slices.Contains(b.tried, host) && len(b.tried) < mostTried {
+			b.tried = append(b.tried, host)
+		}
 	}
 	w.WriteHeader(http.StatusForbidden)
 	_ = json.NewEncoder(w).Encode(map[string]string{"message": "harness: this call did not go to the emulator's address"})

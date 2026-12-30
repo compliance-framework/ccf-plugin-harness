@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -21,11 +22,13 @@ type Config struct {
 	APIKeyParams            []string                `json:"apiKeyParams,omitempty" list:"nonempty unique" rule:"text" doc:"The same for a key in the query: the names of its parameters"`
 	BasicAuth               BasicAuth               `json:"basicAuth,omitzero" doc:"For the auth basic, where the vendor takes a key in the place of the user, or a signature in the place of the password"`
 	OAuth2                  OAuth2                  `json:"oauth2,omitzero" doc:"For the auth oauth2-client-credentials: where a client gets its token, and what the vendor wants for it"`
+	JWTBearer               *JWTBearer              `json:"jwtBearer,omitempty" doc:"For the auth jwt-bearer: what the vendor takes a signed JWT for, and what a client gets"`
 	Resources               []Resource              `json:"resources,omitempty" doc:"What the emulator stores"`
 	Pages                   map[string]PageParams   `json:"pages,omitempty" keys:"operation" doc:"By operation, the parameters of its pages, where their names do not tell what they hold"`
 }
 
-// Route sends the calls of one address to a specification. It has a prefix or a path.
+// Route sends the calls of one address to a specification. It has a prefix or a path, but for a protobuf
+// specification, which knows its own paths and has neither.
 type Route struct {
 	Spec           string   `json:"spec" rule:"slug"`
 	Hosts          []string `json:"hosts" list:"nonempty unique" rule:"host"`
@@ -43,9 +46,26 @@ type ErrorEnvelope struct {
 
 // SpecEnvelope is the error envelope of one specification, or the word that there is none.
 type SpecEnvelope struct {
-	Schema   string `json:"schema,omitempty" rule:"text"`
+	Schema   string `json:"schema,omitempty" rule:"text" doc:"As for errorEnvelope. A GraphQL specification has none: there the body has to be as the template has it"`
 	Template any    `json:"template,omitempty"`
 	None     bool   `json:"none,omitempty" doc:"The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema"`
+}
+
+// FormatOf gives the format of a specification, or nothing when it is not known yet.
+type FormatOf func(spec string) string
+
+// Fits tells what a specification's own envelope has wrong for the format of the specification.
+func (e SpecEnvelope) Fits(format string) error {
+	switch {
+	case format == FormatProtobuf && (e.None || e.Schema != "" || e.Template != nil):
+		return errors.New("a protobuf specification takes none, because gRPC gives every error the same form")
+	case e.None || e.Template == nil:
+	case format == FormatGraphQL && e.Schema != "":
+		return errors.New("a GraphQL specification has no such schema: give the template alone")
+	case format == FormatOpenAPI && e.Schema == "":
+		return errors.New("schema is missing, and only a GraphQL specification needs none")
+	}
+	return nil
 }
 
 // Envelope gives the form of a specification's errors. ok is false for one that has none.
@@ -108,9 +128,9 @@ type UndeclaredParam struct {
 // that a scenario can be checked by whoever has the contract files.
 type Resource struct {
 	Name   string   `json:"name" rule:"label"`
-	Schema string   `json:"schema,omitempty" rule:"text" doc:"The schema of its objects, as #/components/schemas/<name>, or a GraphQL type. A resource that is only the parent of others, and that no operation of the scope answers with, needs none"`
+	Schema string   `json:"schema,omitempty" rule:"text" doc:"The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none"`
 	Key    []string `json:"key" list:"nonempty unique" doc:"The fields that name an object; they are joined with /"`
-	Parent string   `json:"parent,omitempty" rule:"label" doc:"The resource that its objects belong to. An object's key is then its parent's, a / and its own"`
+	Parent string   `json:"parent,omitempty" rule:"label" doc:"The resource that its objects belong to. An object's key is then its parent's, a / and its own. The name of a protobuf message can begin with its parent's already, such as depots/north/crates/c-1, and is the key then"`
 	Own    []string `json:"own,omitempty" list:"nonempty unique" doc:"Fields that the schema does not have. Only handlers read them, and no answer may hold them"`
 }
 
@@ -144,12 +164,36 @@ func (p PageParams) check(add func(at, format string, args ...any)) {
 	}
 }
 
-// ParseConfig reads a harness.yaml.
+// ParseConfig reads a harness.yaml where no specification is protobuf.
 func ParseConfig(name string, data []byte) (*Config, error) { return parse[Config](name, data) }
+
+// ParseConfigOf reads a harness.yaml by the formats of its specifications. What depends on one that is not known stays
+// for Config.Check.
+func ParseConfigOf(name string, data []byte, format FormatOf) (*Config, error) {
+	type unchecked Config // has no check of its own
+	v, err := parse[unchecked](name, data)
+	if err != nil {
+		return nil, err
+	}
+	c := (*Config)(v)
+	return c, c.Check(name, format)
+}
+
+// Check judges a configuration by the formats of its specifications.
+func (c *Config) Check(name string, format FormatOf) error {
+	if p := c.checkFor(format); len(p) > 0 {
+		return &InvalidError{File: name, Problems: p}
+	}
+	return nil
+}
 
 const schemaPointer = "#/components/schemas/"
 
 func (c *Config) check() []Problem {
+	return c.checkFor(func(string) string { return FormatOpenAPI }) // GraphQL has the same rules here
+}
+
+func (c *Config) checkFor(format FormatOf) []Problem {
 	var p problems
 	switch b := c.BasicAuth; {
 	case b == BasicAuth{}:
@@ -159,9 +203,14 @@ func (c *Config) check() []Problem {
 		p.add("basicAuth.password", "must be signed, because user is key")
 	}
 	c.OAuth2.check(&p)
+	c.JWTBearer.check(&p)
 	for i, r := range c.Routes {
 		at := indexed("routes", i)
-		if (r.Prefix == "") == (r.Path == "") {
+		switch f := format(r.Spec); {
+		case f == FormatProtobuf && r.Prefix+r.Path+r.BasePath != "":
+			p.add(at, "%s is a protobuf specification, which knows its own paths: it takes no prefix, path or basePath", r.Spec)
+		case f == FormatProtobuf || f == "" && r.Prefix+r.Path == "":
+		case (r.Prefix == "") == (r.Path == ""):
 			p.add(at, "must have a prefix or a path, and not both")
 		}
 		if r.BasePath == "/" {
@@ -173,6 +222,9 @@ func (c *Config) check() []Problem {
 			}
 		}
 		for j, other := range c.Routes[:i] {
+			if r.Spec != other.Spec && r.knowsPaths(format) && other.knowsPaths(format) {
+				continue // Folder.check compares their paths
+			}
 			if r.EndpointPrefix+r.BasePath+" "+r.Path+" "+r.Prefix == other.EndpointPrefix+other.BasePath+" "+other.Path+" "+other.Prefix {
 				p.add(at, "has the address of %s: give each an endpointPrefix of its own", indexed("routes", j))
 			}
@@ -192,16 +244,22 @@ func (c *Config) check() []Problem {
 	for _, op := range slices.Sorted(maps.Keys(c.Pages)) {
 		c.Pages[op].check(func(at, format string, args ...any) { p.add("pages."+op+"."+at, format, args...) })
 	}
-	c.checkEnvelopes(&p)
+	c.checkEnvelopes(&p, format)
 	return p
+}
+
+// knowsPaths tells whether the specification of a route can say which paths are its own.
+func (r Route) knowsPaths(format FormatOf) bool {
+	f := format(r.Spec)
+	return f == FormatProtobuf || f == "" && r.Prefix+r.Path == ""
 }
 
 // checkEnvelopes wants the form of the errors of every specification, or the word that it has none: a
 // check that is left out without a word would look like one that passed.
-func (c *Config) checkEnvelopes(p *problems) {
+func (c *Config) checkEnvelopes(p *problems, format FormatOf) {
 	routed, hasDefault := map[string]bool{}, c.ErrorEnvelope.Schema != "" || c.ErrorEnvelope.Template != nil
 	for _, r := range c.Routes {
-		if _, named := c.ErrorEnvelopes[r.Spec]; !named && !hasDefault && !routed[r.Spec] {
+		if _, named := c.ErrorEnvelopes[r.Spec]; !named && !hasDefault && !routed[r.Spec] && !r.knowsPaths(format) {
 			p.add("errorEnvelopes", "%s has no error envelope: name its schema and template, or say none: true", r.Spec)
 		}
 		routed[r.Spec] = true
@@ -216,6 +274,8 @@ func (c *Config) checkEnvelopes(p *problems) {
 			p.add(at, "is no specification of routes")
 		case e.None && (e.Schema != "" || e.Template != nil):
 			p.add(at, "must have none, or schema and template, and not both")
+		case !e.None && e.Schema == "" && e.Template != nil:
+			e.checkTemplate(p, at) // right for GraphQL, which the lock tells
 		case !e.None:
 			ErrorEnvelope{Schema: e.Schema, Template: e.Template}.check(p, at)
 		}
@@ -227,6 +287,10 @@ func (e ErrorEnvelope) check(p *problems, at string) {
 	if !ok || name == "" || strings.ContainsAny(name, "/~") {
 		p.add(at+".schema", "must be %s<name>", schemaPointer)
 	}
+	SpecEnvelope{Template: e.Template}.checkTemplate(p, at)
+}
+
+func (e SpecEnvelope) checkTemplate(p *problems, at string) {
 	fields, isObject := e.Template.(map[string]any)
 	list, isList := e.Template.([]any)
 	if !isObject && !isList || len(fields)+len(list) == 0 {

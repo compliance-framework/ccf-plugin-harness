@@ -26,6 +26,12 @@ type schemas interface {
 	IsText(ref string, path []string) bool
 }
 
+// asMessage knows schemas that are messages of protobuf.
+type asMessage interface {
+	AsRead(ref string, object map[string]any) map[string]any
+	LeavesOut(ref string, object map[string]any) []string
+}
+
 // store has the resources of an emulator. The objects themselves are in a state, which never changes: a
 // transaction works on a copy.
 type store struct {
@@ -74,6 +80,7 @@ type Tx struct {
 	store   *store
 	state   state
 	touched map[string]bool // the collections that are copies already
+	last    string          // the key of what was put last
 }
 
 func (s *store) begin(st state) *Tx {
@@ -134,6 +141,10 @@ func (t *Tx) put(resource, parent string, object Object) (key string, err error)
 	if broken := t.store.schemas[resource].CheckObject(r.Schema, object, r.Own); len(broken) > 0 {
 		return "", &InvalidObjectError{At: strings.ReplaceAll(strings.TrimPrefix(broken[0].At, "/"), "/", "."), Rule: broken[0].Rule}
 	}
+	form, isMessage := t.store.schemas[resource].(asMessage)
+	if isMessage {
+		object = form.AsRead(r.Schema, object)
+	}
 	switch {
 	case r.Parent == "" && parent != "":
 		return "", &InvalidObjectError{Rule: resource + " has no parent"}
@@ -145,7 +156,7 @@ func (t *Tx) put(resource, parent string, object Object) (key string, err error)
 			return "", &InvalidObjectError{Rule: "there is no " + r.Parent + " " + parent}
 		}
 	}
-	key, parts, err := keyOf(r, parent, object)
+	key, parts, err := keyOf(r, parent, object, isMessage)
 	if err != nil {
 		return "", err
 	}
@@ -157,7 +168,7 @@ func (t *Tx) put(resource, parent string, object Object) (key string, err error)
 	case old.parent != parent || old.parts != parts: // a/b and c, and a and b/c
 		return "", &InvalidObjectError{Rule: "the key " + key + " is another " + resource + "'s, whose fields have the / in another place"}
 	}
-	c.entries[key] = entry{parent, parts, object}
+	c.entries[key], t.last = entry{parent, parts, object}, key
 	return key, nil
 }
 
@@ -203,8 +214,9 @@ func (t *Tx) Public(resource string, object Object) Object {
 	return out
 }
 
-// keyOf gives the key of an object, and beside it the parts that come from the object, each in quotes.
-func keyOf(r contract.Resource, parent string, object Object) (key, own string, err error) {
+// keyOf gives the key of an object, and beside it the parts that come from the object, each in quotes. The names of what
+// APIs with messages have are whole, such as depots/north/crates/c-1: one that begins with the key of the parent is the key.
+func keyOf(r contract.Resource, parent string, object Object, whole bool) (key, own string, err error) {
 	var parts []string
 	if parent != "" {
 		parts = append(parts, parent)
@@ -215,9 +227,12 @@ func keyOf(r contract.Resource, parent string, object Object) (key, own string, 
 		case string:
 			part = v
 		case json.Number:
-			if whole.MatchString(v.String()) {
+			if integer.MatchString(v.String()) {
 				part, _, _ = strings.Cut(v.String(), ".")
 			}
+		}
+		if whole && parent != "" && strings.HasPrefix(part, parent+"/") {
+			parts = nil
 		}
 		if part == "" {
 			return "", "", &InvalidObjectError{At: name, Rule: "is a part of the key, and must be a text or a whole number"}
@@ -227,7 +242,7 @@ func keyOf(r contract.Resource, parent string, object Object) (key, own string, 
 	return strings.Join(parts, "/"), own, nil
 }
 
-var whole = regexp.MustCompile(`^-?[0-9]+(\.0+)?$`)
+var integer = regexp.MustCompile(`^-?[0-9]+(\.0+)?$`)
 
 // plain is an object as JSON has it, so that what a handler builds in Go and what a scenario holds are
 // the same. It is a copy.
@@ -236,13 +251,21 @@ func plain(object Object) (Object, error) {
 	if err != nil {
 		return nil, errors.New("the object has no JSON form")
 	}
-	var out Object
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	if err := dec.Decode(&out); err != nil || out == nil {
+	out, _ := readJSON(data).(Object)
+	if out == nil {
 		return nil, errors.New("the object has no JSON form")
 	}
 	return out, nil
+}
+
+// readJSON gives a JSON value, with its numbers as they were written; nil when it is none.
+func readJSON(data []byte) (v any) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil {
+		return nil
+	}
+	return v
 }
 
 func clone(object Object) Object { return cloneValue(object).(Object) }

@@ -9,6 +9,7 @@ func TestPlace(t *testing.T) {
 	declared := map[string]bool{"teams": true, "a/b": true, "3": true}
 	for at, want := range map[string]string{
 		"/teams/0/name": "/teams/*/*", "/a~1b": "/a~1b", "/a~01b": "/*", "/3": "/3", "/": "/*", "": "", "body": "body", "query/x": "query/x", "header/link": "header/link",
+		"body/variables/teams/0/name": "body/variables/teams/*/*", "body/variables/me": "body/variables/*", "body/query/3:14": "body/query/3:14", "body/query/shop(name:)": "body/query/shop(name:)", "body/query/shop(name:)/teams/me": "body/query/shop(name:)/teams/*",
 	} {
 		if got := Place(at, declared); got != want {
 			t.Errorf("%q: got %q, want %q", at, got, want)

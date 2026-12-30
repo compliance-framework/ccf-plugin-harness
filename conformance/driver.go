@@ -18,11 +18,16 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/protobuf"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/bench"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/grpcwire"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
@@ -35,18 +40,25 @@ type driver[C any] struct {
 	files    []caseFile
 	folder   *contract.Folder
 	codecs   map[string]*openapi.Codec // by specification
-	routes   hostmap.Map
+	graphs   map[string]*graphql.Codec // the same for GraphQL
+	protos   map[string]*protobuf.Codec
+	calls    *http.Transport // for calls over gRPC without a client library
+	watch    watch
+	waits    waits
+	missed   map[tried]string // a client that does not reach the emulator, by the case that found it
 	baseline *contract.Scenario
 
-	dir   string
-	level report.Level
-	limit time.Duration // of a case
+	dir       string
+	level     report.Level
+	limit     time.Duration // of a case
+	lastStart time.Time     // of a case, when go test has a time limit
 	*bench.Bench
 	auth map[string]Auth
 
 	used       map[string]map[string]bool // the parameters that each binding reads
 	unmapped   map[string][]string
 	undeclared map[string][]string
+	got        []got           // what the requests of answers had in the run
 	untriedOps map[string]bool // whose cases have parameters that cannot be
 }
 
@@ -64,27 +76,31 @@ func (f caseFile) path() string {
 }
 
 func newDriver[C any](ctx context.Context, s Suite[C], dir string, level report.Level) (*driver[C], error) {
-	d := &driver[C]{suite: s, dir: dir, level: level, limit: caseTime, codecs: map[string]*openapi.Codec{}, auth: map[string]Auth{}, used: map[string]map[string]bool{}, unmapped: map[string][]string{}, undeclared: map[string][]string{}, untriedOps: map[string]bool{}}
+	d := &driver[C]{suite: s, dir: dir, level: level, limit: caseTime, codecs: map[string]*openapi.Codec{}, graphs: map[string]*graphql.Codec{}, protos: map[string]*protobuf.Codec{}, auth: map[string]Auth{}, used: map[string]map[string]bool{}, unmapped: map[string][]string{}, undeclared: map[string][]string{}, untriedOps: map[string]bool{}, waits: usualWaits, missed: map[tried]string{}}
 	var err error
 	if d.folder, err = contract.Open(s.Contract); err != nil {
 		return nil, err
 	}
 	for id, spec := range d.folder.Specs {
-		if spec.Format == contract.FormatOpenAPI {
-			if d.codecs[id], err = openapi.New(d.folder, id); err != nil {
-				return nil, err
-			}
+		switch spec.Format {
+		case contract.FormatOpenAPI:
+			d.codecs[id], err = openapi.New(d.folder, id)
+		case contract.FormatGraphQL:
+			d.graphs[id], err = graphql.New(d.folder, id)
+		case contract.FormatProtobuf:
+			d.protos[id], err = protobuf.New(d.folder, id)
 		}
-	}
-	if d.routes, err = hostmap.New(d.folder); err != nil {
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 	if d.files, err = readCases(s.Cases); err != nil {
 		return nil, err
 	}
-	if err := d.checkParams(); err != nil {
+	if err := errors.Join(d.checkParams(), d.checkAnswers()); err != nil {
 		return nil, err
 	}
+	d.spreadAnswers()
 	const name = "scenarios/" + kit.Baseline + ".yaml"
 	data, err := fs.ReadFile(s.Contract, name)
 	if err != nil {
@@ -113,7 +129,7 @@ func (d *driver[C]) checkParams() error {
 		var missing []contract.Problem
 		for _, op := range d.folder.Scope.Operations {
 			written, there := file.Operations[op.ID]
-			if c := d.codecs[op.Spec]; there && written.Params == nil && c != nil && c.Needs(op.ID) {
+			if c := d.spec(op); there && written.Params == nil && (len(written.Answers) == 0 || written.Expect != nil) && c != nil && c.Needs(op.ID) {
 				missing = append(missing, contract.Problem{At: "operations." + op.ID + ".params", Message: "is missing"})
 			}
 		}
@@ -150,15 +166,18 @@ func readCases(fsys fs.FS) ([]caseFile, error) {
 
 func (d *driver[C]) start(ctx context.Context) error {
 	var err error
-	if d.Bench, err = bench.Start(ctx, bench.Options{Contract: d.suite.Contract, Register: d.suite.Register, Reports: d.dir, Planned: d.planned, Cases: true, Level: d.level}); err != nil {
+	if d.Bench, err = bench.Start(ctx, bench.Options{Contract: d.suite.Contract, Register: d.suite.Register, Reports: d.dir, Planned: d.planned, Cases: true, Level: d.level, Watch: &d.watch}); err != nil {
 		return err
 	}
+	d.calls = &http.Transport{Protocols: new(http.Protocols)}
+	d.calls.Protocols.SetUnencryptedHTTP2(true)
 	key, err := os.ReadFile(d.Creds.KeyFile)
 	if err != nil {
 		return err
 	}
 	for _, kind := range d.kinds() {
 		switch kind {
+		case "": // the vendor wants none
 		case contract.AuthPAT:
 			d.auth[kind] = Auth{Kind: kind, Token: d.Creds.Token}
 		case contract.AuthBearer:
@@ -171,6 +190,10 @@ func (d *driver[C]) start(ctx context.Context) error {
 			d.auth[kind] = Auth{Kind: kind, Keys: d.Creds.Keys, Params: d.Creds.Params}
 		case contract.AuthOAuth2:
 			d.auth[kind] = Auth{Kind: kind, ClientID: d.Creds.OAuth2.ClientID, ClientSecret: d.Creds.OAuth2.ClientSecret, TokenURL: d.Proxy.URL() + d.folder.SignIn.Token.Path}
+		case contract.AuthJWTBearer:
+			if d.auth[kind], err = d.jwtAuth(); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("the driver has no credential of the kind %s", kind)
 		}
@@ -198,8 +221,16 @@ func (d *driver[C]) wayOf(op, kind string) contract.Way {
 	return contract.Way{Token: true}
 }
 
-func (d *driver[C]) pagingOf(op contract.ScopeOperation) openapi.Paging {
+// pagingOf says how a client goes through the pages of a list. A GraphQL operation can have several, and expect says which
+// one is meant.
+func (d *driver[C]) pagingOf(op contract.ScopeOperation, expect *contract.CaseExpect) openapi.Paging {
+	if g := d.graphs[op.Spec]; g != nil && expect != nil {
+		return g.PagingAt(op.ID, d.graphPlace(g, op.ID, expect))
+	}
 	if c := d.codecs[op.Spec]; c != nil {
+		return c.Paging(op.ID)
+	}
+	if c := d.protos[op.Spec]; c != nil {
 		return c.Paging(op.ID)
 	}
 	return openapi.Paging{}
@@ -212,34 +243,102 @@ type exchange struct {
 	header http.Header
 	body   []byte
 	sent   *http.Request
-	link   bool // it went to a link that an answer had
+	link   bool   // it went to a link that an answer had
+	given  string // what the binding gives for the next page
+
+	op  string // as its record has it
+	seq int    // of its record
+
+	// Of GraphQL and of a protobuf specification; see graphQL and message.
+	request  *codec.Request
+	asks     []byte // the body that was sent, as JSON
+	data     any    // of the answer, as the client got it
+	errors   int
+	next     map[string]string
+	apart    []string // what the query asks for in edges alone
+	overGRPC bool
 }
 
 // transport is what one case sends its requests through.
 type transport struct {
 	next      http.RoundTripper
 	id        string            // of the case
+	isPlayed  bool              // the case has faults
 	bad       bool              // with a credential that the emulator did not make
 	keys      map[string]string // what stands before the key, by header
 	keyIsUser bool              // of Basic
 	badSecret bool              // of a client that gets a token for it
+	signs     bool              // the vendor takes a signed JWT for a call
 	tokenURL  string            // where it does; empty: nowhere
+
+	graph *graphql.Codec // of the operation; nil when it is none of GraphQL
+	op    string
+
+	proto   *protobuf.Codec // of the operation, in the same way
+	before  string          // what the addresses of its specification have before the vendor's path
+	rpc     http.RoundTripper
+	slashes bool        // the folder has a protobuf specification, whatever the operation is of
+	lost    atomic.Bool // a call over gRPC did not say which case it is of
+	arrived atomic.Bool // a request of it was on its way to the emulator
+	past    atomic.Bool // a call over HTTP came that did not go through this
 
 	mu    sync.Mutex
 	calls []exchange
+	heard []heard
 	token string // of the App, for calls without a client library
 }
 
+// heard is what the proxy tells of a call over HTTP. A client can have several under way, so nothing but the call itself says
+// which record it has. Those that are equal in all can change places.
+type heard struct {
+	op, method, path, query string
+	body                    []byte
+	status                  int // 0: the client got no answer
+	seq                     int
+}
+
+// recorded finds the record of a call that has its answer. body is nil when nobody kept what was sent.
+func (t *transport) recorded(r *http.Request, body []byte, status int) (op string, seq int) {
+	for i, h := range t.heard {
+		if h.method == r.Method && h.status == status && h.path == r.URL.EscapedPath() && h.query == r.URL.RawQuery && (body == nil || bytes.Equal(body, h.body)) {
+			t.heard = slices.Delete(t.heard, i, i+1)
+			return h.op, h.seq
+		}
+	}
+	return "", 0
+}
+
+const badToken = contract.TokenPrefix + "bad_conformance"
+
 func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
+	t.arrived.Store(true)
 	r.Header.Set(contract.CaseHeader, t.id)
-	const bad = contract.TokenPrefix + "bad_conformance"
+	if t.slashes && strings.HasPrefix(r.URL.Path, "//") { // Google's constructors for REST add /v1/... to an address that ends with a slash
+		r.URL.Path, r.URL.RawPath = r.URL.Path[1:], strings.TrimPrefix(r.URL.RawPath, "/")
+	}
+	if grpcwire.IsCall(r.Header.Get("Content-Type")) {
+		r.Header.Set(contract.CaseHeader, inHeader(t.id))
+		return t.rpc.RoundTrip(r) // the proxy tells of it
+	}
 	if forToken := t.tokenURL != "" && r.Method == http.MethodPost && strings.Split(r.URL.String(), "?")[0] == t.tokenURL; forToken && t.badSecret {
-		if err := spoilClient(r, bad); err != nil {
+		if err := spoilClient(r, badToken); err != nil {
 			return nil, err
 		}
 	} else if t.bad && !forToken {
-		t.spoil(r, bad)
+		t.spoil(r, badToken)
+	}
+	var asked *codec.Request
+	if t.proto != nil || t.graph != nil && r.Method == http.MethodPost && r.Body != nil {
+		asked = &codec.Request{Method: r.Method, Path: strings.TrimPrefix(r.URL.EscapedPath(), t.before), RawQuery: r.URL.RawQuery, Header: r.Header}
+		if r.Body != nil {
+			sent, err := io.ReadAll(r.Body)
+			_ = r.Body.Close()
+			if err != nil {
+				return nil, err
+			}
+			r.Body, asked.Body = io.NopCloser(bytes.NewReader(sent)), sent
+		}
 	}
 	resp, err := t.next.RoundTrip(r)
 	if err != nil {
@@ -251,9 +350,22 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
+	e := exchange{status: resp.StatusCode, query: r.URL.Query(), header: resp.Header, body: body, sent: r, link: r.Context().Value(asLink{}) != nil}
+	switch {
+	case asked == nil:
+	case t.graph != nil:
+		e.graphQL(t.graph, t.op, asked)
+	default:
+		e.message(t.proto, t.proto.Identify(asked).Op, asked, &codec.Response{Status: resp.StatusCode, Header: resp.Header, Body: body})
+	}
+	var sent []byte
+	if asked != nil {
+		sent = asked.Body
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.calls = append(t.calls, exchange{resp.StatusCode, r.URL.Query(), resp.Header, body, r, r.Context().Value(asLink{}) != nil})
+	e.op, e.seq = t.recorded(r, sent, e.status)
+	t.calls = append(t.calls, e)
 	return resp, nil
 }
 
@@ -261,7 +373,7 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 // that it gets for it is spoiled.
 func (t *transport) spoil(r *http.Request, bad string) {
 	user, password, isBasic := r.BasicAuth()
-	if _, token, _ := strings.Cut(r.Header.Get("Authorization"), " "); strings.HasPrefix(token, contract.TokenPrefix) {
+	if _, token, _ := strings.Cut(r.Header.Get("Authorization"), " "); strings.HasPrefix(token, contract.TokenPrefix) || t.signs && jwt.Is(token) {
 		r.Header.Set("Authorization", "Bearer "+bad)
 	} else if isBasic && t.keyIsUser {
 		r.SetBasicAuth(bad, password)
@@ -291,8 +403,14 @@ type statusError int
 
 func (e statusError) Error() string { return fmt.Sprintf("the answer has the status %d", int(e)) }
 
-// raw makes a call of an operation without a client library, with the credential of the case.
+// raw makes a call of an operation from its parameters, without a client library.
 func (d *driver[C]) raw(ctx context.Context, t *transport, auth Auth, op contract.ScopeOperation, params map[string]any) (Output, error) {
+	return d.signedIn(ctx, t, auth, op, func(auth Auth) (Output, error) { return d.built(ctx, t, auth, op, params) })
+}
+
+// signedIn makes a call of an operation without a client library, with the credential of the case and the token that it is
+// good for.
+func (d *driver[C]) signedIn(ctx context.Context, t *transport, auth Auth, op contract.ScopeOperation, do func(Auth) (Output, error)) (Output, error) {
 	if auth.App.ID != 0 && auth.Token == "" && d.wayOf(op.ID, auth.Kind).Token {
 		token, err := d.appToken(ctx, t, auth.App)
 		if err != nil {
@@ -301,15 +419,34 @@ func (d *driver[C]) raw(ctx context.Context, t *transport, auth Auth, op contrac
 		auth.Token = token
 	}
 	if auth.ClientID != "" && auth.Token == "" && d.wayOf(op.ID, auth.Kind).Token {
-		token, err := d.clientToken(ctx, t, auth)
+		get := d.clientToken
+		if auth.signs() {
+			get = d.signedCredential
+		}
+		token, err := get(ctx, t, auth)
 		if err != nil {
 			return Output{}, whyNot{"the client gets no token", err}
 		}
 		auth.Token = token
 	}
+	return do(auth)
+}
+
+// built sends a request that is built from parameters.
+func (d *driver[C]) built(ctx context.Context, t *transport, auth Auth, op contract.ScopeOperation, params map[string]any) (Output, error) {
+	if g := d.graphs[op.Spec]; g != nil {
+		asked, err := g.Build(op.ID, params)
+		if err != nil {
+			return Output{}, ownError(err.Error())
+		}
+		return d.ask(ctx, t, auth, op, asked)
+	}
+	if d.protos[op.Spec] != nil {
+		return d.rpc(ctx, t, auth, op, params)
+	}
 	resp, err := d.send(ctx, t, auth, op, params)
 	if err != nil {
-		return Output{}, err
+		return Output{}, d.takes(op.ID, params, t.isPlayed, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
@@ -399,21 +536,20 @@ func (d *driver[C]) appToken(ctx context.Context, t *transport, app App) (string
 
 // send builds a request and sends it. An answer from 400 on is an error.
 func (d *driver[C]) send(ctx context.Context, t *transport, auth Auth, op contract.ScopeOperation, params map[string]any) (*http.Response, error) {
-	c := d.codecs[op.Spec]
+	c := d.spec(op)
 	if c == nil {
-		return nil, fmt.Errorf("%s has no OpenAPI specification, so it needs a binding with a client", op.ID)
+		return nil, ownError(op.ID + " has no OpenAPI specification, so it needs a binding with a client")
 	}
 	built, err := c.Build(op.ID, params)
 	if err != nil {
-		return nil, err
+		return nil, ownError(err.Error())
 	}
-	address := d.Proxy.URL()
-	for _, r := range d.folder.Config.Routes {
-		if r.Spec == op.Spec {
-			address += hostmap.Route{Route: r}.Before("")
-			break
-		}
-	}
+	return d.deliver(ctx, t, auth, op, built)
+}
+
+// deliver sends a request to the address that the host map has for the specification of an operation.
+func (d *driver[C]) deliver(ctx context.Context, t *transport, auth Auth, op contract.ScopeOperation, built *codec.Request) (*http.Response, error) {
+	address := d.Proxy.URL() + d.before(op.Spec)
 	req, err := http.NewRequestWithContext(ctx, built.Method, address+built.Path, bytes.NewReader(built.Body))
 	if err != nil {
 		return nil, err
@@ -446,6 +582,16 @@ func (d *driver[C]) send(ctx context.Context, t *transport, auth Auth, op contra
 		return nil, statusError(resp.StatusCode)
 	}
 	return resp, nil
+}
+
+// before is what the proxy's addresses have before the vendor's path, for a specification.
+func (d *driver[C]) before(spec string) string {
+	for _, r := range d.folder.Config.Routes {
+		if r.Spec == spec {
+			return hostmap.Route{Route: r}.Before("")
+		}
+	}
+	return ""
 }
 
 // nextInLink reads the number or the cursor of the next page from a Link header.

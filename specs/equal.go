@@ -37,13 +37,14 @@ type comparison struct {
 	vertices []*vertex
 	known    map[string]*vertex // by document and place
 	stale    bool               // there are vertices without a class
+	spent    *budget
 }
 
 // pair is two schemas of the two documents, by what they say.
 type pair [2]string
 
 func newComparison(a, b *openAPI) *comparison {
-	return &comparison{a: a, b: b, known: map[string]*vertex{}}
+	return &comparison{a: a, b: b, known: map[string]*vertex{}, spent: &budget{}}
 }
 
 // maxVertices is far above the largest document. Schemas that are merged with themselves in ever new ways can
@@ -60,6 +61,9 @@ func (c *comparison) vertex(d *openAPI, at string) (v *vertex, isNew bool, err e
 	}
 	if len(c.vertices) >= maxVertices {
 		return nil, false, errors.New("its schemas refer to each other in too many ways to be compared")
+	}
+	if err := c.spent.step(1); err != nil {
+		return nil, false, err
 	}
 	v = &vertex{limits: map[string]string{}}
 	c.known[side+at], c.stale = v, true
@@ -193,14 +197,17 @@ func scalar(value any) string {
 }
 
 // classify gives every vertex its class.
-func (c *comparison) classify() {
+func (c *comparison) classify() error {
 	if !c.stale {
-		return
+		return nil
 	}
 	c.stale = false
 	count := 0
 	next := make([]int, len(c.vertices))
 	for round := 0; ; round++ {
+		if err := c.spent.step(1 + len(c.vertices)/30); err != nil { // a small part of the work that makes one
+			return err
+		}
 		classes := map[string]int{}
 		var sign strings.Builder
 		for i, v := range c.vertices {
@@ -237,7 +244,7 @@ func (c *comparison) classify() {
 			v.class = next[i]
 		}
 		if len(classes) == count { // no class fell apart
-			return
+			return nil
 		}
 		count = len(classes)
 	}
@@ -249,7 +256,9 @@ func (c *comparison) equal(x, y conj) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	c.classify()
+	if err := c.classify(); err != nil {
+		return false, err
+	}
 	return v.class == w.class, nil
 }
 

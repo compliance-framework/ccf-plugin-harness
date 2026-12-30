@@ -61,6 +61,7 @@ func getWithClientCredentials(token, api, secret string) int {
 // The vendor's token address and its API are on two hosts, and the specification has neither. The API's addresses begin
 // with something that it does not say either.
 func TestRunWithClientCredentials(t *testing.T) {
+	t.Parallel()
 	dir := madeup.Folder(t, madeup.Vendor{Auth: []string{contract.AuthOAuth2}, Operations: []contract.ScopeOperation{{ID: "listThings"}}, Spec: `
 openapi: 3.0.3
 info: { title: t, version: "1" }
@@ -96,13 +97,14 @@ paths: { /things: { get: { operationId: listThings, responses: { "200": { descri
 		"the same in forward mode":                        {"forward", token, api + " $EMU_CLIENT_SECRET", "$EMU_CLIENT_SECRET", 1, "listThings: req.auth-shape at header/x-client-secret"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if tc.mode == "forward" {
 				needsRoots(t)
 			}
 			out := filepath.Join(t.TempDir(), "out")
 			var stdout, stderr output
 			err := run(append([]string{"run", "--contract", dir, "--upstream", emulator.URL, "--creds", creds, "--out", out, "--mode", tc.mode, "--"}, client(t, "client-credentials", tc.token, tc.api, tc.secret)...),
-				env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, patience: 300 * time.Millisecond})
+				env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
 			for want := range strings.SplitSeq(tc.want, "|") {
 				if code := exitCode(err); code != tc.code || !strings.Contains(stdout.String()+stderr.String(), want) {
 					t.Errorf("exit code %d with %q and %q, want %q", code, stdout.String(), stderr.String(), want)
@@ -124,7 +126,7 @@ func harnessRunIn(t *testing.T, dir, upstream, creds string, command ...string) 
 	t.Helper()
 	var stdout, stderr output
 	err := run(append([]string{"run", "--contract", dir, "--upstream", upstream, "--creds", creds, "--out", filepath.Join(t.TempDir(), "out"), "--"}, command...),
-		env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, patience: 300 * time.Millisecond})
+		env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
 	if err != nil {
 		t.Fatalf("%v: %s", err, stderr.String())
 	}

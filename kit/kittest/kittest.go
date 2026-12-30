@@ -27,11 +27,15 @@ const reportDirVar = "HARNESS_REPORT_DIR"
 type Env struct {
 	URL        string // the address to use as the vendor's, with a / at its end
 	GraphQLURL string
+	GRPC       string             // host:port of the same address, for a client of gRPC; empty without a protobuf specification
 	Creds      *proxy.Credentials // the emulator's token, its App, and what the scope's auth needs beside them: Basic, or Keys by header
+	// CredentialsFile is the file that a client of the auth jwt-bearer signs in with; empty without that kind.
+	CredentialsFile string
 
 	t       testing.TB
 	bench   *bench.Bench
 	reports string
+	refused []string
 }
 
 // Option changes how an emulator starts.
@@ -70,7 +74,15 @@ func Start(t testing.TB, contractFiles fs.FS, register func(*kit.Server), option
 		t.Fatalf("kittest: %v", errors.Join(err, b.Stop()))
 	}
 	e := &Env{URL: b.Proxy.URL() + "/", GraphQLURL: b.Proxy.URL() + b.Folder.GraphQLPath(), Creds: b.Creds, t: t, bench: b, reports: o.Reports}
+	if b.Folder.UsesProtobuf() {
+		e.GRPC = b.Proxy.Address()
+	}
 	t.Cleanup(e.end)
+	if call := b.Folder.SignIn.JWT; call != nil {
+		if e.CredentialsFile, err = b.Creds.WriteClientFile(t.TempDir(), b.Proxy.URL()+call.Path); err != nil {
+			t.Fatalf("kittest: %v", err)
+		}
+	}
 	return e
 }
 
@@ -83,6 +95,9 @@ func Start(t testing.TB, contractFiles fs.FS, register func(*kit.Server), option
 //
 // Requests to this machine, such as those to a server of httptest, go where they went before. When it comes too
 // late itself, every Start says so.
+//
+// It also has the process trust the address of every emulator, which a client of gRPC reaches by TLS. Go reads its roots
+// once, at the first TLS connection, so this comes before that. A Start with a protobuf specification does the same.
 func Trap() { _ = bench.SetTrap() }
 
 func (e *Env) end() {
@@ -99,12 +114,16 @@ func (e *Env) end() {
 		e.t.Errorf("kittest: %v", err)
 		return
 	}
+	gate.ExpectRefused(e.refused...)
 	result, err := gate.Judge(e.reports)
 	if err != nil {
 		e.t.Errorf("kittest: %v", err)
 		return
 	}
 	for _, reason := range append(result.Reasons, result.NotJudged...) {
+		if strings.HasPrefix(reason, "tls-failed,") {
+			reason += ": " + bench.WhyRefused()
+		}
 		e.t.Errorf("kittest: %s", reason)
 	}
 }
@@ -125,6 +144,10 @@ func reportDir(t testing.TB) string {
 		dir = fmt.Sprintf("%s-%d", name, i)
 	}
 }
+
+// Refused says that the test is about a client which the vendor refuses: the last answer of these operations may be a 401,
+// or the errors of GraphQL, which fail a test that does not say so.
+func (e *Env) Refused(operations ...string) { e.refused = append(e.refused, operations...) }
 
 // Seed applies a scenario, YAML or JSON, on what the emulator holds.
 func (e *Env) Seed(scenario string) {

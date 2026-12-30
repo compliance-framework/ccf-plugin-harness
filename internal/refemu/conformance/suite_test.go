@@ -36,7 +36,7 @@ func TestConformance(t *testing.T) {
 	}
 	if os.Getenv("REFEMU_ESCAPE") != "" {
 		right := s.Bindings["orgs/get"]
-		s.Bindings["orgs/get"] = func(ctx context.Context, c client, in conformance.Input) (conformance.Output, error) {
+		s.Bindings["orgs/get"] = func(ctx context.Context, c Client, in conformance.Input) (conformance.Output, error) {
 			if resp, err := http.Get("http://vendor.invalid/"); err == nil { // by the environment, so into the trap
 				_ = resp.Body.Close()
 			}

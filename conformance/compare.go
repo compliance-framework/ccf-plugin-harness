@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math/big"
+	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -25,7 +27,7 @@ type state map[string]map[string]map[string]any
 // the client library made of them. What it cannot compare becomes a note of the outcome.
 func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExpect, o *outcome, pages []exchange, outputs []Output) string {
 	var items []any
-	beside := level{}
+	beside, taken, later := level{}, map[string]any(nil), map[string]bool{} // later: the fields that a page behind the first has otherwise
 	if expect != nil && len(pages) > 0 {
 		expect = d.placed(op, pages[0].status, expect)
 	}
@@ -36,17 +38,44 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 		}
 		known := d.known(op, page.status)
 		o.known = known
+		if i == 0 && len(page.apart) > 0 {
+			o.wary = append(o.wary, strings.Join(page.apart, ", ")+": the query asks for it in edges alone, and what stands there is held against the nodes only, so it was not compared")
+		}
 		if i < len(outputs) && outputs[i].Value != nil {
 			typed, err := plain(outputs[i].Value)
+			compared := body
+			if d.graphs[op.Spec] != nil {
+				typed, err = typedAnswer(outputs[i].Value, page.data)
+				compared = page.data
+			} else if c := d.protos[op.Spec]; c != nil {
+				compared = received(c, op.ID, typed, page.data)
+			}
 			if err != nil {
+				if own, isOwn := errors.AsType[ownError](err); isOwn {
+					return "the value of the binding has no JSON form: " + string(own)
+				}
 				return "the value of the binding has no JSON form"
 			}
-			var lacks, empty []string
 			both := known.of(outputs[i].Value)
-			if reason := same("", typed, body, &lacks, &empty); reason != "" {
-				return "the client reads something else than the answer has: " + both.pointer(reason)
+			root := body
+			if d.graphs[op.Spec] != nil || d.protos[op.Spec] != nil {
+				root = page.data
 			}
-			lacks = known.pointers(lacks)
+			read := reading{answers: d.answers(op, o, page, root, expect)}
+			if reason := read.same("", typed, compared, nil); reason != "" {
+				why := d.withoutRoot(op, outputs[i].Value, page.data)
+				if why == "" && read.unread {
+					why = ". The answer has no such field there, and no other answer of the case has it with that value for the same object"
+				}
+				return "the client reads something else than the answer has: " + both.pointer(reason) + why
+			}
+			o.wary = append(o.wary, read.notesOfApart(func(from, at string) string {
+				scoped, _ := d.folder.Scope.Operation(from)
+				both := maps.Clone(both)
+				maps.Copy(both, d.known(scoped, http.StatusOK))
+				return both.pointer(at)
+			})...)
+			lacks, empty := known.pointers(read.lacks), read.empty
 			note(d.unmapped, op.ID, lacks)
 			if c := d.codecs[op.Spec]; c != nil {
 				undeclared := both.pointers(slices.DeleteFunc(empty, func(at string) bool { return c.DeclaresField(op.ID, page.status, at) }))
@@ -59,11 +88,25 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 		if expect == nil {
 			continue
 		}
-		list, others, err := itemsOf(body, expect)
+		instead := d.instead(op, expect)
+		list, others, err := itemsOf(body, expect, instead...)
 		if err != nil {
 			return err.Error()
 		}
+		if note := otherKinds(body, expect.At, instead); note != "" {
+			o.notes = append(o.notes, note)
+		}
 		items = append(items, list...)
+		if next := d.pagingOf(op, expect).Next; d.protos[op.Spec] != nil && next != "" {
+			take(others, strings.ReplaceAll(strings.Trim(next, "/"), "/", ".")) // the paginated case looks at it
+		}
+		if of := others.takeAll(expect.Fields); i == 0 {
+			taken = of
+		} else {
+			for _, name := range changed(taken, of) {
+				later[name] = true
+			}
+		}
 		if changed := beside.merge(others, ""); changed != "" {
 			return "/" + known.path(changed) + " changes from page to page"
 		}
@@ -71,24 +114,60 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 	if expect == nil {
 		return ""
 	}
-	want, err := d.expected(expect, o.state)
+	keys, want, err := d.expected(expect, o.state)
 	if err != nil {
 		return err.Error()
 	}
-	for i := range want {
-		want[i] = d.shown(op, pages[0].status, want[i], expect)
+	if d.graphs[op.Spec] == nil && len(expect.As) > 0 {
+		return "as in expect is for an operation of GraphQL: the fields of any other have the names that the specification gives them"
 	}
-	if reason := sameObjects(want, items, o.known); reason != "" {
+	if d.graphs[op.Spec] != nil {
+		var missing []string
+		if want, items, missing = restrict(want, items, expect.As); len(want) > 0 && len(items) > 0 && len(fieldsOf(items)) == 0 {
+			return "nothing that the answer has of the " + expect.Resource + " is stored under the same name, so nothing was compared: as in expect says which stored field each one is"
+		}
+		for _, at := range o.known.pointers(missing) {
+			o.wary = append(o.wary, at+": the emulator stores no such field of the "+expect.Resource+", so it was not compared; as in expect can say which one it is")
+		}
+	}
+	for i := range want {
+		want[i] = d.shown(op, pages[0], want[i], expect)
+	}
+	if n := len(pages); n > 1 && len(items) != len(want) {
+		return fmt.Sprintf("the %d pages that the client followed have %d objects together, and the emulator holds %d", n, len(items), len(want))
+	} else if n == 1 && len(items) < len(want) && op.Pagination != contract.PaginationNone && expect.Key == "" {
+		return sameObjects(want, items, d.resource(expect.Resource).Key, o.known) + ", and nothing in the answer leads to a next page"
+	}
+	if apart, isStream := beside["*"].(each); isStream {
+		return o.compareEach(want, keys, items, apart, expect.Fields, d.resource(expect.Resource).Key, d.protos[op.Spec] != nil)
+	}
+	if reason := sameObjects(want, items, d.resource(expect.Resource).Key, o.known); reason != "" {
 		if at := inside(want, items); expect.Key != "" && expect.At == "" && at != "" {
 			reason += ". The answer has an object like it at " + o.known.pointer(at) + ": at: " + o.known.pointer(at) + " in expect says that this is the one"
 		}
 		return reason
 	}
-	return o.compareBeside(beside, expect.Fields, len(want))
+	for _, name := range slices.Sorted(maps.Keys(later)) {
+		if isCount(name) && equalValue(taken[name], json.Number(strconv.Itoa(len(want)))) { // it counts all, and so on every page
+			return "/" + name + " changes from page to page"
+		}
+		o.wary = append(o.wary, "/"+name+": fields of expect is held against page 1, and a later page has another value")
+	}
+	return o.compareBeside(beside, taken, expect.Fields, len(want))
 }
 
 // placed says in an expect where the one object is, when the answer has it inside another and only one place fits.
 func (d *driver[C]) placed(op contract.ScopeOperation, status int, expect *contract.CaseExpect) *contract.CaseExpect {
+	if g := d.graphs[op.Spec]; g != nil {
+		found := *expect
+		found.At = d.graphPlace(g, op.ID, expect)
+		return &found
+	}
+	if c := d.protos[op.Spec]; c != nil {
+		found := *expect
+		found.At = d.protoPlace(c, op.ID, expect)
+		return &found
+	}
 	c, r := d.codecs[op.Spec], d.resource(expect.Resource)
 	if c == nil || r == nil || expect.Key == "" || expect.At != "" {
 		return expect
@@ -102,7 +181,7 @@ func (d *driver[C]) placed(op contract.ScopeOperation, status int, expect *contr
 type names map[string]bool
 
 func (d *driver[C]) known(op contract.ScopeOperation, status int) names {
-	if c := d.codecs[op.Spec]; c != nil {
+	if c := d.spec(op); c != nil {
 		return c.Names(op.ID, status)
 	}
 	return nil
@@ -230,11 +309,10 @@ func misnamed(undeclared, lacks []string) []string {
 }
 
 func plain(v any) (any, error) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
+	if out, ok, err := messagesIn(v); ok {
+		return out, err
 	}
-	return decoded(data)
+	return written(v)
 }
 
 // decoded keeps numbers as they are written: neighbours above 2^53 are one float64.
@@ -256,10 +334,17 @@ func itemsIn(body []byte, expect *contract.CaseExpect) (items []any, beside leve
 }
 
 // itemsOf gives the objects of an answer, itself or the list that it is or has, and what stands beside such a
-// list.
-func itemsOf(body any, expect *contract.CaseExpect) (items []any, beside level, err error) {
+// list. instead has the places where a message of a stream that is of another kind has something.
+func itemsOf(body any, expect *contract.CaseExpect, instead ...string) (items []any, beside level, err error) {
 	if expect.At != "" {
 		inside := at(body, expect.At)
+		if messages, isStream := body.([]any); isStream && inside == nil {
+			items, beside, reason := eachOf(messages, expect.At, instead...)
+			if reason != "" {
+				return nil, nil, ownError(reason)
+			}
+			return items, level{"*": beside}, nil
+		}
 		if list, ok := inside.([]any); ok && expect.Key == "" {
 			return list, without(body, expect.At), nil
 		}
@@ -324,22 +409,21 @@ func fits(object, where map[string]any) bool {
 }
 
 // expected gives the objects that the emulator holds and that an answer has to have, without the fields
-// that are the emulator's own.
-func (d *driver[C]) expected(expect *contract.CaseExpect, held state) ([]any, error) {
+// that are the emulator's own, and their keys.
+func (d *driver[C]) expected(expect *contract.CaseExpect, held state) (keys []string, out []any, err error) {
 	resource := d.resource(expect.Resource)
 	if resource == nil {
-		return nil, fmt.Errorf("expect: %s has no resource %s", contract.ConfigFile, expect.Resource)
+		return nil, nil, fmt.Errorf("expect: %s has no resource %s", contract.ConfigFile, expect.Resource)
 	}
 	if expect.Empty { // nothing that is stored says why, such as what a filter of the vendor's looks for
-		return nil, nil
+		return nil, nil, nil
 	}
 	objects := held[expect.Resource]
 	for _, name := range slices.Sorted(maps.Keys(expect.Where)) {
 		if known := slices.ContainsFunc(slices.Collect(maps.Values(objects)), func(object map[string]any) bool { _, there := field(object, name); return there }); !known && len(objects) > 0 {
-			return nil, fmt.Errorf("expect: no %s that the emulator holds has the field %s, so where fits none: a field in an object has a path, such as attributes.status", expect.Resource, name)
+			return nil, nil, fmt.Errorf("expect: no %s that the emulator holds has the field %s, so where fits none: a field in an object has a path, such as attributes.status", expect.Resource, name)
 		}
 	}
-	var out []any
 	for _, key := range slices.Sorted(maps.Keys(objects)) {
 		object := objects[key]
 		switch {
@@ -353,21 +437,26 @@ func (d *driver[C]) expected(expect *contract.CaseExpect, held state) ([]any, er
 		for _, own := range resource.Own {
 			delete(object, own)
 		}
-		out = append(out, object)
+		keys, out = append(keys, key), append(out, object)
 	}
 	if len(out) == 0 {
 		if behind := func(key string) bool { return strings.HasSuffix(key, "/"+expect.Key) }; resource.Parent != "" && expect.Key != "" && slices.ContainsFunc(slices.Collect(maps.Keys(objects)), behind) {
-			return nil, fmt.Errorf("expect: the emulator holds no such %s: the key of a %s has that of its %s before it: key: %s-KEY/ITS-OWN", expect.Resource, expect.Resource, resource.Parent, strings.ToUpper(resource.Parent))
+			return nil, nil, fmt.Errorf("expect: the emulator holds no such %s: the key of a %s has that of its %s before it: key: %s-KEY/ITS-OWN", expect.Resource, expect.Resource, resource.Parent, strings.ToUpper(resource.Parent))
 		}
-		return nil, fmt.Errorf("expect: the emulator holds no such %s", expect.Resource)
+		return nil, nil, fmt.Errorf("expect: the emulator holds no such %s", expect.Resource)
 	}
-	return out, nil
+	return keys, out, nil
 }
 
 // shown is a stored object as the operation's answer can have it: an answer declares fewer fields than
 // the resource, sometimes.
-func (d *driver[C]) shown(op contract.ScopeOperation, status int, object any, expect *contract.CaseExpect) any {
-	c := d.codecs[op.Spec]
+func (d *driver[C]) shown(op contract.ScopeOperation, page exchange, object any, expect *contract.CaseExpect) any {
+	if c := d.protos[op.Spec]; c != nil {
+		if stored, ok := object.(map[string]any); ok {
+			return c.Stored(op.ID, expect.At, stored, page.request)
+		}
+	}
+	c, status := d.codecs[op.Spec], page.status
 	if c == nil {
 		return object
 	}
@@ -401,8 +490,8 @@ func nested(object any, pointer string, inList bool) any {
 	return object
 }
 
-// sameObjects wants every object once, in whatever order.
-func sameObjects(want, got []any, known names) string {
+// sameObjects wants every object once, in whatever order. key names the fields of an object that tell it from any other.
+func sameObjects(want, got []any, key []string, known names) string {
 	if len(want) == 0 && len(got) > 0 {
 		return fmt.Sprintf("the answer has %d objects, and expect says that it is empty", len(got))
 	}
@@ -413,7 +502,7 @@ func sameObjects(want, got []any, known names) string {
 	for _, w := range want {
 		i := slices.IndexFunc(left, func(g any) bool { return equalValue(w, g) })
 		if i < 0 {
-			return "what is stored is not what is read back: " + strings.Join(known.pointers(nearest(w, left)), ", ")
+			return "what is stored is not what is read back: " + strings.Join(known.pointers(nearest(w, left, key)), ", ")
 		}
 		left = slices.Delete(left, i, i+1)
 	}
@@ -445,19 +534,34 @@ func inside(want, got []any) string {
 	return best
 }
 
-// nearest names the fields in which the most alike object differs. Values are the emulator's own, and
-// still stay out, as everywhere.
-func nearest(want any, got []any) []string {
+// nearest names the fields in which the object with the same key differs, or else the most alike one. Values are the
+// emulator's own, and still stay out, as everywhere.
+func nearest(want any, got []any, key []string) []string {
 	var best []string
-	for _, g := range got {
-		if differ := places("", want, g); best == nil || len(differ) < len(best) {
+	for i, g := range got {
+		differ := places("", want, g)
+		if haveOneKey(want, g, key) {
+			return differ
+		}
+		if i == 0 || len(differ) < len(best) {
 			best = differ
 		}
 	}
 	return best
 }
 
-// places are where two values differ, as deep as both are objects.
+// haveOneKey tells whether two values are the same object, whatever else they have.
+func haveOneKey(a, b any, key []string) bool {
+	x, _ := a.(map[string]any)
+	y, _ := b.(map[string]any)
+	return len(key) > 0 && !slices.ContainsFunc(key, func(name string) bool {
+		p, inX := field(x, name)
+		q, inY := field(y, name)
+		return !inX || !inY || !equalValue(p, q)
+	})
+}
+
+// places are where two values differ, as deep as both are objects. A field that only one of them has differs, also from null.
 func places(at string, a, b any) []string {
 	x, isObject := a.(map[string]any)
 	y, isObject2 := b.(map[string]any)
@@ -469,47 +573,65 @@ func places(at string, a, b any) []string {
 	}
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(merged(x, y))) {
-		out = append(out, places(at+"/"+name, x[name], y[name])...)
+		value, there := x[name]
+		if is, too := y[name]; there == too {
+			out = append(out, places(at+"/"+name, value, is)...)
+		} else {
+			out = append(out, at+"/"+name)
+		}
 	}
 	return out
 }
 
 // same compares what a client library made of an answer with the answer, on every field that it has. lacks
 // gets the fields that it does not have, and empty those that it has with nothing in them and the answer does not have.
-func same(at string, typed, raw any, lacks, empty *[]string) string {
+// beside is the list that the value stands in.
+func (r *reading) same(at string, typed, raw any, beside []any) string {
 	// A library leaves out what is empty, and gives what is missing as the empty value of the field's type.
 	if typed == nil && nothing(raw) || raw == nil && hollow(typed) {
 		return ""
 	}
 	switch t := typed.(type) {
 	case map[string]any:
-		r, ok := raw.(map[string]any)
+		object, ok := raw.(map[string]any)
 		if !ok {
 			return place(at)
 		}
+		r.way = append(r.way, spot{object: object, beside: beside})
+		defer func() { r.way = r.way[:len(r.way)-1] }()
 		for _, name := range slices.Sorted(maps.Keys(t)) {
-			value, there := r[name]
-			if !there && hollow(t[name]) {
-				*empty = append(*empty, at+"/"+name)
+			r.way[len(r.way)-1].field = name
+			value, there := object[name]
+			switch {
+			case !there && hollow(t[name]):
+				if _, right := r.tied(at+"/"+name, name, t[name]); !right { // or else it is empty there
+					r.empty = append(r.empty, at+"/"+name)
+				}
 				continue
+			case !there && r.elsewhere(at+"/"+name, name, t[name]):
+				continue
+			case !there:
+				r.unread = true
 			}
-			if reason := same(at+"/"+name, t[name], value, lacks, empty); reason != "" {
+			if reason := r.same(at+"/"+name, t[name], value, nil); reason != "" {
 				return reason
 			}
 		}
-		for _, name := range slices.Sorted(maps.Keys(r)) {
-			if _, there := t[name]; !there && !nothing(r[name]) {
-				*lacks = append(*lacks, at+"/"+name)
+		for _, name := range slices.Sorted(maps.Keys(object)) {
+			if _, there := t[name]; !there && !nothing(object[name]) {
+				r.lacks = append(r.lacks, at+"/"+name)
 			}
 		}
 		return ""
 	case []any:
-		r, ok := raw.([]any)
-		if !ok || len(r) != len(t) {
+		list, ok := raw.([]any)
+		if !ok || len(list) != len(t) {
 			return place(at)
 		}
 		for i := range t {
-			if reason := same(at, t[i], r[i], lacks, empty); reason != "" {
+			if reason := r.same(at, t[i], list[i], list); reason == place("") {
+				return fmt.Sprintf("item %d of the list", i+1)
+			} else if reason != "" {
 				return reason
 			}
 		}

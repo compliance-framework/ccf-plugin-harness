@@ -8,6 +8,29 @@
 #                                                                  # where: { attributes.status: active }, at: /data
 #     unchecked: { filter: Nobody in the baseline would match }    # parameters whose effect no case shows
 #     paginate: { pageSize: 2, repeat: 5, resource: member }       # for an operation with pages
+#
+# One that says all by its status, such as 204 for yes and 404 for no, has answers in the place of expect:
+#
+#   activity/check-repo-is-starred:
+#     params: { owner: example-org }
+#     answers: { 204: { repo: app }, 404: { repo: quiet } }        # what leads to each status, put over params
+{{- if .Fields}}
+#
+# An operation of GraphQL has the arguments of its field as parameters, and those of a field below it by its type and name:
+#
+#   Query.organization:
+#     params: { login: example-org, Organization.teams.first: 50 }
+#     notFound: { login: no-such-org }
+#     expect: { resource: team, parent: example-org }              # at: /teams/nodes, when two lists could have them
+#                                                                  # as: { id: node_id }, for a field that the store calls
+#                                                                  # something else
+#     paginate: { pageSize: 2, repeat: 5, resource: team }         # one list; another one has a file in cases/
+{{- end}}
+{{- if .GRPC}}
+#
+# For a protobuf specification params are the fields of the request message by their names in JSON, with objects for
+# messages: { parent: depots/north, filter: { state: STORED } }
+{{- end}}
 apiVersion: harness.ccf.dev/v1alpha1
 kind: ConformanceCases
 operations: {}

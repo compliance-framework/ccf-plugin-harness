@@ -16,3 +16,4 @@ faults:
   - { kind: status, op: orgs/get, after: 1, status: 403 }
   - { kind: latency, op: "*", delay: 200ms }
   - { kind: disconnect, op: orgs/get, times: 1 }
+  - { kind: status, op: teams/list, where: { org: example-org, per_page: 100, "filter[open]": true }, status: 404 }

@@ -3,10 +3,12 @@ package proxy
 import (
 	"context"
 	"crypto/tls"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"sync"
@@ -44,6 +46,12 @@ type connection struct {
 	tls    *tls.Conn         // what is spoken on it; nil for one without TLS
 
 	refused atomic.Bool // the client did not take the TLS, or spoke none
+	secure  atomic.Bool // of the endpoint: the client began to speak TLS
+	shaken  atomic.Bool // and it was set up
+	http2   atomic.Bool // the client speaks HTTP/2
+	half    atomic.Bool // and has sent a part of a request's head
+	hungUp  atomic.Bool // the server ends the connection over HTTP/2 because of what the client sent
+	back    sync.Map    // the streams that the client took back
 
 	opened, handled atomic.Int64 // the requests that came over HTTP/2, and those of all that reached a handler
 
@@ -67,6 +75,19 @@ func (c *connection) Write(b []byte) (int, error) {
 		c.read.Store(true)
 	}
 	return c.Conn.Write(b)
+}
+
+// heard and told follow the frames of HTTP/2 from the client and to it. Who ended a call is said nowhere else.
+func (c *connection) heard(kind byte, stream uint32, _ []byte) {
+	if kind == resetFrame {
+		c.back.Store(stream, true)
+	}
+}
+
+func (c *connection) told(kind byte, _ uint32, start []byte) {
+	if kind == goAwayFrame && len(start) == startOfFrame && binary.BigEndian.Uint32(start[4:]) != 0 { // 0 is an ordinary end
+		c.hungUp.Store(true)
+	}
 }
 
 func (l *ledger) add(conn net.Conn, over func(*connection)) *connection {
@@ -96,15 +117,24 @@ type listener struct {
 }
 
 func (l listener) Accept() (net.Conn, error) {
-	conn, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	c := l.ledger.add(conn, func(c *connection) {
+	c, err := l.accept(func(c *connection) {
 		if c.read.Load() && !c.served.Load() {
 			l.lost()
 		}
 	})
+	if err != nil {
+		return nil, err // and no connection that is nil and does not look so
+	}
+	return c, nil
+}
+
+// accept puts the next connection into the ledger. over is called when it is settled.
+func (l listener) accept(over func(*connection)) (*connection, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	c := l.ledger.add(conn, over)
 	l.ledger.mu.Lock()
 	defer l.ledger.mu.Unlock()
 	if waiting := l.ledger.arrival[conn.RemoteAddr().String()]; waiting != nil {
@@ -132,6 +162,9 @@ func (l *ledger) server(handler http.HandlerFunc) *http.Server {
 		DisableGeneralOptionsHandler: true,
 		ReadHeaderTimeout:            30 * time.Second,
 		ErrorLog:                     quiet,
+		// A call goes on when its client gave up, and keeps its place. With a limit the next ones would wait for one, and Go
+		// forgets those whose client gives up while they wait. They cost no more than as many connections over HTTP/1.1.
+		HTTP2: &http.HTTP2Config{MaxConcurrentStreams: math.MaxInt32},
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			return context.WithValue(ctx, connectionKey{}, known(conn))
 		},
@@ -141,11 +174,15 @@ func (l *ledger) server(handler http.HandlerFunc) *http.Server {
 
 // known gives the ledger's connection of the one that a server has.
 func known(conn net.Conn) *connection {
-	if s, ok := conn.(*secured); ok {
-		return s.c
+	switch conn := conn.(type) {
+	case *secured:
+		return conn.c
+	case *incoming:
+		return conn.c
+	case *connection:
+		return conn
 	}
-	c, _ := conn.(*connection)
-	return c
+	return nil
 }
 
 func (l *ledger) requested(ctx context.Context) {

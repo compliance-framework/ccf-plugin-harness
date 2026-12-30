@@ -104,6 +104,7 @@
       "properties": {
         "status": {"type": "integer"},
         "fault": {"description": "The emulator says that it was told to answer so", "type": "boolean"},
+        "errors": {"description": "GraphQL: how many errors an answer with the status 200 has", "type": "integer", "minimum": 1},
         "headers": {"type": "array", "items": {"type": "string"}},
         "fields": {"type": "array", "items": {"type": "string"}},
         "otherFields": {"type": "integer", "minimum": 0},
@@ -153,7 +154,7 @@
     },
     "error": {"description": "Why the exchange could not be judged, such as emulator-unreachable", "type": "string"},
     "failed": {
-      "description": "With the error emulator-failed: what the emulator says of it, and the line of its code, such as panic at handlers/teams.go:42",
+      "description": "With the error emulator-failed: what the emulator says of it, and the line of its code, such as panic at handlers/teams.go:42, and behind message the field that a message cannot hold",
       "type": "string"
     }
   }

@@ -114,6 +114,9 @@ func runScopeCheck(e env, args []string) error {
 	if err := errors.Join(folder.ToWrite(), specs.CheckFolder(folder)); err != nil {
 		return disagreed(err)
 	}
+	for _, note := range specs.UnlistedIn(folder) {
+		fmt.Fprintln(e.stderr, "harness: note:", note)
+	}
 	err = kit.CheckContract(os.DirFS(*dir))
 	if _, isOther := errors.AsType[*openapi.GrantError](err); isOther {
 		return disagreed(err)

@@ -28,15 +28,10 @@ type link struct {
 // withoutLinks is an outcome without the calls that went to links.
 func (o *outcome) withoutLinks() *outcome {
 	out := *o
-	out.calls, out.records = nil, nil
-	for i, r := range o.records {
-		if i >= len(o.calls) || !o.calls[i].link {
-			out.records = append(out.records, r)
-			if i < len(o.calls) {
-				out.calls = append(out.calls, o.calls[i])
-			}
-		}
-	}
+	out.calls = slices.DeleteFunc(slices.Clone(o.calls), func(call exchange) bool { return call.link })
+	out.records = slices.DeleteFunc(slices.Clone(o.records), func(r *contract.Record) bool {
+		return slices.ContainsFunc(o.calls, func(call exchange) bool { return call.link && call.seq == r.Seq })
+	})
 	return &out
 }
 
@@ -101,6 +96,9 @@ func (l *link) check(routes hostmap.Map, client *url.URL) {
 
 // followLinks calls every link of the first page once, as it stands.
 func (d *driver[C]) followLinks(ctx context.Context, c *caller, op contract.ScopeOperation, expect *contract.CaseExpect) ([]*link, error) {
+	if d.protos[op.Spec] != nil { // its next page is a token, and a token can look like an address
+		return nil, nil
+	}
 	routes, err := hostmap.New(d.folder)
 	if err != nil {
 		return nil, err

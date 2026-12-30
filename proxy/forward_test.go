@@ -296,6 +296,45 @@ func TestATunnelThatCameToNothing(t *testing.T) {
 	}
 }
 
+// A client library can connect when it is made, and Google's do. Each host has a client of its own, and one that is not used
+// is no reason to doubt a run in which others were. A client that speaks HTTP/2 inside the TLS trusts the authority; one that
+// says nothing can have refused it.
+func TestAClientThatIsReadyAndCallsNothing(t *testing.T) {
+	const idle, used = "api.github.com", "other.example.com"
+	for name, tc := range map[string]struct {
+		says  string
+		calls bool
+		want  []string
+	}{
+		"beside a call to another host":            {preface + frameOf(4, 0, 0, ""), true, nil},
+		"alone":                                    {preface + frameOf(4, 0, 0, ""), false, []string{"tunnel-without-request, once"}},
+		"silent, beside a call to another host":    {"", true, []string{"tunnel-without-request, once"}},
+		"half a header, and a call somewhere else": {preface + frameOf(4, 0, 0, "") + askForMembers(1, idle)[:20], true, []string{"tunnel-without-request, once"}},
+	} {
+		s, ca := forwarding(t, ModeForward, func(o *Options) {
+			o.Folder.Config.Routes = append(o.Folder.Config.Routes, contract.Route{Spec: o.Folder.Config.Routes[0].Spec, Hosts: []string{used}, Prefix: "/"})
+		})
+		c := tls.Client(tunnelTo(t, s, idle), &tls.Config{RootCAs: pool(s), ServerName: idle, NextProtos: []string{"h2"}})
+		if err := c.HandshakeContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(c, tc.says); err != nil {
+			t.Fatal(err)
+		}
+		if tc.calls {
+			if status, _, err := get(t, client(t, s, ca, true), "https://"+used+"/orgs/a/members"); status != 200 {
+				t.Errorf("got %d, %v", status, err)
+			}
+		}
+		if err := s.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.judge(t, "none"); !slices.Equal(got.NotJudged, tc.want) || len(got.Reasons) != 0 {
+			t.Errorf("%s: got %+v, want %q", name, got, tc.want)
+		}
+	}
+}
+
 // Go's server answers some requests over HTTP/2 by itself. They are not lost among good ones on the same
 // connection, and a client that gives up a good one is not taken for one.
 func TestARequestThatTheServerRefuses(t *testing.T) {

@@ -1,0 +1,7 @@
+# The other crate is not sealed, and over gRPC false looks like a field that the emulator forgot.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  depot.v1.Depot/GetCrate:
+    params: { name: depots/north/crates/c-1 }
+    expect: { resource: crate, key: depots/north/crates/c-1 }

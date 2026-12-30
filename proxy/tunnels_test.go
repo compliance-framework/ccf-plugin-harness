@@ -105,6 +105,8 @@ func TestFrames(t *testing.T) {
 		"what ends a body":        {preface + frame(headersFrame, 1, 5) + frame(0, 1, 5) + frame(headersFrame, 1, 5), 1},
 		"a reserved bit":          {preface + frame(headersFrame, 1<<31|1, 5) + frame(headersFrame, 1, 5), 1},
 		"HTTP/1.1":                {good + strings.Repeat("\x00\x00\x00\x01\x00\x00\x00\x00\x01", 3), 0},
+		"a frame without its end": {preface + frame(headersFrame, 1, 5) + frame(headersFrame, 3, 5)[:12], 1},
+		"one without a length":    {preface + frame(headersFrame, 1, 0) + frame(4, 0, 0), 1},
 		"half a frame at the end": {preface + frame(headersFrame, 1, 5) + frame(headersFrame, 3, 5)[:7], 1},
 	} {
 		for _, size := range []int{1, 2, 7, len(tc.text)} { // in pieces of

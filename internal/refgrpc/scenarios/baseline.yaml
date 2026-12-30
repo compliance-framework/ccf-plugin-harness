@@ -1,0 +1,29 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: "A depot with five crates, one of them open, and an empty one" }
+clock: "2026-01-15T12:00:00Z"
+state:
+  depot:
+    - object: { name: depots/north }
+    - object: { name: depots/south }
+  crate:
+    - parent: depots/north
+      object:
+        name: depots/north/crates/open
+        state: MOVING
+        sealed: false
+        fragile: false
+        weight: "1200"
+        size: { width: 400, height: 300 }
+        labels: { owner: example }
+        createTime: "2026-01-10T08:00:00Z"
+    - parent: depots/north
+      repeat: 4
+      object:
+        name: "depots/north/crates/c-{{n}}"
+        state: STORED
+        sealed: true
+        weight: "50{{n}}"
+        size: { width: 200, height: 100 }
+        labels: { owner: example, shelf: "{{n}}" }
+        createTime: "2026-01-12T08:00:00Z"

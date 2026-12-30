@@ -3,7 +3,8 @@
 // so it is itself a contract folder.
 //
 // The files in spec/ and spec.lock are written by harness spec pin. GitHub publishes the specification
-// at https://github.com/github/rest-api-description under the MIT licence, which is in spec/rest.licence.txt.
+// at https://github.com/github/rest-api-description under the MIT licence, which is in spec/rest.licence.txt,
+// and its GraphQL schema at https://github.com/github/docs under CC-BY-4.0, which is in spec/graphql.licence.txt.
 package refemu
 
 import "embed"

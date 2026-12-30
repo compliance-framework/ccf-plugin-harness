@@ -1,0 +1,9 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: HarnessConfig
+routes:
+  - { spec: asset, hosts: [cloudasset.googleapis.com] }
+requiredResponseHeaders: []
+undeclaredParams: []
+resources:
+  - { name: project, key: [name] }
+  - { name: resource, schema: google.cloud.asset.v1.ResourceSearchResult, key: [name], parent: project }

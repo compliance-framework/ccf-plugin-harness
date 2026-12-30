@@ -1,0 +1,265 @@
+{
+  "format": "protobuf",
+  "operations": [
+    {
+      "id": "google.cloud.asset.v1.AssetService/AnalyzeIamPolicy",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/AnalyzeIamPolicy",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{analysis_query.scope=*/*}:analyzeIamPolicy"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning",
+      "rest": [
+        {
+          "method": "POST",
+          "path": "/v1/{analysis_query.scope=*/*}:analyzeIamPolicyLongrunning",
+          "body": "*"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/AnalyzeMove",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/AnalyzeMove",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{resource=*/*}:analyzeMove"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{scope=*/*}:analyzeOrgPolicies"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{scope=*/*}:analyzeOrgPolicyGovernedAssets"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{scope=*/*}:analyzeOrgPolicyGovernedContainers"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{parent=*/*}:batchGetAssetsHistory"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{scope=*/*}/effectiveIamPolicies:batchGet"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/CreateFeed",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/CreateFeed",
+      "rest": [
+        {
+          "method": "POST",
+          "path": "/v1/{parent=*/*}/feeds",
+          "body": "*"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/CreateSavedQuery",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/CreateSavedQuery",
+      "rest": [
+        {
+          "method": "POST",
+          "path": "/v1/{parent=*/*}/savedQueries",
+          "body": "saved_query"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/DeleteFeed",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/DeleteFeed",
+      "rest": [
+        {
+          "method": "DELETE",
+          "path": "/v1/{name=*/*/feeds/*}"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/DeleteSavedQuery",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/DeleteSavedQuery",
+      "rest": [
+        {
+          "method": "DELETE",
+          "path": "/v1/{name=*/*/savedQueries/*}"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/ExportAssets",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/ExportAssets",
+      "rest": [
+        {
+          "method": "POST",
+          "path": "/v1/{parent=*/*}:exportAssets",
+          "body": "*"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/GetFeed",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/GetFeed",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{name=*/*/feeds/*}"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/GetSavedQuery",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/GetSavedQuery",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{name=*/*/savedQueries/*}"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/ListAssets",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/ListAssets",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{parent=*/*}/assets"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/ListFeeds",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/ListFeeds",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{parent=*/*}/feeds"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/ListSavedQueries",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/ListSavedQueries",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{parent=*/*}/savedQueries"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/QueryAssets",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/QueryAssets",
+      "rest": [
+        {
+          "method": "POST",
+          "path": "/v1/{parent=*/*}:queryAssets",
+          "body": "*"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{scope=*/*}:searchAllIamPolicies"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/SearchAllResources",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/SearchAllResources",
+      "rest": [
+        {
+          "method": "GET",
+          "path": "/v1/{scope=*/*}:searchAllResources"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/UpdateFeed",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/UpdateFeed",
+      "rest": [
+        {
+          "method": "PATCH",
+          "path": "/v1/{feed.name=*/*/feeds/*}",
+          "body": "*"
+        }
+      ]
+    },
+    {
+      "id": "google.cloud.asset.v1.AssetService/UpdateSavedQuery",
+      "method": "POST",
+      "path": "/google.cloud.asset.v1.AssetService/UpdateSavedQuery",
+      "rest": [
+        {
+          "method": "PATCH",
+          "path": "/v1/{saved_query.name=*/*/savedQueries/*}",
+          "body": "saved_query"
+        }
+      ]
+    }
+  ]
+}

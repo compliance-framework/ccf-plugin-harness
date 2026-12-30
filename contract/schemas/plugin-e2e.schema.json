@@ -20,9 +20,9 @@
           "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
           "rounds": {"description": "all is the default", "type": "string", "enum": ["all", "first"]},
           "config": {
-            "description": "${EMU_URL} and the other EMU_ names are filled in",
+            "description": "By the plugin's own keys. ${EMU_URL} and the other EMU_ names are filled in",
             "type": "object",
-            "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+            "propertyNames": {"pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$", "maxLength": 63},
             "additionalProperties": {"type": "string"}
           }
         }

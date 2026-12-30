@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
@@ -28,6 +29,8 @@ type Credentials struct {
 	contract.Creds
 	KeyFile string // the path of the App's private key
 	key     *rsa.PublicKey
+	client  *rsa.PublicKey // of the client in JWT
+	given   sync.Map       // the JWTs that the emulator's answers had
 }
 
 // ReadCredentials reads a creds.json and the key beside it. Its errors never hold what is in them.
@@ -47,6 +50,11 @@ func ReadCredentials(name string) (*Credentials, error) {
 	}
 	if out.key, err = publicKey(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", out.KeyFile, err)
+	}
+	if creds.JWT != nil {
+		if err := out.readClientKey(dir); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -77,19 +85,22 @@ func publicKey(data []byte) (*rsa.PublicKey, error) {
 //   - in any other header, in a cookie, in the query, in the path and in the body, a value fails only when it
 //     has the shape of a well-known vendor's token. What an unknown value there is cannot be told.
 //
-// A value that the emulator made is never foreign, whatever it looks like: a signature can have such a shape.
+// A value that the emulator made is never foreign, whatever it looks like: a signature can have such a shape. Where the
+// vendor's clients sign a JWT, one of another key has such a shape too, see lookout.
 //
 // A nil receiver knows no key, so no JWT is the emulator's then.
 func (c *Credentials) foreign(r *codec.Request, signIn contract.SignIn, headers []string) []string {
 	var out []string
-	h, rawQuery := codec.WithParams(r.Header, r.RawQuery, signIn), r.RawQuery
+	h, rawQuery, real := codec.WithParams(r.Header, r.RawQuery, signIn), r.RawQuery, c.lookout(signIn)
 	for _, name := range slices.Sorted(maps.Keys(h)) {
-		isForeign := c.realToken
+		isForeign := func(line string) bool {
+			return real(line) || slices.ContainsFunc(binaries(name, line), real)
+		}
 		if slices.Contains(headers, name) {
 			isForeign = func(line string) bool {
 				// A real token is one also where nobody looks for it, such as the user beside a good password.
 				all := codec.Credentials(http.Header{name: {line}}, []string{name})
-				return slices.ContainsFunc(codec.Presented(signIn, name, line), func(one string) bool { return !c.own(one) }) || slices.ContainsFunc(all, c.realToken)
+				return slices.ContainsFunc(codec.Presented(signIn, name, line), func(one string) bool { return !c.own(one) }) || slices.ContainsFunc(all, real)
 			}
 		}
 		if slices.ContainsFunc(h[name], isForeign) {
@@ -98,33 +109,33 @@ func (c *Credentials) foreign(r *codec.Request, signIn contract.SignIn, headers 
 	}
 	query, err := url.ParseQuery(rawQuery)
 	for _, name := range slices.Sorted(maps.Keys(query)) {
-		if at := "query/" + name; !slices.Contains(out, at) && (c.realToken(name) || slices.ContainsFunc(query[name], c.realToken)) {
+		if at := "query/" + name; !slices.Contains(out, at) && (real(name) || slices.ContainsFunc(query[name], real)) {
 			out = append(out, at) // the report masks a name that is a token
 		}
 	}
-	if err != nil && secret.Anywhere(c.withoutOwn(rawQuery)) && !slices.ContainsFunc(out, func(at string) bool { return strings.HasPrefix(at, "query/") }) {
+	if err != nil && (secret.Anywhere(c.withoutOwn(rawQuery)) || real(rawQuery)) && !slices.ContainsFunc(out, func(at string) bool { return strings.HasPrefix(at, "query/") }) {
 		out = append(out, "query") // a part that cannot be read
 	}
-	if plain, err := url.PathUnescape(r.Path); c.realToken(r.Path) || err == nil && c.realToken(plain) {
+	if plain, err := url.PathUnescape(r.Path); real(r.Path) || err == nil && real(plain) {
 		out = append(out, "path")
 	}
-	if c.bodyHolds(r) {
+	if bodyHolds(r, real) || bodyHolds(unzipped(r), real) {
 		out = append(out, "body")
 	}
 	return out
 }
 
 // bodyHolds looks for a well-known token in a body, also behind the escapes of JSON and of a form.
-func (c *Credentials) bodyHolds(r *codec.Request) bool {
-	if c.realToken(string(r.Body)) {
+func bodyHolds(r *codec.Request, real func(string) bool) bool {
+	if real(string(r.Body)) {
 		return true
 	}
 	var v any
 	if json.Unmarshal(r.Body, &v) == nil {
-		return c.realToken(fmt.Sprint(v))
+		return real(fmt.Sprint(v))
 	}
 	form, err := url.QueryUnescape(string(r.Body))
-	return err == nil && c.realToken(form)
+	return err == nil && real(form)
 }
 
 // realToken tells whether a text has a well-known vendor's token in it, as it is or in base64.
@@ -148,10 +159,10 @@ func (c *Credentials) withoutOwn(text string) string {
 	})
 }
 
-// own tells whether the emulator made a credential: a token that it minted or issued, or a JWT that its App's
-// key signed.
+// own tells whether the emulator made a credential: a token that it minted or issued, or a JWT that the key of its App or
+// of its client signed.
 func (c *Credentials) own(credential string) bool {
-	if strings.HasPrefix(credential, contract.TokenPrefix) {
+	if strings.HasPrefix(credential, contract.TokenPrefix) || c.isClientsOwn(credential) {
 		return true
 	}
 	token, err := jwt.Parse(credential)
@@ -192,6 +203,8 @@ func (c *Credentials) kind(req *codec.Request, op string, folder *contract.Folde
 		return contract.AuthBasic
 	case c.isClient(op, folder.SignIn, req):
 		return contract.AuthOAuth2
+	case folder.SignIn.JWT != nil && c.isJWTClient(req, op, folder.SignIn):
+		return contract.AuthJWTBearer
 	case c == nil || scheme != "bearer" && scheme != "token" || strings.HasPrefix(value, contract.TokenPrefix+"bad_"):
 		return ""
 	case value == c.Token:

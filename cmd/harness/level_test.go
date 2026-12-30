@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/madeup"
@@ -191,84 +190,88 @@ var marked = regexp.MustCompile(`Zq[A-Z2-7]{12}w`)
 // harness has it. At debug it is there, but for the places that hold a credential for certain. The rest of the run is
 // the same at every level.
 func TestTheLogLevels(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{contract.AuthAPIKey, contract.AuthOAuth2} {
-		all := places(kind)
-		order := slices.Sorted(maps.Keys(all))
-		first := ""
-		for _, level := range []string{"info", "warn", "debug"} {
-			t.Run(kind+"/"+level, func(t *testing.T) {
-				var calls []call
-				values, hidden := map[string]string{}, map[string]bool{}
-				for _, name := range order {
-					value := "Zq" + rand.Text()[:12] + "w"
-					values[name], hidden[value] = value, all[name].hidden && level == "debug"
-					c := all[name].call
-					in := strings.NewReplacer("$V", value)
-					c.Path, c.Body, c.Header = in.Replace(c.Path), in.Replace(c.Body), maps.Clone(c.Header)
-					for header, text := range c.Header {
-						c.Header[header] = in.Replace(text)
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			all := places(kind)
+			order := slices.Sorted(maps.Keys(all))
+			first := ""
+			for _, level := range []string{"info", "warn", "debug"} {
+				t.Run(level, func(t *testing.T) {
+					var calls []call
+					values, hidden := map[string]string{}, map[string]bool{}
+					for _, name := range order {
+						value := "Zq" + rand.Text()[:12] + "w"
+						values[name], hidden[value] = value, all[name].hidden && level == "debug"
+						c := all[name].call
+						in := strings.NewReplacer("$V", value)
+						c.Path, c.Body, c.Header = in.Replace(c.Path), in.Replace(c.Body), maps.Clone(c.Header)
+						for header, text := range c.Header {
+							c.Header[header] = in.Replace(text)
+						}
+						calls = append(calls, c)
 					}
-					calls = append(calls, c)
-				}
-				data, err := json.Marshal(calls)
-				if err != nil {
-					t.Fatal(err)
-				}
-				file, creds, out := filepath.Join(t.TempDir(), "calls.json"), filepath.Join(t.TempDir(), "creds.json"), filepath.Join(t.TempDir(), "out")
-				if err := os.WriteFile(file, data, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				dir, address := echoing(t, kind, creds, hidden)
-				args := []string{"run", "--contract", dir, "--upstream", address, "--creds", creds, "--out", out}
-				if level != "info" { // which is the default
-					args = append(args, "--log-level", level)
-				}
-				var stdout, stderr output
-				err = run(append(append(args, "--"), client(t, "send-all", file, kind)...),
-					env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, patience: 300 * time.Millisecond})
-				files := contents(t, out)
-				text := strings.Join(slices.Collect(maps.Values(files)), "\n") + stdout.String() + stderr.String() + fmt.Sprint(err)
-
-				plain := unfolded(text)
-				for _, name := range order {
-					if has, want := strings.Contains(plain, values[name]), all[name].kept || level == "debug" && !all[name].hidden; has != want {
-						t.Errorf("%s: the value is there: %v, want %v: %s", name, has, want, around(text, values[name]))
-					}
-				}
-				if strings.Contains(text, contract.TokenPrefix) {
-					t.Errorf("there is a credential of the emulator: %s", around(text, contract.TokenPrefix))
-				}
-				if says := strings.Count(stderr.String(), "the log level is debug"); says != strings.Count(level, "debug") {
-					t.Errorf("the run says %d times that its reports are not for sharing", says)
-				}
-				if quiet := !strings.Contains(stderr.String(), "exchanges, and"); quiet != (level == "warn") {
-					t.Errorf("the run says how much it did: %v", !quiet)
-				}
-
-				verdicts, lines := "", 0
-				for line := range strings.Lines(files[contract.TranscriptFile]) {
-					r, err := contract.ParseRecord("record", []byte(line))
+					data, err := json.Marshal(calls)
 					if err != nil {
 						t.Fatal(err)
 					}
-					lines++
-					verdicts += fmt.Sprintln(r.Op, r.Verdict, r.Error, r.Request.Query, r.Request.Headers, r.Request.Fields, r.Request.OtherFields)
-					for _, f := range r.Findings {
-						verdicts += f.Kind + " " + f.Rule + "\n"
+					file, creds, out := filepath.Join(t.TempDir(), "calls.json"), filepath.Join(t.TempDir(), "creds.json"), filepath.Join(t.TempDir(), "out")
+					if err := os.WriteFile(file, data, 0o600); err != nil {
+						t.Fatal(err)
 					}
-				}
-				if lines < len(calls) {
-					t.Errorf("%d of %d calls are in the transcript", lines, len(calls))
-				}
-				again := run([]string{"report", "gate", "--out", out}, env{stdout: &stdout, stderr: &stderr})
-				if verdicts += fmt.Sprintf("exit code %d, gate %d", exitCode(err), exitCode(again)); first == "" {
-					first = verdicts
-				}
-				if verdicts != first {
-					t.Errorf("got\n%s\nand at info\n%s", verdicts, first)
-				}
-			})
-		}
+					dir, address := echoing(t, kind, creds, hidden)
+					args := []string{"run", "--contract", dir, "--upstream", address, "--creds", creds, "--out", out}
+					if level != "info" { // which is the default
+						args = append(args, "--log-level", level)
+					}
+					var stdout, stderr output
+					err = run(append(append(args, "--"), client(t, "send-all", file, kind)...),
+						env{environ: os.Environ(), stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
+					files := contents(t, out)
+					text := strings.Join(slices.Collect(maps.Values(files)), "\n") + stdout.String() + stderr.String() + fmt.Sprint(err)
+
+					plain := unfolded(text)
+					for _, name := range order {
+						if has, want := strings.Contains(plain, values[name]), all[name].kept || level == "debug" && !all[name].hidden; has != want {
+							t.Errorf("%s: the value is there: %v, want %v: %s", name, has, want, around(text, values[name]))
+						}
+					}
+					if strings.Contains(text, contract.TokenPrefix) {
+						t.Errorf("there is a credential of the emulator: %s", around(text, contract.TokenPrefix))
+					}
+					if says := strings.Count(stderr.String(), "the log level is debug"); says != strings.Count(level, "debug") {
+						t.Errorf("the run says %d times that its reports are not for sharing", says)
+					}
+					if quiet := !strings.Contains(stderr.String(), "exchanges, and"); quiet != (level == "warn") {
+						t.Errorf("the run says how much it did: %v", !quiet)
+					}
+
+					verdicts, lines := "", 0
+					for line := range strings.Lines(files[contract.TranscriptFile]) {
+						r, err := contract.ParseRecord("record", []byte(line))
+						if err != nil {
+							t.Fatal(err)
+						}
+						lines++
+						verdicts += fmt.Sprintln(r.Op, r.Verdict, r.Error, r.Request.Query, r.Request.Headers, r.Request.Fields, r.Request.OtherFields)
+						for _, f := range r.Findings {
+							verdicts += f.Kind + " " + f.Rule + "\n"
+						}
+					}
+					if lines < len(calls) {
+						t.Errorf("%d of %d calls are in the transcript", lines, len(calls))
+					}
+					again := run([]string{"report", "gate", "--out", out}, env{stdout: &stdout, stderr: &stderr})
+					if verdicts += fmt.Sprintf("exit code %d, gate %d", exitCode(err), exitCode(again)); first == "" {
+						first = verdicts
+					}
+					if verdicts != first {
+						t.Errorf("got\n%s\nand at info\n%s", verdicts, first)
+					}
+				})
+			}
+		})
 	}
 }
 
