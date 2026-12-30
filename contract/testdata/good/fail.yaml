@@ -1,0 +1,10 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: gh_org_require_two_factor-fail, description: An organization that does not require a second factor }
+extends: baseline
+check: { id: gh_org_require_two_factor, outcome: fail, subject: { organization: example-org } }
+state:
+  organization:
+    - { key: example-org, merge: { two_factor_requirement_enabled: false } }
+  member:
+    - { key: example-org/user-9, remove: true }

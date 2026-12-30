@@ -1,0 +1,36 @@
+-- a kind without a value
+  res.pagination: fail
+=>
+? findings: res.pagination has no value
+-- a kind that does not exist
+  res.pagination: fail
+=>
+  res.pagination: fail
+  res.colour: fail
+? findings.res.colour: is not a kind of finding
+-- an attempt to let foreign credentials pass
+  res.pagination: fail
+=>
+  res.pagination: fail
+  req.foreign-credential: record
+? findings.req.foreign-credential: is not a kind of finding
+-- a level that does not exist
+  res.pagination: fail
+=>
+  res.pagination: warn
+? findings.res.pagination: must be fail or record
+-- no verdict fails
+[unknown-operation, unscoped-operation, not-implemented, request-violation, response-violation]
+=>
+[]
+? verdicts.fail: must not be empty
+-- ok as a failing verdict
+[unknown-operation,
+=>
+[ok, unknown-operation,
+? verdicts.fail[0]: must be unknown-operation or
+-- another contract
+harness.ccf.dev/v1alpha1
+=>
+harness.ccf.dev/v2
+? apiVersion: must be harness.ccf.dev/v1alpha1

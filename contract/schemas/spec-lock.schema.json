@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/spec-lock.schema.json",
+  "title": "The pinned specifications, emulator/spec.lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "specs"],
+  "properties": {
+    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"type": "string", "enum": ["SpecLock"]},
+    "specs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "format",
+          "version",
+          "source",
+          "licence",
+          "vendored",
+          "subset",
+          "index",
+          "transforms",
+          "uncheckedPatterns"
+        ],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
+          "format": {"type": "string", "enum": ["openapi", "graphql"]},
+          "version": {"description": "As the vendor names it", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "upstream", "revision", "sha256", "bytes"],
+            "properties": {
+              "url": {
+                "description": "An address whose content does not change",
+                "type": "string",
+                "pattern": "^https://[^\\s|<>@]+$",
+                "maxLength": 500
+              },
+              "upstream": {
+                "description": "The address that moves with the vendor's newest version",
+                "type": "string",
+                "pattern": "^https://[^\\s|<>@]+$",
+                "maxLength": 500
+              },
+              "revision": {"description": "The commit in the URL; empty when the vendor has no immutable address", "type": "string"},
+              "sha256": {"description": "Of the full file", "type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "bytes": {"type": "integer", "minimum": 1}
+            }
+          },
+          "licence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["spdx", "source", "attribution"],
+            "properties": {
+              "spdx": {"type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+              "source": {"description": "The licence's page; empty when it was not given", "type": "string"},
+              "attribution": {"description": "Who made the specification, for a licence that asks for it", "type": "string"},
+              "text": {
+                "description": "The licence itself, which stays with every copy. There is one when the subset is vendored",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["url", "path", "sha256"],
+                "properties": {
+                  "url": {"type": "string", "pattern": "^https://[^\\s|<>@]+$", "maxLength": 500},
+                  "path": {"type": "string"},
+                  "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                }
+              }
+            }
+          },
+          "vendored": {
+            "description": "false: the licence or the plan does not let the subset be committed, and harness spec fetch builds it again",
+            "type": "boolean"
+          },
+          "subset": {
+            "description": "The scoped operations and what they reach",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sha256"],
+            "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+          },
+          "index": {
+            "description": "Every operation of the full specification",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "sha256"],
+            "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+          },
+          "transforms": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["graphql-strip-deprecated"]}},
+          "uncheckedPatterns": {
+            "description": "JSON pointers in the subset of the patterns that Go cannot compile, which nothing checks",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}

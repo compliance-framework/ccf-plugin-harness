@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/run.schema.json",
+  "title": "How harness run ended, run.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["command", "exitCode", "gate", "reasons", "failOn", "started", "finished"],
+  "properties": {
+    "command": {"description": "The program's name, without its arguments", "type": "string"},
+    "exitCode": {"description": "The command's own", "type": "integer"},
+    "gate": {"type": "string", "enum": ["passed", "failed", "not-judged"]},
+    "reasons": {"description": "Why the gate did not pass", "type": "array", "items": {"type": "string"}},
+    "failOn": {"type": "string"},
+    "started": {"type": "string", "format": "date-time"},
+    "finished": {"type": "string", "format": "date-time"}
+  }
+}

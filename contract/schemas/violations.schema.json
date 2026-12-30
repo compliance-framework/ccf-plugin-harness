@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/violations.schema.json",
+  "title": "What broke the specification or the plan, violations.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["violations", "recorded", "escapes", "bar", "failOn"],
+  "properties": {
+    "violations": {
+      "description": "The findings that the bar fails",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["verdict", "spec", "op", "kind", "at", "rule", "count", "sampleSeq"],
+        "properties": {
+          "verdict": {"type": "string", "enum": ["request-violation", "response-violation"]},
+          "spec": {"type": "string"},
+          "op": {"type": "string"},
+          "kind": {"type": "string"},
+          "at": {"type": "string"},
+          "rule": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1},
+          "sampleSeq": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "recorded": {
+      "description": "The findings that the bar only records",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["verdict", "spec", "op", "kind", "at", "rule", "count", "sampleSeq"],
+        "properties": {
+          "verdict": {"type": "string", "enum": ["request-violation", "response-violation"]},
+          "spec": {"type": "string"},
+          "op": {"type": "string"},
+          "kind": {"type": "string"},
+          "at": {"type": "string"},
+          "rule": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1},
+          "sampleSeq": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "escapes": {
+      "description": "Connections that missed the configured endpoint",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["host", "count", "firstTime"],
+        "properties": {
+          "host": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1},
+          "firstTime": {"type": "string", "format": "date-time"}
+        }
+      }
+    },
+    "bar": {"description": "The version of the fidelity bar", "type": "integer"},
+    "failOn": {"description": "The gate of the run: bar, none, or a list of verdicts and kinds", "type": "string"}
+  }
+}

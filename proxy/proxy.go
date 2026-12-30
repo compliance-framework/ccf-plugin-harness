@@ -1,0 +1,431 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/compliance-framework/ccf-plugin-harness/codec"
+	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+	"github.com/compliance-framework/ccf-plugin-harness/report"
+)
+
+const maxRequest = 10 << 20
+
+// Options are what a proxy works with.
+type Options struct {
+	Folder       *contract.Folder
+	Report       *report.Writer
+	Upstream     string       // the emulator's address
+	AllowPrivate bool         // the emulator may be on a private network, and not only on this machine
+	Listen       string       // the address for clients, such as 127.0.0.1:0
+	Mode         string       // ModeEndpoint, the default, or ModeForward
+	Forward      string       // the address that HTTPS_PROXY points to; empty: there is none
+	CAFile       string       // where to write what a client has to trust, for Forward
+	Roots        []byte       // the PEM of the roots that go before the run's own authority in CAFile
+	Credentials  *Credentials // the emulator's; without them no JWT is accepted
+	PublicURL    string       // how clients reach it, when that is not the address that they send
+	OtherScope   bool         // the scope is not the folder's own, so it is not compared with the emulator's
+	Log          func(string)
+
+	dial     dialFunc      // for tests
+	goneWait time.Duration // the same; empty: closingWait
+}
+
+// Proxy is a running proxy.
+type Proxy struct {
+	options  Options
+	routes   routes
+	upstream *upstream
+	public   *url.URL // nil without PublicURL
+	endpoint net.Listener
+
+	ledger    *ledger
+	listeners []net.Listener // of clients
+	servers   []*http.Server
+
+	forward   net.Listener // nil without Options.Forward
+	inner     *tunnels
+	authority *authority
+
+	ending context.Context // over when the run ends
+	end    context.CancelFunc
+
+	mu      sync.Mutex
+	err     error           // the first failure to write a report
+	tunnels map[string]bool // the hosts of tunnels, and whether one of them had a request
+}
+
+// Start listens and serves until Close.
+func Start(ctx context.Context, o Options) (*Proxy, error) {
+	if o.dial == nil {
+		o.dial = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	}
+	if o.Mode == "" {
+		o.Mode = ModeEndpoint
+	}
+	if o.Mode != ModeEndpoint && o.Mode != ModeForward || o.Mode == ModeForward && o.Forward == "" {
+		return nil, fmt.Errorf("the mode is endpoint, or forward with an address to listen on")
+	}
+	if o.Log == nil {
+		o.Log = func(string) {}
+	}
+	p := &Proxy{options: o, ledger: newLedger(), tunnels: map[string]bool{}}
+	if p.options.goneWait == 0 {
+		p.options.goneWait = closingWait
+	}
+	p.ending, p.end = context.WithCancel(context.Background())
+	var err error
+	if p.routes, err = newRoutes(o.Folder); err != nil {
+		return nil, err
+	}
+	if p.upstream, err = newUpstream(ctx, o.Upstream, o.AllowPrivate, o.dial); err != nil {
+		return nil, err
+	}
+	if o.PublicURL != "" {
+		p.public, err = url.Parse(o.PublicURL)
+		if err != nil || p.public.Host == "" || p.public.Scheme != "http" && p.public.Scheme != "https" || strings.Trim(p.public.Path, "/") != "" {
+			return nil, fmt.Errorf("the public URL must be an address without a path, such as http://proxy:18080")
+		}
+		p.public.Path = ""
+	}
+	if p.authority, err = newAuthority(p.routes.hosts()); err != nil {
+		return nil, err
+	}
+	if o.CAFile != "" {
+		if err := files.Write(filepath.Dir(o.CAFile), filepath.Base(o.CAFile), p.authority.bundle(o.Roots), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if p.endpoint, err = net.Listen("tcp", o.Listen); err != nil {
+		return nil, err
+	}
+	p.serve(p.endpoint, p.serveEndpoint, func() { p.unread(ModeEndpoint, "", "request-not-readable") })
+	if o.Forward != "" {
+		if err := p.listenForward(o.Forward); err != nil {
+			return nil, errors.Join(err, p.Close(ctx))
+		}
+	}
+	return p, nil
+}
+
+// serve answers the clients of a listener. lost hears of a connection that brought something which became
+// no request.
+func (p *Proxy) serve(l net.Listener, h http.HandlerFunc, lost func()) {
+	s := p.ledger.server(h)
+	p.listeners, p.servers = append(p.listeners, l), append(p.servers, s)
+	go func() { _ = s.Serve(listener{l, p.ledger, lost}) }() // it returns when Close closes the listener
+}
+
+// unread records a call that nobody could read. It is not known what the client wanted, so the run cannot
+// be judged.
+func (p *Proxy) unread(mode, host, why string) {
+	p.reported(p.options.Report.Add(report.Exchange{Time: time.Now(), Mode: mode, Host: host, Request: &codec.Request{}, Error: why}))
+}
+
+// URL is the address for clients, without a slash at its end.
+func (p *Proxy) URL() string { return "http://" + p.endpoint.Addr().String() }
+
+// ForwardURL is the address for HTTPS_PROXY; empty when there is none.
+func (p *Proxy) ForwardURL() string {
+	if p.forward == nil {
+		return ""
+	}
+	return "http://" + p.forward.Addr().String()
+}
+
+// ClosingTime is what Close can need. A scenario can tell the emulator to take 90 seconds for an answer, and a
+// client that waits for it gets it.
+const ClosingTime = 100 * time.Second
+
+// Close waits for what is under way, and accounts for every connection. With an error the run has no
+// complete record.
+func (p *Proxy) Close(ctx context.Context) error {
+	p.end()
+	err := p.ledger.drain(ctx, p.listeners)
+	for _, s := range p.servers {
+		err = errors.Join(err, s.Shutdown(ctx), s.Close())
+	}
+	p.ledger.close()
+	p.silentHosts()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return errors.Join(p.err, err)
+}
+
+func (p *Proxy) reported(err error) {
+	if err == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.err == nil {
+		p.err = fmt.Errorf("the reports are not complete: %w", err)
+		p.options.Log(p.err.Error())
+	}
+}
+
+// serveEndpoint answers a client that uses the proxy's address as the vendor's.
+func (p *Proxy) serveEndpoint(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method == http.MethodConnect || r.URL.Host != "" && !p.isOwnHost(r.URL.Host):
+		p.escape(w, r) // the client has the endpoint as its HTTP proxy
+	case r.URL.Path == contract.ReadyPath:
+		p.serveReady(w, r)
+	default:
+		base := &url.URL{Scheme: "http", Host: r.Host}
+		if p.public != nil {
+			base = p.public
+		}
+		p.serveExchange(w, r, "", base)
+	}
+}
+
+func (p *Proxy) isOwnHost(host string) bool {
+	return host == p.endpoint.Addr().String() || p.public != nil && host == p.public.Host
+}
+
+// escape refuses a request that did not come in as the vendor's, and dials nothing.
+func (p *Proxy) escape(w http.ResponseWriter, r *http.Request) {
+	host := r.URL.Host
+	if host == "" {
+		host = r.Host
+	}
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		port := "443"
+		if r.URL.Scheme == "http" {
+			port = "80"
+		}
+		host = net.JoinHostPort(strings.Trim(host, "[]"), port)
+	}
+	name, _, _ := net.SplitHostPort(host)
+	unmapped := p.options.Mode == ModeForward && !p.routes.mapped(normalHost(name))
+	p.reported(p.options.Report.Escape(r.Method, host, time.Now(), unmapped))
+	w.Header().Set("Connection", "close")
+	p.refuse(w, "", http.StatusForbidden, "harness: this call did not come in through the configured endpoint")
+}
+
+// refuse answers in the place of the emulator, in the form of a specification's errors.
+func (p *Proxy) refuse(w http.ResponseWriter, spec string, status int, message string) {
+	body, err := p.options.Folder.Config.ErrorBody(spec, status, message, "")
+	if err != nil { // the loader has tried the template
+		body = nil
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+// serveExchange passes one request on. host is the vendor's when the client named it, and empty when it
+// uses the proxy's address. base is the address that the client used.
+func (p *Proxy) serveExchange(w http.ResponseWriter, r *http.Request, host string, base *url.URL) {
+	e := report.Exchange{Time: time.Now(), Mode: ModeEndpoint, Host: host, Case: r.Header.Get(contract.CaseHeader)}
+	if host != "" {
+		e.Mode = ModeForward
+	}
+	route, vendorPath := p.routes.find(host, r.URL.EscapedPath())
+	if route != nil {
+		e.Spec = route.Spec
+		if host == "" {
+			e.Host = route.Hosts[0]
+			base = &url.URL{Scheme: base.Scheme, Host: base.Host, Path: route.EndpointPrefix}
+		}
+	}
+	e.Request = &codec.Request{Method: r.Method, Base: base.String(), Path: vendorPath, RawQuery: r.URL.RawQuery, Header: r.Header.Clone()}
+	e.Auth = recordedAuth(r.Header, p.options.Credentials, p.options.Folder.Scope)
+
+	var status int
+	var message string
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequest))
+	e.Request.Body = body
+	if _, large := errors.AsType[*http.MaxBytesError](err); large {
+		e.Error, status, message = "request-too-large", http.StatusRequestEntityTooLarge, "harness: the request is too large"
+	} else if err != nil {
+		e.Error, status, message = "request-incomplete", http.StatusBadRequest, "harness: the request ended too early"
+	}
+	if e.Error == "" {
+		ctx, done := p.goesOn(r.Context())
+		status, message = p.judge(ctx, &e, route, base)
+		done()
+	}
+	e.Duration = time.Since(e.Time)
+	p.reported(p.options.Report.Add(e)) // before the client goes on, so that it finds its record
+	switch {
+	case e.Error == errDisconnected.Error():
+		panic(http.ErrAbortHandler) // the client sees what the proxy saw: a connection that ends
+	case message != "":
+		p.refuse(w, e.Spec, status, message)
+	default:
+		answer(w, e.Response)
+	}
+}
+
+// goesOn gives the context of a call. The call goes on when its client gives up, so that it is judged. At the end
+// of the run an answer that nobody waits for any more has a moment left, and then the call is stopped.
+func (p *Proxy) goesOn(client context.Context) (ctx context.Context, done func()) {
+	ctx, cancel := context.WithCancelCause(context.WithoutCancel(client))
+	stop := context.AfterFunc(p.ending, func() {
+		context.AfterFunc(client, func() {
+			select {
+			case <-time.After(p.options.goneWait):
+				cancel(errClientGone)
+			case <-ctx.Done():
+			}
+		})
+	})
+	return ctx, func() { stop(); cancel(nil) }
+}
+
+// judge sends a request on when it may be, and fills in what there is to say of it. A message means that
+// the proxy answers by itself.
+func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *route, base *url.URL) (status int, message string) {
+	upgrade := e.Request.Header.Get("Upgrade")
+	switch {
+	case own(e.Request.Path):
+		status, message = http.StatusNotFound, "harness: the emulator's own addresses are not part of the vendor's API"
+	case upgrade != "" && !strings.EqualFold(upgrade, "h2c"): // no specification describes what comes after it
+		status, message = http.StatusForbidden, "harness: a connection cannot be upgraded"
+	case route != nil:
+		e.Match = route.codec.Identify(e.Request)
+	}
+	scoped := e.Match.Status == codec.Scoped
+	if scoped {
+		e.Findings = levels(route.codec.CheckRequest(e.Request, e.Match))
+	}
+	for _, at := range p.foreign(e) {
+		e.Findings = append(e.Findings, contract.Finding{Kind: contract.ReqForeignCredential, Level: contract.LevelFail,
+			At: at, Rule: "is not one that the emulator made"})
+		status, message = http.StatusUnauthorized, "harness: the credential is not one that the emulator made"
+	}
+	if message != "" {
+		e.Verdict = classify(e.Match.Status, false, e.Findings)
+		return status, message
+	}
+	resp, err := p.upstream.send(ctx, e.Request, forwardedHeader(e.Request.Header, base))
+	if errors.Is(err, errClientGone) && !scoped { // whatever the answer is, it does not change this
+		e.Verdict = classify(e.Match.Status, false, e.Findings)
+		return http.StatusBadGateway, "harness: the run is over"
+	}
+	if err != nil {
+		e.Error = err.Error()
+		return http.StatusBadGateway, "harness: no answer from the emulator: " + e.Error
+	}
+	e.Response = resp
+	if value := resp.Header.Get(contract.GapHeader); value != "" {
+		e.Gap = contract.ParseGap(value)
+	}
+	if scoped && e.Gap == nil {
+		e.Findings = append(e.Findings, levels(route.codec.CheckResponse(e.Request, e.Match, resp))...)
+	}
+	e.Verdict = classify(e.Match.Status, e.Gap != nil, e.Findings)
+	return 0, ""
+}
+
+// foreign gives the places of a request's credentials that are not the emulator's. On a token exchange the
+// shape is judged first: what is no JWT at all is reported as that, and is foreign only when it looks like a
+// real token.
+func (p *Proxy) foreign(e *report.Exchange) []string {
+	scope := p.options.Folder.Scope
+	headers := codec.AuthHeaders(scope.Auth)
+	for _, id := range scope.Requests.TokenExchange {
+		badShape := func(f contract.Finding) bool { return f.Kind == contract.ReqAuthShape }
+		if id == e.Match.Op && slices.ContainsFunc(e.Findings, badShape) {
+			headers = nil
+		}
+	}
+	return p.options.Credentials.foreign(e.Request, headers)
+}
+
+// own tells whether a path is of the harness or the emulator's admin API, in whatever way it is written.
+// What is no path, such as the * of OPTIONS, goes no further either.
+func own(escapedPath string) bool {
+	p, err := url.PathUnescape(escapedPath)
+	if err != nil || !strings.HasPrefix(p, "/") {
+		return true
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(path.Clean("/"+p), "/"), "/")
+	return strings.EqualFold(first, "_emu") || strings.EqualFold(first, "_harness")
+}
+
+// answer gives the client what the emulator said.
+func answer(w http.ResponseWriter, resp *codec.Response) {
+	h := resp.Header.Clone()
+	dropHopByHop(h)
+	for name, values := range h {
+		w.Header()[name] = values
+	}
+	w.WriteHeader(resp.Status)
+	_, _ = io.Copy(w, bytes.NewReader(resp.Body))
+}
+
+// OtherContractError is an emulator that was built for another version of the contract.
+type OtherContractError struct{ Emulator int }
+
+func (e *OtherContractError) Error() string {
+	return fmt.Sprintf("the emulator speaks contract %d and this harness contract %d: build both from one version", e.Emulator, contract.Version)
+}
+
+// Info asks the emulator what it is.
+func (p *Proxy) Info(ctx context.Context) (*contract.Info, error) {
+	resp, err := p.upstream.send(ctx, &codec.Request{Method: http.MethodGet, Path: contract.InfoPath}, http.Header{})
+	if err != nil {
+		return nil, err
+	}
+	var number struct{ Contract int }
+	if resp.Status != http.StatusOK || json.Unmarshal(resp.Body, &number) != nil {
+		return nil, fmt.Errorf("%s does not answer as an emulator: status %d", contract.InfoPath, resp.Status)
+	}
+	if number.Contract != contract.Version {
+		return nil, &OtherContractError{number.Contract}
+	}
+	var info contract.Info
+	if err := json.Unmarshal(resp.Body, &info); err != nil {
+		return nil, fmt.Errorf("%s does not have its format", contract.InfoPath)
+	}
+	return &info, nil
+}
+
+// SameContract tells how the emulator's contract files differ from the proxy's.
+func (p *Proxy) SameContract(info *contract.Info) error {
+	var differ []string
+	if info.ScopeSHA256 != p.options.Folder.ScopeSHA256 && !p.options.OtherScope {
+		differ = append(differ, contract.ScopeFile)
+	}
+	if info.LockSHA256 != p.options.Folder.LockSHA256 {
+		differ = append(differ, contract.LockFile)
+	}
+	if len(differ) > 0 {
+		return fmt.Errorf("the emulator has another %s", strings.Join(differ, " and another "))
+	}
+	return nil
+}
+
+func (p *Proxy) serveReady(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	info, err := p.Info(ctx)
+	if err == nil {
+		err = p.SameContract(info)
+	}
+	state := map[string]string{"state": "ready"}
+	status := http.StatusOK
+	if err != nil {
+		status, state = http.StatusServiceUnavailable, map[string]string{"state": "not-ready", "reason": err.Error()}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(state)
+}

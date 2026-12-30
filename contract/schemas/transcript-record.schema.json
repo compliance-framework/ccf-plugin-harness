@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/transcript-record.schema.json",
+  "title": "One exchange, a line of transcript.ndjson",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "seq",
+    "time",
+    "durationMs",
+    "mode",
+    "case",
+    "spec",
+    "op",
+    "fields",
+    "verdict",
+    "request",
+    "response",
+    "findings",
+    "gap",
+    "error"
+  ],
+  "properties": {
+    "seq": {"type": "integer", "minimum": 1},
+    "time": {"type": "string", "format": "date-time"},
+    "durationMs": {"type": "integer", "minimum": 0},
+    "mode": {"type": "string", "enum": ["endpoint", "forward"]},
+    "case": {"description": "The conformance case that made the request", "type": "string"},
+    "spec": {"description": "Empty when no specification answers for the address", "type": "string"},
+    "op": {"description": "Empty when the operation is unknown", "type": "string"},
+    "fields": {"description": "GraphQL fields that are not in the scope", "type": "array", "items": {"type": "string"}},
+    "verdict": {
+      "description": "Empty when error is set: such an exchange was not judged",
+      "type": "string",
+      "enum": [
+        "unknown-operation",
+        "unscoped-operation",
+        "not-implemented",
+        "request-violation",
+        "response-violation",
+        "ok",
+        ""
+      ]
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "host", "path", "query", "headers", "fields", "otherFields", "auth"],
+      "properties": {
+        "method": {"type": "string"},
+        "host": {"description": "The vendor's host", "type": "string"},
+        "path": {
+          "description": "Of the operation, as the specification writes it, such as /orgs/{org}. As it was sent when the operation is unknown, but for what has the shape of a credential",
+          "type": "string"
+        },
+        "query": {"description": "The names of its parameters", "type": "array", "items": {"type": "string"}},
+        "headers": {"description": "The names of its headers", "type": "array", "items": {"type": "string"}},
+        "fields": {
+          "description": "The fields of the body that the specification declares, as JSON pointers without the numbers of items",
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "otherFields": {
+          "description": "How many fields it has that the specification does not declare: their names can be data",
+          "type": "integer",
+          "minimum": 0
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "scheme", "wellFormed"],
+          "properties": {
+            "kind": {
+              "description": "pat, bearer or github-app; empty when it is none of the emulator's credentials",
+              "type": "string"
+            },
+            "scheme": {
+              "description": "In lower case; empty when there is no Authorization header, other when it is none that is known",
+              "type": "string"
+            },
+            "wellFormed": {"type": "boolean"}
+          }
+        },
+        "values": {
+          "description": "Only at the log level debug",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["headers", "body", "truncated"],
+          "properties": {
+            "path": {"description": "As it was sent", "type": "string"},
+            "query": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+            "headers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+            "body": {"description": "null when there is none; a text when it is no JSON, or when truncated"},
+            "truncated": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "response": {
+      "description": "null when there was none",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["status", "fault", "headers", "fields", "otherFields"],
+      "properties": {
+        "status": {"type": "integer"},
+        "fault": {"description": "The emulator says that it was told to answer so", "type": "boolean"},
+        "headers": {"type": "array", "items": {"type": "string"}},
+        "fields": {"type": "array", "items": {"type": "string"}},
+        "otherFields": {"type": "integer", "minimum": 0},
+        "values": {
+          "description": "Only at the log level debug",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["headers", "body", "truncated"],
+          "properties": {
+            "path": {"description": "As it was sent", "type": "string"},
+            "query": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+            "headers": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+            "body": {"description": "null when there is none; a text when it is no JSON, or when truncated"},
+            "truncated": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "level", "at", "rule"],
+        "properties": {
+          "kind": {"type": "string"},
+          "level": {"type": "string", "enum": ["fail", "record"]},
+          "at": {
+            "description": "Where: a JSON pointer in the body, with * for a name that the specification does not declare unless the log level is debug, or query/<name>, path/<name>, header/<name>, status",
+            "type": "string"
+          },
+          "rule": {"description": "What it breaks. It never holds the value", "type": "string"}
+        }
+      }
+    },
+    "gap": {
+      "description": "What the emulator said it does not have",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["op", "fields"],
+      "properties": {"op": {"type": "string"}, "fields": {"type": "array", "items": {"type": "string"}}}
+    },
+    "error": {"description": "Why the exchange could not be judged, such as emulator-unreachable", "type": "string"}
+  }
+}

@@ -1,0 +1,64 @@
+-- a specification twice
+  - id: rest
+=>
+  - id: graphql
+? specs[1].id: graphql is there twice
+-- a subset outside the folder
+subset: { path: spec/rest.json,
+=>
+subset: { path: ../../secrets.json,
+? specs[1].subset.path: must be spec/rest.json
+-- an index somewhere else
+index: { path: spec/rest.index.json,
+=>
+index: { path: spec/other.index.json,
+? specs[1].index.path: must be spec/rest.index.json
+-- a vendored specification whose licence forbids it
+vendored: false
+=>
+vendored: true
+? specs[1].vendored: the licence Example-1.0 does not allow it
+-- an attribution that is missing
+attribution: "GitHub Docs, https://github.com/github/docs"
+=>
+attribution: ""
+? specs[0].licence.attribution: is needed for CC-BY-4.0
+-- a revision that is a branch
+revision: ""
+=>
+revision: main
+? specs[1].source.revision: must be empty or a commit
+-- a licence page that is not https
+source: "https://example.com/licence"
+=>
+source: "example.com/licence"
+? specs[1].licence.source: must be empty or an https URL
+-- a hash that is cut
+sha256: "7777777777777777777777777777777777777777777777777777777777777777"
+=>
+sha256: "7777"
+? specs[1].source.sha256: must be a SHA-256
+-- a format that is not built
+format: openapi
+=>
+format: smithy
+? specs[1].format: must be openapi or graphql
+-- a vendored specification without its licence's text
+      text: { url: "https://raw.githubusercontent.com/github/docs/3333333333333333333333333333333333333333/LICENSE", path: spec/graphql.licence.txt, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+=>
+? specs[0].licence.text: is missing
+-- a licence's text somewhere else
+path: spec/graphql.licence.txt
+=>
+path: ../LICENSE
+? specs[0].licence.text.path: must be spec/graphql.licence.txt
+-- a pointer that takes something else out of the specification
+[/components/schemas/name/pattern]
+=>
+[/paths/~1a/get/responses/200/content]
+? specs[1].uncheckedPatterns[0]: must be the pointer of a pattern
+-- an address with a credential
+url: https://example.com/spec-2022-11-28.json
+=>
+url: https://example.com/spec-2022-11-28.json?token=abc
+? specs[1].source.url: has a query parameter that could hold a credential

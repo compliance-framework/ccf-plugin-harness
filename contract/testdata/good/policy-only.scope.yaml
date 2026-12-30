@@ -1,0 +1,46 @@
+# A plan that only adds a policy to a plugin without an emulator.
+apiVersion: plugins.ccf.dev/v1alpha1
+kind: PluginScope
+metadata:
+  name: plugin-example
+  category: ticketing
+  mode: extend
+  basis: [{ repo: plugin-example, commit: "1111111111111111111111111111111111111111" }]
+vendor:
+  product: An example
+  docs: [{ title: The API, url: "https://example.com/docs" }]
+  specs: []
+  auth: []
+  sdk: { language: go, modules: [] }
+  guidance: []
+repos:
+  plugin: { name: plugin-example, create: false }
+  policies: [{ name: plugin-example-policies, subject: project, create: true }]
+subjects:
+  - type: project
+    work: none
+    template:
+      name: example-project
+      title: "Project {{ .project_key }}"
+      description: "Project {{ .project_key }}"
+      purpose: A project that is monitored
+      labels: [{ key: project_key, description: Key of the project }]
+    identityLabels: [project_key]
+    input: { schema: schemas/input/project.schema.json, goldens: testdata/golden/project }
+    fields:
+      - { path: "projects[].lead.type", work: none, type: string, collectedAt: "1111111111111111111111111111111111111111" }
+checks:
+  - id: example_project_lead
+    repo: plugin-example-policies
+    subject: project
+    title: A person leads the project
+    practice: admin-access
+    why: Nobody answers for a project that an app leads
+    inputs: ["projects[].lead.type"]
+    violations: [{ id: lead_is_no_person, when: The lead is an app }]
+    cwe: [CWE-284]
+    risk: { likelihood: moderate, impact: moderate }
+    parameters: []
+    scenarios: { pass: A project that a person leads, fail: A project that an app leads }
+skipped: []
+fidelityRisks: []

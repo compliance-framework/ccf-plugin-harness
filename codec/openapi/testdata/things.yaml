@@ -1,0 +1,80 @@
+# A made-up specification with one of everything that the codec checks.
+openapi: 3.0.3
+info: { title: Things, version: "1" }
+paths:
+  /things:
+    parameters:
+      - { name: state, in: query, schema: { type: string } }
+    get:
+      operationId: things/list
+      parameters:
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, default: 3 } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: state, in: query, schema: { type: string, enum: [open, closed] } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: tags, in: query, schema: { type: array, items: { type: string } } }
+      responses:
+        200:
+          description: ok
+          headers:
+            Link: { schema: { type: string } }
+            X-Total: { required: true, schema: { type: integer } }
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/thing" } } } }
+    post:
+      operationId: things/create
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/thing" } }
+          text/csv: { schema: { type: string } }
+      responses: { 201: { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/thing" } } } }, 204: { description: nothing } }
+  /things/search:
+    get:
+      operationId: things/search
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: X-Version, in: header, required: true, schema: { type: integer } }
+        - { name: filter, in: query, style: deepObject, schema: { type: object, properties: { state: { type: string, enum: [open, closed] } } } }
+        - { name: limit, in: query, schema: { type: integer } }
+        - { name: range, in: query, schema: { type: object, properties: { min: { type: integer }, max: { type: integer } } } }
+      responses:
+        200:
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties: { total: { type: integer }, items: { type: array, items: { anyOf: [{ $ref: "#/components/schemas/person" }, { $ref: "#/components/schemas/team" }] } } }
+        4XX: { description: an error, content: { application/problem+json: { schema: { type: object, properties: { title: { type: string } } } } } }
+  /things/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^[a-z/]+$" } }]
+    get:
+      operationId: things/get
+      responses:
+        200: { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/thing" } } } }
+        404: { description: none, content: { application/json: { schema: { $ref: "#/components/schemas/error" } } } }
+    delete: { operationId: things/delete, responses: { 204: { description: gone } } }
+  /tokens:
+    post:
+      operationId: tokens/create
+      requestBody: { content: { application/json: { schema: { type: object, properties: { scope: { type: string } } } } } }
+      responses: { 201: { description: ok, content: { application/json: { schema: { type: object, properties: { token: { type: string } } } } } } }
+components:
+  schemas:
+    error: { type: object, properties: { message: { type: string }, more: { type: string } } }
+    person: { type: object, properties: { login: { type: string }, email: { type: string, format: email }, site: { type: string, format: uri } } }
+    team: { type: object, properties: { login: { type: string }, size: { type: integer } } }
+    thing:
+      allOf:
+        - { type: object, required: [name], properties: { name: { type: string }, id: { type: integer, readOnly: true }, uuid: { type: string, format: uuid } } }
+        - type: object
+          properties:
+            kind: { type: string, enum: [a, b], nullable: true }
+            owner: { $ref: "#/components/schemas/person" }
+            parent: { $ref: "#/components/schemas/thing" }
+            labels: { type: object, additionalProperties: { $ref: "#/components/schemas/person" } }
+            free: { type: object }
+            open: { type: object, additionalProperties: true, properties: { x: { type: integer } } }
+            closed: { type: object, additionalProperties: false, properties: { y: { type: integer } } }
+            closed_part: { allOf: [{ type: object, additionalProperties: false, properties: { a: { type: integer } } }, { type: object, properties: { b: { type: integer } } }] }

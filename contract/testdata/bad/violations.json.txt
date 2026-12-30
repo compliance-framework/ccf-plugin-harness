@@ -1,0 +1,5 @@
+-- a violation that happened zero times
+"count": 1, "sampleSeq": 7
+=>
+"count": 0, "sampleSeq": 7
+? violations[0].count: must be at least 1

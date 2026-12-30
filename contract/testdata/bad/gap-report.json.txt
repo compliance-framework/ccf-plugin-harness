@@ -1,0 +1,5 @@
+-- a verdict that is no gap
+"not-implemented"
+=>
+"request-violation"
+? gaps[0].verdict: must be unknown-operation or

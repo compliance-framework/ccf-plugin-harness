@@ -1,0 +1,19 @@
+-- a verdict that does not exist
+"verdict": "response-violation"
+=>
+"verdict": "passed"
+? verdict: must be unknown-operation or
+-- a record without its request's auth
+"auth": { "kind": "pat", "scheme": "token", "wellFormed": true },
+=>
+? request.auth: is missing
+-- a list that is null
+"op": "orgs/get", "fields": []
+=>
+"op": "orgs/get", "fields": null
+? fields: must not be null
+-- a value outside of values
+"query": ["a"]
+=>
+"query": { "a": ["1"] }
+? request.query: must be a list

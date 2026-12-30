@@ -1,0 +1,4 @@
+{ "format": "openapi", "operations": [
+  { "id": "GET /status", "method": "GET", "path": "/status" },
+  { "id": "orgs/get", "method": "GET", "path": "/orgs/{org}" },
+  { "id": "repos/get-content", "method": "GET", "path": "/repos/{owner}/{repo}/contents/{path}", "multiSegment": ["path"] } ] }

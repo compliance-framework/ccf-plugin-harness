@@ -1,0 +1,3 @@
+contract/schemas/*.json linguist-generated
+**/spec/*.json linguist-generated
+**/spec.lock linguist-generated

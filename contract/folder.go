@@ -1,0 +1,156 @@
+package contract
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+
+	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
+)
+
+// The files of a contract folder, beside spec/.
+const (
+	ScopeFile  = "scope.json"
+	LockFile   = "spec.lock"
+	ConfigFile = "harness.yaml"
+)
+
+// Folder is what the proxy and the kit work from: an emulator/ folder, or a copy of its contract files.
+type Folder struct {
+	Scope       *Scope
+	ScopeSHA256 string
+	Lock        *Lock
+	LockSHA256  string
+	Config      *Config
+	Specs       map[string]*Spec // by id
+}
+
+// Spec is a pinned specification with its files.
+type Spec struct {
+	LockedSpec
+	Index      *Index
+	SubsetData []byte
+}
+
+// Open reads a contract folder, and refuses one whose files do not agree with each other.
+func Open(fsys fs.FS) (*Folder, error) {
+	data, err := files.Read(fsys, ScopeFile)
+	if err != nil {
+		return nil, err
+	}
+	return OpenWithScope(fsys, data)
+}
+
+// OpenWithScope is Open with another scope in the place of the folder's own, which is not read.
+func OpenWithScope(fsys fs.FS, scope []byte) (*Folder, error) {
+	f := &Folder{Specs: map[string]*Spec{}, ScopeSHA256: Sum(scope)}
+	var err error
+	if f.Scope, err = ParseScope(ScopeFile, scope); err != nil {
+		return nil, err
+	}
+	if f.Lock, f.LockSHA256, err = read(fsys, LockFile, ParseLock); err != nil {
+		return nil, err
+	}
+	if f.Config, _, err = read(fsys, ConfigFile, ParseConfig); err != nil {
+		return nil, err
+	}
+	for _, locked := range f.Lock.Specs {
+		spec := &Spec{LockedSpec: locked}
+		var sum string
+		if spec.Index, sum, err = read(fsys, locked.Index.Path, ParseIndex); err != nil {
+			return nil, err
+		}
+		if err := same(locked.Index, sum); err != nil {
+			return nil, err
+		}
+		if spec.SubsetData, err = files.Read(fsys, locked.Subset.Path); err != nil {
+			if errors.Is(err, fs.ErrNotExist) && !locked.Vendored {
+				return nil, fmt.Errorf("%s: is not vendored, so harness spec fetch has to build it first", locked.Subset.Path)
+			}
+			return nil, err
+		}
+		if err := same(locked.Subset, Sum(spec.SubsetData)); err != nil {
+			return nil, err
+		}
+		if text := locked.Licence.Text; locked.Vendored && text != nil { // the loader wants one
+			data, err := files.Read(fsys, text.Path)
+			if err != nil {
+				return nil, err
+			}
+			if err := same(text.LockedFile, Sum(data)); err != nil {
+				return nil, err
+			}
+		}
+		f.Specs[locked.ID] = spec
+	}
+	if err := f.check(); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func read[T any](fsys fs.FS, name string, parse func(string, []byte) (*T, error)) (*T, string, error) {
+	data, err := files.Read(fsys, name)
+	if err != nil {
+		return nil, "", err
+	}
+	v, err := parse(name, data)
+	return v, Sum(data), err
+}
+
+// MismatchError is a folder whose files are each valid and do not agree with each other.
+type MismatchError struct{ Problems []string }
+
+func (e *MismatchError) Error() string { return strings.Join(e.Problems, "\n") }
+
+func same(f LockedFile, got string) error {
+	if got != f.SHA256 {
+		return &MismatchError{[]string{fmt.Sprintf("%s: has the SHA-256 %s, and %s says %s", f.Path, got, LockFile, f.SHA256)}}
+	}
+	return nil
+}
+
+// Sum is the SHA-256 of a file, as the contract writes it.
+func Sum(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+// check compares the scope with the specifications and the routes.
+func (f *Folder) check() error {
+	var p []string
+	add := func(format string, args ...any) { p = append(p, fmt.Sprintf(format, args...)) }
+	routed := map[string]bool{}
+	for i, r := range f.Config.Routes {
+		routed[r.Spec] = true
+		if f.Specs[r.Spec] == nil {
+			add("%s: routes[%d]: %s does not have the specification %s", ConfigFile, i, LockFile, r.Spec)
+		}
+	}
+	for i, op := range f.Scope.Operations {
+		at := ScopeFile + ": " + indexed("operations", i)
+		spec := f.Specs[op.Spec]
+		if spec == nil {
+			add("%s: %s does not have the specification %s", at, LockFile, op.Spec)
+			continue
+		}
+		if what, ok := spec.Index.Has(op); !ok {
+			add("%s: %s is not in the specification %s", at, what, op.Spec)
+		}
+		if !routed[op.Spec] {
+			add("%s: %s has no route to the specification %s", at, ConfigFile, op.Spec)
+		}
+	}
+	for _, fault := range f.Scope.Faults {
+		if fault == FaultRateLimit && f.Config.RateLimit == nil {
+			add("%s: rateLimit is missing, and the scope lists the fault %s", ConfigFile, fault)
+		}
+	}
+	if len(p) > 0 {
+		return &MismatchError{p}
+	}
+	return nil
+}

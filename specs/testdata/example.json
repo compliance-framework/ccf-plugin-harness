@@ -1,0 +1,61 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Example", "version": "1.0.0", "license": { "name": "MIT" } },
+  "servers": [ { "url": "https://{region}.example.com/{base}/", "variables": { "region": { "default": "eu" }, "base": { "default": "v2" } } } ],
+  "tags": [ { "name": "all" } ],
+  "x-webhooks": { "gone": { "post": { "operationId": "webhook", "responses": { "200": { "description": "" } } } } },
+  "security": [ { "token": [] } ],
+  "paths": {
+    "/orgs/{org}": {
+      "parameters": [ { "$ref": "#/components/parameters/org" } ],
+      "summary": "One organization",
+      "get": {
+        "operationId": "orgs/get",
+        "description": "Gets an organization",
+        "responses": {
+          "200": { "description": "ok", "content": { "application/json": {
+            "schema": { "$ref": "#/components/schemas/organization" },
+            "examples": { "one": { "$ref": "#/components/examples/organization" }, "two": { "value": { "$ref": "#/not/a/reference" } } } } } },
+          "default": { "$ref": "#/components/responses/error" }
+        }
+      },
+      "delete": { "operationId": "orgs/delete", "responses": { "204": { "description": "gone", "content": { "text/plain": { "schema": { "$ref": "#/components/schemas/unused" } } } } } }
+    },
+    "/repos/{repo}/contents/{path}": {
+      "get": {
+        "operationId": "repos/get-content",
+        "security": [ { "other": [] } ],
+        "parameters": [
+          { "name": "repo", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^(?!-)[a-z-]+$" } },
+          { "name": "path", "in": "path", "required": true, "x-multi-segment": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": {
+          "oneOf": [ { "$ref": "#/components/schemas/file" }, { "$ref": "#/components/schemas/folder" } ],
+          "discriminator": { "propertyName": "type", "mapping": { "file": "#/components/schemas/file", "link": "link" } } } } } } }
+      }
+    },
+    "/status": { "get": { "responses": { "200": { "description": "ok" } } } }
+  },
+  "components": {
+    "parameters": { "org": { "name": "org", "in": "path", "required": true, "schema": { "type": "string" } } },
+    "responses": { "error": { "description": "an error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/error" } } } } },
+    "examples": { "organization": { "value": { "login": "example-org" } }, "unused": { "value": {} } },
+    "securitySchemes": { "token": { "type": "http", "scheme": "bearer" }, "other": { "type": "http", "scheme": "basic" }, "unused": { "type": "http", "scheme": "bearer" } },
+    "schemas": {
+      "organization": {
+        "type": "object", "required": [ "login" ], "example": { "$ref": "#/not/a/reference" },
+        "properties": {
+          "login": { "type": "string", "x-note": { "$ref": "#/not/a/reference" } },
+          "default": { "$ref": "#/components/schemas/part/properties/inner" },
+          "parent": { "$ref": "#/components/schemas/organization" }
+        }
+      },
+      "part": { "type": "object", "properties": { "inner": { "type": "integer" } } },
+      "file": { "type": "object", "required": [ "type" ], "properties": { "type": { "type": "string", "enum": [ "file" ] } } },
+      "folder": { "type": "object", "required": [ "type" ], "properties": { "type": { "type": "string", "enum": [ "folder" ] } } },
+      "link": { "type": "object", "required": [ "type" ], "properties": { "type": { "type": "string", "enum": [ "link" ] } } },
+      "error": { "type": "object", "properties": { "message": { "type": "string" } } },
+      "unused": { "type": "object" }
+    }
+  }
+}

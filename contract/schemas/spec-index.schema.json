@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/spec-index.schema.json",
+  "title": "Every operation of a specification, emulator/spec/<id>.index.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format"],
+  "properties": {
+    "format": {"type": "string", "enum": ["openapi", "graphql"]},
+    "operations": {
+      "description": "openapi: every operation, sorted by id",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "method", "path"],
+        "properties": {
+          "id": {
+            "description": "The operationId, or the method and the path when it has none",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
+          "method": {"type": "string", "enum": ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"]},
+          "path": {"description": "The path's template", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "multiSegment": {
+            "description": "The path parameters that can hold a /",
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string"}
+          }
+        }
+      }
+    },
+    "roots": {
+      "description": "graphql: the root types by operation, such as query: Query",
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "fields": {
+      "description": "graphql: the type of every Type.field",
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 200},
+      "additionalProperties": {"type": "string"}
+    },
+    "kinds": {"description": "graphql: the kind of every type", "type": "object", "additionalProperties": {"type": "string"}},
+    "possible": {
+      "description": "graphql: the object types of every interface and union",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

@@ -1,0 +1,15 @@
+-- a token that the kit did not make
+"token": "emu_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+=>
+"token": "xyz_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+? token: must be a token that starts with emu_
+-- a key file somewhere else
+"app-key.pem"
+=>
+"../other/key"
+? app.keyFile: must be the name of a file beside creds.json
+-- no key file
+"app-key.pem"
+=>
+""
+? app.keyFile: must be the name of a file beside creds.json

@@ -1,0 +1,153 @@
+package contract
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/compliance-framework/ccf-plugin-harness/internal/shape"
+)
+
+// Scenario is a state of the vendor's product: emulator/scenarios/baseline.yaml, or one of the two
+// that a check has in its policy repo.
+type Scenario struct {
+	APIVersion string                  `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
+	Kind       string                  `json:"kind" enum:"Scenario"`
+	Metadata   ScenarioMetadata        `json:"metadata"`
+	Extends    string                  `json:"extends,omitempty" enum:"baseline" doc:"The scenario this one is applied on"`
+	Clock      *time.Time              `json:"clock,omitempty" doc:"The time that objects are stored at, for a scenario that extends nothing"`
+	Check      *ScenarioCheck          `json:"check,omitempty" doc:"What a check has to say of this state"`
+	Auth       []ScenarioActor         `json:"auth,omitempty" doc:"Credentials beside the ones that may do everything"`
+	State      map[string][]StateEntry `json:"state" keys:"label" doc:"By resource, what to change in this order"`
+	Faults     []Fault                 `json:"faults,omitempty"`
+}
+
+// ScenarioMetadata names a scenario.
+type ScenarioMetadata struct {
+	Name        string `json:"name" rule:"scenario"`
+	Description string `json:"description" rule:"line"`
+}
+
+// ScenarioCheck is the result that a check has to have.
+type ScenarioCheck struct {
+	ID      string            `json:"id" rule:"label"`
+	Outcome string            `json:"outcome" enum:"pass|fail"`
+	Subject map[string]string `json:"subject" keys:"label" rule:"text" doc:"The identity labels of the subject"`
+}
+
+// ScenarioActor is a credential that may do less. Its token is in creds.json under the name.
+type ScenarioActor struct {
+	Token       string            `json:"token" rule:"label"`
+	Permissions map[string]string `json:"permissions" keys:"label" enum:"none|read|write|admin"`
+}
+
+// StateEntry changes one object, or adds some. It has exactly one of object, merge and remove.
+type StateEntry struct {
+	Key    string         `json:"key,omitempty" rule:"text" doc:"The object's key, with its parent's before it"`
+	Parent string         `json:"parent,omitempty" rule:"text"`
+	Repeat int            `json:"repeat,omitempty" min:"1" max:"1000" doc:"Adds the object this many times; {{n}} counts from 1"`
+	Object map[string]any `json:"object,omitempty" doc:"A whole object; it replaces one that has the key"`
+	Merge  map[string]any `json:"merge,omitempty" doc:"A JSON merge patch on the object that has the key"`
+	Remove bool           `json:"remove,omitempty"`
+}
+
+// Fault is a failure that the emulator plays.
+type Fault struct {
+	Kind       string `json:"kind" enum:"rate-limit|secondary-rate-limit|server-error|status|latency|disconnect"`
+	Op         string `json:"op" rule:"faultop" doc:"An operation's id, or * for all"`
+	Times      int    `json:"times,omitempty" min:"0" doc:"How many calls it hits; 0 is all"`
+	After      int    `json:"after,omitempty" min:"0" doc:"How many calls it lets pass first"`
+	Status     int    `json:"status,omitempty" min:"400" max:"599" doc:"For server-error and status"`
+	ResetIn    string `json:"resetIn,omitempty" rule:"duration" doc:"For rate-limit"`
+	RetryAfter string `json:"retryAfter,omitempty" rule:"duration" doc:"For secondary-rate-limit"`
+	Delay      string `json:"delay,omitempty" rule:"duration" doc:"For latency"`
+}
+
+// ParseScenario reads a scenario.
+func ParseScenario(name string, data []byte) (*Scenario, error) { return parse[Scenario](name, data) }
+
+func (s *Scenario) check() []Problem {
+	var p problems
+	if s.Extends != "" && s.Clock != nil {
+		p.add("clock", "belongs in the scenario that this one extends")
+	}
+	if s.Extends == "" && s.Clock == nil {
+		p.add("clock", "is missing, and the scenario extends nothing")
+	}
+	if s.Extends == "" && s.Check != nil {
+		p.add("check", "belongs in a scenario that extends baseline")
+	}
+	for _, resource := range slices.Sorted(maps.Keys(s.State)) {
+		for i, e := range s.State[resource] {
+			at := indexed("state."+resource, i)
+			forms := 0
+			for _, there := range []bool{e.Object != nil, e.Merge != nil, e.Remove} {
+				if there {
+					forms++
+				}
+			}
+			if forms != 1 {
+				p.add(at, "must have exactly one of object, merge and remove")
+			}
+			if e.Object == nil && e.Key == "" {
+				p.add(at, "merge and remove need a key")
+			}
+			if e.Object == nil && e.Repeat != 0 {
+				p.add(at, "only an object can be repeated")
+			}
+			p.checkFunctions(at+".object", e.Object)
+			p.checkFunctions(at+".merge", e.Merge)
+		}
+	}
+	for i, f := range s.Faults {
+		p = append(p, f.check(indexed("faults", i))...)
+	}
+	return p
+}
+
+// checkFunctions looks for { $id: text } and { $ago: duration }. Nothing else may start with $.
+func (p *problems) checkFunctions(at string, v any) {
+	switch v := v.(type) {
+	case []any:
+		for i, e := range v {
+			p.checkFunctions(indexed(at, i), e)
+		}
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			text, isText := v[k].(string)
+			switch {
+			case !strings.HasPrefix(k, "$"):
+				p.checkFunctions(at+"."+k, v[k])
+			case k != "$id" && k != "$ago":
+				p.add(at+"."+k, "there are only the functions $id and $ago")
+			case len(v) > 1:
+				p.add(at+"."+k, "a function stands alone in its object")
+			case !isText || k == "$ago" && !shape.Accepts("duration", text):
+				p.add(at+"."+k, "$id takes a text, and $ago a duration such as 720h")
+			}
+		}
+	}
+}
+
+func (f Fault) check(at string) []Problem {
+	var p problems
+	status := f.Kind == "server-error" || f.Kind == "status"
+	for _, field := range []struct {
+		name          string
+		there, belong bool
+	}{
+		{"status", f.Status != 0, status},
+		{"resetIn", f.ResetIn != "", f.Kind == "rate-limit"},
+		{"retryAfter", f.RetryAfter != "", f.Kind == "secondary-rate-limit"},
+		{"delay", f.Delay != "", f.Kind == "latency"},
+	} {
+		if field.there != field.belong {
+			p.add(at+"."+field.name, "%s", map[bool]string{true: "is missing", false: "does not belong to " + f.Kind}[field.belong])
+		}
+	}
+	if f.Kind == "server-error" && f.Status != 0 && f.Status < 500 {
+		p.add(at+".status", "must be from 500 to 599 for server-error")
+	}
+	return p
+}

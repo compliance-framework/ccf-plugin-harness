@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/plugin-e2e.schema.json",
+  "title": "How an end-to-end run configures the plugin, e2e/plugin.yaml",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "runs"],
+  "properties": {
+    "apiVersion": {"type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
+    "kind": {"type": "string", "enum": ["PluginE2E"]},
+    "runs": {
+      "description": "Every operation with use: read has to be reached by one of them",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "config"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63},
+          "rounds": {"description": "all is the default", "type": "string", "enum": ["all", "first"]},
+          "config": {
+            "description": "${EMU_URL} and the other EMU_ names are filled in",
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+            "additionalProperties": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}

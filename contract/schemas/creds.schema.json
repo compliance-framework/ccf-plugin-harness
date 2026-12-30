@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/creds.schema.json",
+  "title": "The credentials of one start of an emulator, creds.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["token", "bearer", "app"],
+  "properties": {
+    "token": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200},
+    "bearer": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200},
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "installationId", "keyFile"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 1},
+        "installationId": {"type": "integer", "minimum": 1},
+        "keyFile": {"description": "The private key, beside creds.json", "type": "string"}
+      }
+    },
+    "actors": {
+      "description": "The tokens of a scenario's actors, by name",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$", "maxLength": 63},
+      "additionalProperties": {"type": "string", "pattern": "^emu_[A-Za-z0-9_]{16,}$", "maxLength": 200}
+    }
+  }
+}

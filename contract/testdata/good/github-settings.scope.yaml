@@ -1,0 +1,122 @@
+# A plan for tests. The operations, the pins and the fields are those of a real plugin; the texts are short.
+apiVersion: plugins.ccf.dev/v1alpha1
+kind: PluginScope
+metadata:
+  name: plugin-github-settings
+  category: scm
+  mode: retrofit
+  basis: [{ repo: plugin-github-settings, commit: 728f6b89c7269549b8daf8628d2d909bc79b5f56 }]
+vendor:
+  product: GitHub organizations
+  docs: [{ title: GitHub REST API, url: "https://docs.github.com/en/rest" }]
+  specs:
+    - id: rest
+      format: openapi
+      url: https://raw.githubusercontent.com/github/rest-api-description/60dbd8d9cee2f5525c96fd058bbbbbf0633108d1/descriptions/api.github.com/api.github.com.json
+      version: 60dbd8d9cee2f5525c96fd058bbbbbf0633108d1
+      sha256: 58602456601bcbc91719ab9538d251c5cd249acd4eff84d7140e3f3ca64a8979
+      licence: MIT
+      vendored: true
+    - id: graphql
+      format: graphql
+      url: https://raw.githubusercontent.com/github/docs/ccfc6c70f93de0ad357f5471c2198a1edbf70005/src/graphql/data/fpt/schema.docs.graphql
+      version: ccfc6c70f93de0ad357f5471c2198a1edbf70005
+      sha256: eaa0503910c1b5f7e03eae4cd0835d5e3c11fb7b27feebd04285ec365e634992
+      licence: CC-BY-4.0
+      vendored: true
+  auth:
+    - { kind: pat, configKeys: [token] }
+    - { kind: github-app, configKeys: [app_id, installation_id, private_key], exchange: apps/create-installation-access-token }
+  sdk: { language: go, modules: [github.com/google/go-github/v93, github.com/bradleyfalzon/ghinstallation/v2] }
+  guidance: [vendor-guide]
+repos:
+  plugin: { name: plugin-github-settings, create: false }
+  policies: [{ name: plugin-github-settings-policies, subject: organization, create: false }]
+config:
+  - { key: base_url, type: string, role: endpoint, required: false, default: "https://api.github.com/", description: Address of the API }
+  - { key: organization, work: none, type: string, role: scope, required: true, description: Login of the organization }
+  - { key: token, work: none, type: string, role: auth, required: false, secret: true, description: Personal access token }
+  - { key: app_id, work: none, type: string, role: auth, required: false, description: Id of the App }
+  - { key: installation_id, work: none, type: string, role: auth, required: false, description: Id of the App's installation }
+  - { key: private_key, work: none, type: string, role: auth, required: false, secret: true, description: The App's private key }
+emulator:
+  path: emulator
+  operations:
+    - { id: orgs/get, spec: rest, use: read, docs: "https://docs.github.com/rest/orgs/orgs#get-an-organization", pagination: none, errors: [401, 403, 404], errorDocs: &errors "https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api" }
+    - { id: orgs/list-members, spec: rest, use: read, docs: "https://docs.github.com/rest/orgs/members#list-organization-members", pagination: link-header, errors: [401, 403, 404, 422], errorDocs: *errors }
+    - { id: teams/list, spec: rest, use: read, docs: "https://docs.github.com/rest/teams/teams#list-teams", pagination: link-header, errors: [401, 403, 404], errorDocs: *errors }
+    - { id: code-security/get-default-configurations, spec: rest, use: read, docs: "https://docs.github.com/rest/code-security/configurations#get-default-code-security-configurations", pagination: none, errors: [401, 403, 404], errorDocs: *errors }
+    - id: Query.organization
+      spec: graphql
+      use: read
+      docs: https://docs.github.com/en/graphql/reference/objects#organization
+      pagination: graphql-connection
+      fields: [Organization.samlIdentityProvider, Organization.ipAllowListEntries]
+      errors: [401]
+      errorDocs: *errors
+    - { id: apps/create-installation-access-token, spec: rest, use: auth, docs: "https://docs.github.com/rest/apps/apps#create-an-installation-access-token-for-an-app", pagination: none, errors: [401, 403, 404, 422] }
+  faults: [rate-limit, server-error]
+subjects:
+  - type: organization
+    work: change
+    workNote: Collect the default security configurations
+    template:
+      name: github-organization
+      title: "GitHub Organization: {{ .organization }}"
+      description: "GitHub organization {{ .organization }}"
+      purpose: An organization that is monitored
+      labels: [{ key: organization, description: Login of the organization }]
+    identityLabels: [organization]
+    constantLabels: { provider: github, type: organization }
+    input: { schema: schemas/input/organization.schema.json, goldens: testdata/golden/organization }
+    fields:
+      - { path: settings, work: none, type: object, from: [orgs/get], passThrough: true }
+      - { path: settings.two_factor_requirement_enabled, work: none, type: boolean, from: [orgs/get], absentWhen: The credential is not an owner's }
+      - { path: settings.public_repos, work: none, type: integer, from: [orgs/get] }
+      - { path: members, work: none, type: array, from: [orgs/list-members], passThrough: true }
+      - { path: teams, work: none, type: array, from: [teams/list], passThrough: true }
+      - { path: "teams[].privacy", work: none, type: string, from: [teams/list], absentWhen: The answer leaves it out }
+      - { path: default_security_configs, type: array, from: [code-security/get-default-configurations], absentWhen: &failed The collection failed }
+      - { path: "default_security_configs[].default_for_new_repos", type: string, from: [code-security/get-default-configurations] }
+      - { path: "default_security_configs[].configuration.dependabot_alerts", type: string, from: [code-security/get-default-configurations] }
+      - { path: sso.enabled, work: change, workNote: Read it through GraphQL, type: boolean, from: [Query.organization], absentWhen: *failed }
+      - { path: "ip_allow_list[].is_active", work: none, type: boolean, from: [Query.organization] }
+      - { path: collection_status.teams, type: string, from: [teams/list] }
+checks:
+  - id: gh_org_mfa_enabled
+    work: change
+    workNote: Report a value that is missing
+    package: compliance_framework.mfa_enabled
+    repo: plugin-github-settings-policies
+    subject: organization
+    title: The organization requires a second factor
+    practice: authentication
+    practiceItems: [second-factor-required]
+    why: A stolen password must not be enough to sign in
+    inputs: [settings.two_factor_requirement_enabled]
+    violations:
+      - { id: mfa_not_enforced, when: A second factor is not required }
+      - { id: mfa_setting_not_visible, when: The setting is not visible, kind: state }
+    whenAbsent: state
+    cwe: [CWE-308]
+    risk: { likelihood: high, impact: high }
+    parameters: []
+    scenarios: { pass: An organization that requires it, fail: An organization that does not }
+  - id: gh_org_public_repos
+    work: none
+    package: compliance_framework.public_repos
+    repo: plugin-github-settings-policies
+    subject: organization
+    title: The organization has no public repository
+    practice: exposure
+    why: Anyone can read a public repository and its history
+    inputs: [settings.public_repos]
+    violations: [{ id: public_repos_present, when: There are more than max_public_repos, cwe: [CWE-200], risk: { likelihood: moderate, impact: moderate } }]
+    cwe: [CWE-200]
+    risk: { likelihood: moderate, impact: high }
+    parameters: [{ key: max_public_repos, type: integer, default: 0, description: How many public repositories are allowed }]
+    scenarios: { pass: An organization with no public repository, fail: An organization with one }
+skipped:
+  - { what: Whether single sign-on is enforced, reason: not-exposed, practiceItems: [single-sign-on], note: No published field says so }
+fidelityRisks:
+  - { what: Secondary rate limits, note: Their thresholds are documented in prose only }

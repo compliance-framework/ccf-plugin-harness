@@ -1,0 +1,5 @@
+{ "format": "graphql",
+  "roots":  { "query": "Query", "mutation": "Mutation" },
+  "fields": { "Query.organization": "Organization", "Organization.ipAllowListEntries": "IpAllowListEntryConnection!" },
+  "kinds":  { "Organization": "OBJECT", "Node": "INTERFACE" },
+  "possible": { "Node": ["Organization"] } }

@@ -1,0 +1,151 @@
+package contract
+
+import (
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/compliance-framework/ccf-plugin-harness/internal/shape"
+)
+
+// The formats of a specification.
+const (
+	FormatOpenAPI = "openapi"
+	FormatGraphQL = "graphql"
+)
+
+// Lock is emulator/spec.lock. Only `harness spec pin` writes it.
+type Lock struct {
+	APIVersion string       `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1"`
+	Kind       string       `json:"kind" enum:"SpecLock"`
+	Specs      []LockedSpec `json:"specs"`
+}
+
+// LockedSpec is one pinned specification.
+type LockedSpec struct {
+	ID                string     `json:"id" rule:"slug"`
+	Format            string     `json:"format" enum:"openapi|graphql"`
+	Version           string     `json:"version" rule:"text" doc:"As the vendor names it"`
+	Source            SpecSource `json:"source"`
+	Licence           Licence    `json:"licence"`
+	Vendored          bool       `json:"vendored" doc:"false: the licence or the plan does not let the subset be committed, and harness spec fetch builds it again"`
+	Subset            LockedFile `json:"subset" doc:"The scoped operations and what they reach"`
+	Index             LockedFile `json:"index" doc:"Every operation of the full specification"`
+	Transforms        []string   `json:"transforms" list:"unique" enum:"graphql-strip-deprecated"`
+	UncheckedPatterns []string   `json:"uncheckedPatterns" list:"unique" doc:"JSON pointers in the subset of the patterns that Go cannot compile, which nothing checks"`
+}
+
+// SpecSource says where a specification was downloaded.
+type SpecSource struct {
+	URL      string `json:"url" rule:"url" doc:"An address whose content does not change"`
+	Upstream string `json:"upstream" rule:"url" doc:"The address that moves with the vendor's newest version"`
+	Revision string `json:"revision" doc:"The commit in the URL; empty when the vendor has no immutable address"`
+	SHA256   string `json:"sha256" rule:"sha256" doc:"Of the full file"`
+	Bytes    int64  `json:"bytes" min:"1"`
+}
+
+// Licence is a specification's licence, as whoever pinned it stated it.
+type Licence struct {
+	SPDX        string       `json:"spdx" rule:"text"`
+	Source      string       `json:"source" doc:"The licence's page; empty when it was not given"`
+	Attribution string       `json:"attribution" doc:"Who made the specification, for a licence that asks for it"`
+	Text        *LicenceText `json:"text,omitempty" doc:"The licence itself, which stays with every copy. There is one when the subset is vendored"`
+}
+
+// LicenceText is the text of a licence, beside the lock.
+type LicenceText struct {
+	URL string `json:"url" rule:"url"`
+	LockedFile
+}
+
+// LockedFile is a file beside the lock.
+type LockedFile struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256" rule:"sha256"`
+}
+
+// ParseLock reads a spec.lock.
+func ParseLock(name string, data []byte) (*Lock, error) { return parse[Lock](name, data) }
+
+// LicenceCCBY is the one licence that asks for an attribution.
+const LicenceCCBY = "CC-BY-4.0"
+
+// MayVendor tells whether a licence lets a repo carry a part of the specification.
+func MayVendor(spdx string) bool {
+	return slices.Contains([]string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense", LicenceCCBY}, spdx)
+}
+
+// SubsetPath, LicencePath and IndexPath are where a specification's files are. They follow from its id, so a lock
+// cannot point anywhere else.
+func SubsetPath(id, format string) string {
+	if format == FormatGraphQL {
+		return "spec/" + id + ".graphql"
+	}
+	return "spec/" + id + ".json"
+}
+
+// LicencePath is where the text of a specification's licence is.
+func LicencePath(id string) string { return "spec/" + id + ".licence.txt" }
+
+// IndexPath is the path of a specification's index.
+func IndexPath(id string) string { return "spec/" + id + ".index.json" }
+
+func (l *Lock) check() []Problem {
+	var p problems
+	seen := map[string]bool{}
+	for i, s := range l.Specs {
+		at := indexed("specs", i)
+		if seen[s.ID] {
+			p.add(at+".id", "%s is there twice", s.ID)
+		}
+		seen[s.ID] = true
+		if r := s.Source.Revision; r != "" && !shape.Accepts("commit", r) {
+			p.add(at+".source.revision", "must be empty or a commit of 40 hex digits")
+		}
+		if u := s.Licence.Source; u != "" && !shape.Accepts("url", u) {
+			p.add(at+".licence.source", "must be empty or an https URL")
+		}
+		addresses := map[string]string{"source.url": s.Source.URL, "source.upstream": s.Source.Upstream, "licence.source": s.Licence.Source}
+		if s.Licence.Text != nil {
+			addresses["licence.text.url"] = s.Licence.Text.URL
+		}
+		for _, field := range slices.Sorted(maps.Keys(addresses)) {
+			if err := CheckAddress(addresses[field]); err != nil {
+				p.add(at+"."+field, "%v", err)
+			}
+		}
+		if s.Vendored && !MayVendor(s.Licence.SPDX) {
+			p.add(at+".vendored", "the licence %s does not allow it", s.Licence.SPDX)
+		}
+		if s.Vendored && s.Licence.SPDX == LicenceCCBY && s.Licence.Attribution == "" {
+			p.add(at+".licence.attribution", "is needed for %s", LicenceCCBY)
+		}
+		if text := s.Licence.Text; s.Vendored && text == nil {
+			p.add(at+".licence.text", "is missing: a copy goes with the licence's text; run harness spec pin")
+		} else if want := LicencePath(s.ID); text != nil && text.Path != want {
+			p.add(at+".licence.text.path", "must be %s", want)
+		}
+		for j, pointer := range s.UncheckedPatterns {
+			if !strings.HasPrefix(pointer, "/") || !strings.HasSuffix(pointer, "/pattern") {
+				p.add(indexed(at+".uncheckedPatterns", j), "must be the pointer of a pattern")
+			}
+		}
+		if want := SubsetPath(s.ID, s.Format); s.Subset.Path != want {
+			p.add(at+".subset.path", "must be %s", want)
+		}
+		if want := IndexPath(s.ID); s.Index.Path != want {
+			p.add(at+".index.path", "must be %s", want)
+		}
+	}
+	return p
+}
+
+// Spec finds a pinned specification.
+func (l *Lock) Spec(id string) (LockedSpec, bool) {
+	for _, s := range l.Specs {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return LockedSpec{}, false
+}

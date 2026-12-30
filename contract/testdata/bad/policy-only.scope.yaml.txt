@@ -1,0 +1,5 @@
+-- a field from an operation, without an emulator
+collectedAt: "1111111111111111111111111111111111111111" }
+=>
+from: [projects/list] }
+? subjects[0].fields[0].from: projects/list is not an operation with use: read

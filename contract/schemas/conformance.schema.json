@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/conformance.schema.json",
+  "title": "The result of a conformance run, conformance.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "coverage", "cases", "unmapped"],
+  "properties": {
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cases", "passed", "failed"],
+      "properties": {
+        "cases": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0}
+      }
+    },
+    "coverage": {
+      "description": "Counts over all uses",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scoped", "exercised", "missing"],
+      "properties": {
+        "scoped": {"type": "integer", "minimum": 0},
+        "exercised": {"type": "integer", "minimum": 0},
+        "missing": {"type": "integer", "minimum": 0}
+      }
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "op", "result", "verdicts", "seqs", "reason"],
+        "properties": {
+          "id": {"type": "string"},
+          "op": {"type": "string"},
+          "result": {"type": "string", "enum": ["pass", "fail"]},
+          "verdicts": {"type": "array", "items": {"type": "string"}},
+          "seqs": {"description": "The records of the transcript", "type": "array", "items": {"type": "integer"}},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "unmapped": {
+      "description": "By operation, the fields of the answer that the SDK's type lacks",
+      "type": "object",
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

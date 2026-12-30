@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harness.ccf.dev/schemas/v1alpha1/coverage.schema.json",
+  "title": "What a run exercised of the scope, coverage.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["read", "auth", "seed", "operations"],
+  "properties": {
+    "read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scoped", "exercised", "missing"],
+      "properties": {
+        "scoped": {"type": "integer", "minimum": 0},
+        "exercised": {
+          "description": "Operations with at least one exchange that ended ok and below 400",
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {"description": "The others", "type": "array", "items": {"type": "string"}}
+      }
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scoped", "exercised", "missing"],
+      "properties": {
+        "scoped": {"type": "integer", "minimum": 0},
+        "exercised": {
+          "description": "Operations with at least one exchange that ended ok and below 400",
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {"description": "The others", "type": "array", "items": {"type": "string"}}
+      }
+    },
+    "seed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scoped", "exercised", "missing"],
+      "properties": {
+        "scoped": {"type": "integer", "minimum": 0},
+        "exercised": {
+          "description": "Operations with at least one exchange that ended ok and below 400",
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {"description": "The others", "type": "array", "items": {"type": "string"}}
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "use", "ok", "other", "pagesFollowed", "statuses", "fieldsMissing"],
+        "properties": {
+          "op": {"type": "string"},
+          "use": {"type": "string", "enum": ["read", "auth", "seed"]},
+          "ok": {
+            "description": "Exchanges with the verdict ok and a status below 400; only these exercise the operation",
+            "type": "integer",
+            "minimum": 0
+          },
+          "other": {"description": "All others that were judged, so also a declared error", "type": "integer", "minimum": 0},
+          "pagesFollowed": {
+            "description": "Requests that ended ok and asked for a page after the first",
+            "type": "integer",
+            "minimum": 0
+          },
+          "statuses": {"type": "array", "items": {"type": "integer"}},
+          "fieldsMissing": {"description": "GraphQL: scoped fields that no query selected", "type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}
