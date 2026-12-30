@@ -1,0 +1,6 @@
+lisa-design:
+- policy test pins nothing itself: the harness, agent and emulator versions all come from the plugin checkout, which the policy repo pins in scenarios/plugin.yaml.
+- unreadable.yaml may say skip, not-sent or fail, and never pass. A policy that fails when nobody knows is a choice of its author.
+- What is missing stops the command before anything is built, so that the answer comes in a second.
+- harness-policy is built from its commit with go install, since its nested module has no version tags.
+- policy check itself is unchanged for existing callers; only the protocol with harness-policy went to 5, and both programs are always of one release.
