@@ -380,7 +380,29 @@ func (c *Codec) PagingAt(id, place string) codec.Paging {
 		}
 		coordinate = kind + "." + name
 		if def = c.fieldAt(coordinate); def == nil {
-			return codec.Paging{}
+			coordinate = c.ofOneType(id, kind, name)
+			if def = c.fieldAt(coordinate); def == nil {
+				return codec.Paging{}
+			}
+		}
+	}
+	return found
+}
+
+// ofOneType gives the coordinate of a field that an interface does not have and one of its types does, such as
+// PullRequest.reviewThreads below Query.node. It is empty unless the operation has the field of exactly one of them.
+func (c *Codec) ofOneType(id, kind, name string) string {
+	def := c.schema.Types[kind]
+	if def == nil || def.Kind != ast.Interface {
+		return ""
+	}
+	found := ""
+	for _, of := range c.schema.GetPossibleTypes(def) {
+		if at := of.Name + "." + name; slices.Contains(c.operations[id].Fields, at) {
+			if found != "" {
+				return ""
+			}
+			found = at
 		}
 	}
 	return found

@@ -103,7 +103,7 @@ A plugin that asks for 100 items gets everything on the first page of a small st
 
 A vendor with `pagination: page-param`, or whose parameter is an offset or the id of the last item, forbids that: a client may count pages by itself there, and take a short page for the last. The emulator gives such a list as it was asked for. The author of a scenario then has to put more objects in the state than the plugin asks for on a page, or set a smaller page in `config` of `e2e/plugin.yaml` when the plugin has a key for it. The same goes for an emulator that was built with an older kit, and a note says so.
 
-A plugin that wants the first items only, such as the last ten events, and stops there on purpose needs [`stopsEarly`](scope.md#stop-before-the-end-of-a-list) in the plan, with the reason. Then neither `page-not-followed` nor `gate` with `coverage` fails for that operation, and a note says that a list ended early, or that the key was not needed.
+A plugin that wants the first items only, such as the last ten events, and stops there on purpose needs [`stopsEarly`](scope.md#stop-before-the-end-of-a-list) in the plan, with the reason. Its lists then come as they are asked for and not on several pages, or the plugin would see a part of what it wants. Neither `page-not-followed` nor `gate` with `coverage` fails for that operation, and a note says that a list ended early, or that the key was not needed. A document of GraphQL with such an operation comes whole, also the lists of its other operations. The emulator does this when its kit does, so move the version of the harness in `emulator/go.mod` too.
 
 Of an operation with `pagination: none` nobody checks pages: when the vendor has some all the same, a plugin that reads the first one passes.
 

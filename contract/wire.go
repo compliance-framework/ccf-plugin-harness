@@ -58,7 +58,7 @@ type Info struct {
 // ResetRequest is the body of POST /_emu/reset. All of it can be left out.
 type ResetRequest struct {
 	Scenario   string `json:"scenario,omitempty" rule:"scenario" doc:"A scenario of the emulator's folder; when it is left out the one that the emulator was started with, which is baseline by default"`
-	SplitPages bool   `json:"splitPages,omitempty" doc:"Until the next reset a list that fits on one page comes on several, three or more when it has three items, so that a client has to follow the pages that the answers lead to. Only where a vendor may give fewer items than were asked for: with a Link header, with a cursor, and for the connections of GraphQL. Never where the client counts pages or items by itself"`
+	SplitPages bool   `json:"splitPages,omitempty" doc:"Until the next reset a list that fits on one page comes on several, three or more when it has three items, so that a client has to follow the pages that the answers lead to. Only where a vendor may give fewer items than were asked for: with a Link header, with a cursor, and for the connections of GraphQL. Never where the client counts pages or items by itself, and not for an operation with stopsEarly"`
 }
 
 // ClockRequest is the body of POST /_emu/clock. It has one of the two.

@@ -104,9 +104,10 @@ func Cut[T any](r *Request, items []T) (Slice[T], error) {
 
 // splits tells whether the last reset asked for more pages in the place of one. Only an answer that leads to the next page can
 // have fewer items than the client asked for: one that counts by itself, or that takes a short page for the last, would miss
-// what is left out, and is right to do so.
+// what is left out, and is right to do so. Neither has a list that the plugin stops reading on purpose, as stopsEarly in the
+// plan says: it would see a part of what it asked for.
 func (r *Request) splits() bool {
-	return r.server != nil && r.server.loaded != nil && r.server.loaded.split
+	return r.server != nil && r.server.loaded != nil && r.server.loaded.split && r.operation.StopsEarly == ""
 }
 
 // third is the largest size with which a list of three items or more has at least three pages, so that a client which asks for
