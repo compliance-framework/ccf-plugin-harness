@@ -570,3 +570,27 @@ func TestTheViolationsOfASource(t *testing.T) {
 		}
 	}
 }
+
+// A template without ids is for every violation in CCF, and one that is put together can be for any.
+func TestTheRisksOfASource(t *testing.T) {
+	for templates, tc := range map[string]struct {
+		want  string
+		every bool
+	}{
+		``: {"", false},
+		`risk_templates := [{"name": "x", "violation_ids": ["b", "a"]}, {"name": "y", "violation_ids": ["b"]}]`: {"a b", false},
+		`risk_templates := [{"name": "x", "violation_ids": ["a"]}, {"name": "y"}]`:                              {"a", true},
+		`risk_templates := [{"name": "x", "violation_ids": []}]`:                                                {"", true},
+		`risk_templates := [{"name": "x", "violation_ids": ["a", input.id]}]`:                                   {"a", true},
+		`risk_templates := [{"name": "x", "violation_ids": input.ids}]`:                                         {"", true},
+		`risk_templates := [input.template]`:                                                                    {"", true},
+		`risk_templates := input.templates`:                                                                     {"", true},
+		`risk_templates contains {"name": "x", "violation_ids": ["a"]}`:                                         {"", true},
+		`other := [{"name": "x", "violation_ids": ["a"]}]`:                                                      {"", false},
+	} {
+		b, _ := one(t, map[string]string{"a.rego": "package compliance_framework.a\n\ntitle := \"x\"\n\n" + templates + "\n"}, `{}`, "", "2026-01-16T09:00:00Z")
+		if s := b.Sources["a.rego"]; strings.Join(s.Risks, " ") != tc.want || s.AnyRisk != tc.every {
+			t.Errorf("%s: %+v, want %q and %v", templates, s, tc.want, tc.every)
+		}
+	}
+}

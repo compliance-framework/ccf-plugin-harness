@@ -55,6 +55,12 @@
         ],
         "properties": {
           "scenario": {"description": "The file", "type": "string"},
+          "status": {
+            "description": "The scenario was run once more with this status in its faults, as harness policy test does with unreadable.yaml. Every outcome but satisfied is then as expected",
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
           "check": {
             "description": "The id of the check in the plan, as the scenario names it",
             "type": "string",

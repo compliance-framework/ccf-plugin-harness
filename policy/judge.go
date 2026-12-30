@@ -328,6 +328,22 @@ func (v *Verdict) NotReached(why string) {
 	v.notJudged("scenario-not-reached", why)
 }
 
+// AnyButPass is for a scenario that is run once more with another failure. The vendor can mean something else by it, so the policy may
+// skip, fail or be left out, whatever the file says. Only that it passes is wrong.
+func (v *Verdict) AnyButPass() {
+	switch {
+	case v.unmade || v.Got == contract.PolicySatisfied || v.Got == "" && v.Sent == contract.PolicySatisfied:
+		return
+	case v.Result == contract.OtherOutcome && v.Got != "":
+		v.Reason, v.Detail = "", ""
+	case v.Result == contract.NoEvidence, v.Result == contract.NotJudged && v.Reason == "skipped-or-never-for-subject":
+		v.Shown = cmp.Or(v.Got, contract.PolicyNotSent)
+	default:
+		return
+	}
+	v.Result = contract.AsExpected
+}
+
 // EndedWell is for a scenario with agent: fails whose agent ended without an error. That is another end than it says, whatever
 // the evidence is: otherwise the key would stay when the plugin no longer needs it.
 func (v *Verdict) EndedWell() {
