@@ -25,6 +25,7 @@ type Config struct {
 	JWTBearer               *JWTBearer              `json:"jwtBearer,omitempty" doc:"For the auth jwt-bearer: what the vendor takes a signed JWT for, and what a client gets"`
 	Resources               []Resource              `json:"resources,omitempty" doc:"What the emulator stores"`
 	Pages                   map[string]PageParams   `json:"pages,omitempty" keys:"operation" doc:"By operation, the parameters of its pages, where their names do not tell what they hold"`
+	OptionalSlashes         []OptionalSlash         `json:"optionalSlashes,omitempty" doc:"Operations that the vendor answers with and without a slash at the end of the path, whichever of the two its specification has"`
 }
 
 // Route sends the calls of one address to a specification. It has a prefix or a path, but for a protobuf
@@ -122,6 +123,12 @@ type UndeclaredParam struct {
 	Op   string `json:"op" rule:"operation" doc:"The operation that takes it"`
 	Name string `json:"name" rule:"text" doc:"The name of the parameter"`
 	Docs string `json:"docs" rule:"url" doc:"Where the vendor documents it"`
+}
+
+// OptionalSlash is an operation whose path may have a slash at its end or not.
+type OptionalSlash struct {
+	Op   string `json:"op" rule:"operation" doc:"The operation, of an OpenAPI specification"`
+	Docs string `json:"docs" rule:"url" doc:"Where the vendor documents it, or where its client library calls it so"`
 }
 
 // Resource is a collection of the emulator's store. It is in a file and not in the emulator's code, so

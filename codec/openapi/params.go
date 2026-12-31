@@ -76,7 +76,7 @@ func names(p *openapi3.Parameter, key string) bool {
 // vendor can answer such a call with an error, or lead it somewhere else.
 func (f *findings) checkSlash(op *operation, path string) {
 	declared := op.path
-	if slashAtEnd(declared) == slashAtEnd(path) || declared == "/" {
+	if op.anySlash || slashAtEnd(declared) == slashAtEnd(path) || declared == "/" {
 		return
 	}
 	if last := declared[strings.LastIndex(declared, "/")+1:]; slices.Contains(op.multi, strings.Trim(last, "{}")) {

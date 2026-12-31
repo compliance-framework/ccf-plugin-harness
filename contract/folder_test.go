@@ -61,6 +61,16 @@ func TestARouteThatLeadsNowhere(t *testing.T) {
 	}
 }
 
+func TestOptionalSlashes(t *testing.T) {
+	for op, want := range map[string]string{"orgs/get": "", "orgs/gte": "harness.yaml: optionalSlashes[0]: no OpenAPI specification has orgs/gte", "Query.organization": "no OpenAPI specification has Query.organization"} {
+		m := folder()
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "undeclaredParams: []", `undeclaredParams: [], optionalSlashes: [{op: `+op+`, docs: "https://example.com"}]`, 1))
+		if _, err := Open(m); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", op, err, want)
+		}
+	}
+}
+
 // Only a GraphQL specification can have an envelope without a schema, and one with a schema fits OpenAPI only.
 func TestEnvelopeOfAFormat(t *testing.T) {
 	m := folder()

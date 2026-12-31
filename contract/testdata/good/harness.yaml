@@ -14,6 +14,7 @@ rateLimit:
 requiredResponseHeaders: [X-GitHub-Request-Id]
 undeclaredParams:
   - { op: orgs/get, name: preview, docs: "https://docs.github.com/rest" }
+optionalSlashes: [{ op: orgs/get, docs: "https://docs.github.com/slash" }]
 pages: { teams/list: { page: p, size: n }, orgs/list: { lastId: since, idField: id } }
 resources:
   - { name: organization, schema: "#/components/schemas/organization-full", key: [login] }
