@@ -100,7 +100,7 @@ A plugin with several policy repos has all of this in each. When they need diffe
 
 ## What it builds
 
-The plugin and its emulator are built each time, from the checkout. The agent, at the version of its library in the plugin's `go.mod`, and [`harness-policy`](policy-check.md#how-it-works), when it is not beside `harness` or in `PATH`, are built once for each version and kept in the cache folder of the user. All it needs is Go, and the network for what Go downloads. `--agent` takes a program that is there already.
+The plugin and its emulator are built each time, from the checkout. When the emulator needs more beside it, such as a host for downloads, `emulator` in `e2e/plugin.yaml` names the folder of the program that starts both. The agent, at the version of its library in the plugin's `go.mod`, and [`harness-policy`](policy-check.md#how-it-works), when it is not beside `harness` or in `PATH`, are built once for each version and kept in the cache folder of the user. All it needs is Go, and the network for what Go downloads. `--agent` takes a program that is there already.
 
 The reports go to `--out`, as [`harness policy check`](policy-check.md#the-report) writes them, with a folder for each run of `e2e/plugin.yaml` when there are several. Without the flag they are in a temporary folder, which is kept when something fails.
 

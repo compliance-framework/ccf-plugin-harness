@@ -10,6 +10,7 @@ How an end-to-end run configures the plugin, e2e/plugin.yaml. The schema is [con
 |---|---|---|---|
 | `apiVersion` | `harness.ccf.dev/v1alpha1` | yes | The version of the format |
 | `kind` | `PluginE2E` | yes | What the file is |
+| `emulator` | text |  | The folder of the emulator's main program, from the root of the plugin's repo, for an emulator that needs more beside it, such as a host for downloads. harness policy test builds it. The default is emulator/cmd |
 | `runs` | list: object | yes | The configurations of the plugin. Every operation with use: read has to be reached by one of them |
 | `runs[].name` | text | yes | The name of the configuration, for the reports and for the label _e2e_run on its evidence |
 | `runs[].rounds` | `all`, `first` |  | all runs this configuration in every round, first only in the first one and in its repeat. all is the default |
