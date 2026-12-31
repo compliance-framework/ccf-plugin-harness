@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -128,7 +129,7 @@ func TestPinAndMoveAPin(t *testing.T) {
 
 func TestLicences(t *testing.T) {
 	example := string(testdata(t, "example.json"))
-	page, ccby := "https://example.com/licence", textOf(contract.LicenceCCBY)
+	page, ccby := "https://example.com/licence", textOf("CC-BY-4.0")
 	for _, tc := range []struct {
 		licence, page string
 		text          string // the content of LICENSE at the root of the repo
@@ -142,7 +143,10 @@ func TestLicences(t *testing.T) {
 		{"MIT but not wanted", page, mit, false, []string{"spec/.gitignore"}, 1},
 		{"proprietary", page, "", false, []string{"spec/.gitignore"}, 1},
 		{"CC-BY-NC-4.0", page, ccby, false, []string{"spec/.gitignore"}, 1},
-		{contract.LicenceAGPL, page, textOf(contract.LicenceAGPL), false, []string{"spec/.gitignore"}, 1},
+		{"GPL-2.0-only", page, "", false, []string{"spec/.gitignore"}, 1},
+		{"CC-BY-SA-4.0", page, textOf("CC-BY-SA-4.0"), true, []string{"spec/rest.licence.txt", "spec/NOTICE"}, 0},
+		{"0BSD", page, textOf("0BSD"), true, []string{"spec/rest.licence.txt"}, 0},
+		{"AGPL-3.0-only", page, textOf("AGPL-3.0-only"), true, []string{"spec/rest.licence.txt", "spec/NOTICE"}, 1},
 	} {
 		tool, scope, notes := emulator(t, web{raw(oldCommit): example, page: "text", licence(oldCommit, "LICENSE"): tc.text}, "orgs/get")
 		id, notWanted := strings.CutSuffix(tc.licence, " but not wanted")
@@ -158,6 +162,9 @@ func TestLicences(t *testing.T) {
 		}
 		if len(*notes) != tc.notes {
 			t.Errorf("%s: %d notes, want %d: %v", tc.licence, len(*notes), tc.notes, *notes)
+		}
+		if notice, there := got["spec/NOTICE"]; there && notice != "spec/rest.json: A part of "+raw(oldCommit)+", version 1, under "+id+", whose text is in spec/rest.licence.txt. It was changed: only what the emulator needs was taken.\n" {
+			t.Errorf("%s: the notice is %s", tc.licence, notice)
 		}
 		for _, name := range []string{"spec/rest.licence.txt", "spec/NOTICE", "spec/.gitignore"} {
 			if _, there := got[name]; there != slices.Contains(tc.extra, name) {
@@ -266,7 +273,7 @@ func TestPinWithAHash(t *testing.T) {
 }
 
 func TestPinDropsWhatTheScopeNoLongerUses(t *testing.T) {
-	tool, s, _ := emulator(t, web{raw(oldCommit): string(testdata(t, "example.json")), licence(oldCommit, "LICENSE"): textOf(contract.LicenceCCBY)}, "orgs/get")
+	tool, s, _ := emulator(t, web{raw(oldCommit): string(testdata(t, "example.json")), licence(oldCommit, "LICENSE"): textOf("CC-BY-4.0")}, "orgs/get")
 	if err := tool.Pin(context.Background(), s, rest(oldCommit, "CC-BY-4.0")); err != nil {
 		t.Fatal(err)
 	}
@@ -382,10 +389,10 @@ func TestPinAFile(t *testing.T) {
 		}
 	}
 
-	// One that somebody wrote can be under the AGPL, and a vendor's own cannot.
-	agpl := textOf(contract.LicenceAGPL)
+	// One under the AGPL, and a lock that does not say who made it: only a vendor has to be named.
+	agpl := textOf("AGPL-3.0-only")
 	write(t, root, text, agpl)
-	if err := tool.Pin(ctx, scope, &Source{Spec: "rest", URL: spec, Version: "1", Licence: contract.LicenceAGPL, LicenceText: text}); err != nil {
+	if err := tool.Pin(ctx, scope, &Source{Spec: "rest", URL: spec, Version: "1", Licence: "AGPL-3.0-only", LicenceText: text}); err != nil {
 		t.Fatal(err)
 	}
 	files = contents(t, tool.Dir)
@@ -394,8 +401,14 @@ func TestPinAFile(t *testing.T) {
 	}
 	const address = "https://example.com/api.json"
 	theirs := strings.Replace(files["spec.lock"], "file: "+spec, "url: "+address+"\n      upstream: "+address, 1)
-	if _, err := contract.ParseLock("spec.lock", []byte(theirs)); err == nil || !strings.Contains(err.Error(), "specs[0].vendored: the licence AGPL-3.0-only does not allow it") || strings.Count(err.Error(), "\n") > 0 {
+	if _, err := contract.ParseLock("spec.lock", []byte(theirs)); err != nil {
 		t.Errorf("a vendor's own under the AGPL: %v", err)
+	}
+	unnamed := regexp.MustCompile(`attribution: .*`)
+	for lock, want := range map[string]string{files["spec.lock"]: "", theirs: "specs[0].licence.attribution: is needed for AGPL-3.0-only"} {
+		if _, err := contract.ParseLock("spec.lock", []byte(unnamed.ReplaceAllString(lock, `attribution: ""`))); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("without a word of who made it: %v, want %q", err, want)
+		}
 	}
 	write(t, root, text, mit)
 	if err := tool.Pin(ctx, scope, source); err != nil {
@@ -458,7 +471,7 @@ func TestPinWarnsOfAnAddressThatCanMove(t *testing.T) {
 
 // The folder of an emulator can have files that somebody put there by hand.
 func TestPinKeepsFilesOfOthers(t *testing.T) {
-	texts := web{raw(oldCommit): string(testdata(t, "example.json")), licence(oldCommit, "LICENSE"): textOf(contract.LicenceCCBY)}
+	texts := web{raw(oldCommit): string(testdata(t, "example.json")), licence(oldCommit, "LICENSE"): textOf("CC-BY-4.0")}
 	for _, name := range []string{"spec/rest.json", "spec/rest.index.json", "spec/rest.licence.txt", "spec/NOTICE"} {
 		tool, scope, _ := emulator(t, texts, "orgs/get")
 		if err := os.MkdirAll(filepath.Join(tool.Dir, "spec"), 0o755); err != nil {

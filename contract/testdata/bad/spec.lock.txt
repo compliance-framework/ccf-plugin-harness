@@ -17,7 +17,7 @@ index: { path: spec/other.index.json,
 vendored: false
 =>
 vendored: true
-? specs[1].vendored: the licence Example-1.0 does not allow it
+? specs[1].vendored: the licence Example-1.0 is none that the harness knows to allow it
 -- an attribution that is missing
 attribution: "GitHub Docs, https://github.com/github/docs"
 =>

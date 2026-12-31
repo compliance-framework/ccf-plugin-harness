@@ -28,11 +28,10 @@ func (t *Tool) licence(ctx context.Context, spec *contract.LockedSpec, source *S
 		t.Note(fmt.Sprintf("%s: the lock does not say where the licence %s is stated: harness spec pin adds it with --licence-source", spec.ID, id))
 	}
 	why := ""
+	terms, mayVendor := contract.MayVendor(id)
 	switch {
-	case id == contract.LicenceAGPL && spec.Source.File == "":
-		why = "the licence " + id + " allows vendoring only for a specification that is a file of the plan's repo"
-	case !contract.MayVendor(id, spec.Source.Address()):
-		why = "the licence " + id + " does not allow vendoring"
+	case !mayVendor:
+		why = "the licence " + id + " is none that the harness knows to allow a copy (docs/spec.md, Licences, has them, and says how one is added)"
 	case source.NotVendored:
 		why = "the plan does not want it vendored"
 	}
@@ -43,8 +42,9 @@ func (t *Tool) licence(ctx context.Context, spec *contract.LockedSpec, source *S
 		}
 		return nil, nil
 	}
-	if id == contract.LicenceCCBY {
-		spec.Licence.Attribution = fmt.Sprintf("A part of %s, version %s, under %s", spec.Source.Address(), spec.Version, id)
+	spec.Licence.Attribution = terms.Attribution(*spec)
+	if terms.WholeRepo {
+		t.Note(fmt.Sprintf("%s: the emulator has the subset inside, and %s goes for the whole of it: the repo has to be under a licence that goes with it, such as AGPL-3.0", spec.ID, id))
 	}
 	address, text, err := t.findText(ctx, id, spec.Source.Address(), source.LicenceText)
 	if missing, ok := errors.AsType[*NoLicenceTextError](err); ok {

@@ -1,7 +1,9 @@
 package specs
 
 import (
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,20 +16,23 @@ func textOf(id string) string {
 }
 
 func TestTextOfALicence(t *testing.T) {
-	ids := []string{"MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "Unlicense", contract.LicenceCCBY, contract.LicenceAGPL}
-	if len(ids) != len(phrases) {
-		t.Errorf("%d licences have phrases, and %d are tried", len(phrases), len(ids))
+	ids := contract.Licences()
+	if with := slices.Sorted(maps.Keys(phrases)); !slices.Equal(ids, with) {
+		t.Errorf("these have phrases: %v, and these let a copy be committed: %v", with, ids)
 	}
+	docs, err := os.ReadFile("../docs/spec.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whether later versions of a licence go too is not in its text.
+	version := func(id string) string { return strings.TrimSuffix(strings.TrimSuffix(id, "-only"), "-or-later") }
 	for _, id := range ids {
-		if !contract.MayVendor(id, "plugins/plugin-example/contract/api.yaml") {
-			t.Errorf("%s does not let a copy be committed", id)
-		}
-		if got := contract.MayVendor(id, "https://example.com/api.yaml"); got == (id == contract.LicenceAGPL) {
-			t.Errorf("%s lets a copy of a vendor's own file be committed: %v", id, got)
+		if !strings.Contains(string(docs), "`"+id+"`") {
+			t.Errorf("docs/spec.md does not have %s", id)
 		}
 		whole := textOf(id)
 		for _, other := range ids {
-			if got := isTextOf(other, []byte(whole)); got != (id == other) {
+			if got := isTextOf(other, []byte(whole)); got != (version(id) == version(other)) {
 				t.Errorf("the text of %s is that of %s: %v", id, other, got)
 			}
 		}
@@ -40,12 +45,15 @@ func TestTextOfALicence(t *testing.T) {
 			}
 		}
 	}
-	if agpl, err := os.ReadFile("../LICENSE"); err != nil || !isTextOf(contract.LicenceAGPL, agpl) {
+	if agpl, err := os.ReadFile("../LICENSE"); err != nil || !isTextOf("AGPL-3.0-only", agpl) {
 		t.Errorf("the licence of this repo is not taken for the AGPL: %v", err)
 	}
 	const notice = "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0"
 	if isTextOf("Apache-2.0", []byte(notice)) {
 		t.Error("the short notice is taken for the licence")
+	}
+	if isTextOf("LGPL-3.0-only", []byte("GNU Lesser General Public License\nVersion 3, 29 June 2007\n6. Revised Versions of the GNU Lesser General Public License.")) {
+		t.Error("the LGPL is taken without the GPL that it is made of")
 	}
 	if isTextOf("proprietary", []byte(textOf("MIT"))) {
 		t.Error("a licence that is not on the list has a text")

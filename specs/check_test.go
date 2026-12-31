@@ -298,7 +298,7 @@ func TestAnswersInAWrapper(t *testing.T) {
 func TestCheckProjectionOfVendored(t *testing.T) {
 	for name, tc := range map[string]struct {
 		plan    bool
-		licence string // and " of a file" for one that somebody wrote
+		licence string
 		locked  bool
 		want    string
 	}{
@@ -308,21 +308,13 @@ func TestCheckProjectionOfVendored(t *testing.T) {
 		"the plan is overruled":      {false, "MIT", true, "rest has vendored: true, and the plan with its licence gives false"},
 		"the licence keeps it out":   {true, "proprietary", false, ""},
 		"the licence is overruled":   {true, "proprietary", true, "rest has vendored: true, and the plan with its licence gives false"},
-		"the AGPL of a file":         {true, "AGPL-3.0-only of a file", true, ""},
-		"the AGPL of a vendor":       {true, "AGPL-3.0-only", false, ""},
-		"a vendor's AGPL is ignored": {true, "AGPL-3.0-only", true, "rest has vendored: true, and the plan with its licence gives false"},
+		"a licence with conditions":  {true, "CC-BY-SA-4.0", true, ""},
 	} {
 		p := checkable(t)
 		spec := &p.Vendor.Specs[0]
-		spec.Vendored = tc.plan
-		var isFile bool
-		if spec.Licence, isFile = strings.CutSuffix(tc.licence, " of a file"); isFile {
-			spec.URL = "plugins/plugin-example/contract/api.yaml"
-		}
-		source := contract.SpecSource{SHA256: spec.SHA256}
-		source.URL, source.File = contract.SourceOf(spec.URL)
+		spec.Vendored, spec.Licence = tc.plan, tc.licence
 		f := &contract.Folder{Written: project(t, p, nil, nil), Lock: &contract.Lock{Specs: []contract.LockedSpec{{ID: spec.ID, Version: spec.Version, Vendored: tc.locked,
-			Source: source, Licence: contract.Licence{SPDX: spec.Licence}}}}}
+			Source: contract.SpecSource{URL: spec.URL, SHA256: spec.SHA256}, Licence: contract.Licence{SPDX: spec.Licence}}}}}
 		for _, operations := range []*[]string{nil, {"orgs/get"}} {
 			isMismatch(t, name, CheckProjection(f, p, operations, ignore), tc.want)
 		}
