@@ -113,6 +113,7 @@ func TestCheckResponse(t *testing.T) {
 		{"a page that is too long", request(list+"?per_page=2", ""), answer(200, three), "res.pagination body has more items than the page size"},
 		{"a page longer than the default", request(list, ""), answer(200, strings.Replace(three, "]", `, {"name": "d"}]`, 1)), "res.pagination body has more items than the page size"},
 		{"a list in an object that is too long", request(search+"?limit=1", ""), answer(200, `{"total": 9, "items": [{}, {}]}`), "res.pagination body has more items than the page size"},
+		{"the size 0, which asks for none", request(search+"?limit=0", ""), answer(200, `{"total": 9, "items": [{}, {}]}`), ""},
 		{"the same with no size asked", request(search, ""), answer(200, `{"total": 9, "items": [{}, {}]}`), ""},
 		{"next after a short page", request(list+"?page=2", ""), answer(200, `[{"name": "a"}]`, next(base+"/things?page=3")), "res.pagination header/link next on the last page"},
 		{"next after a page that the kit split", request(list+"?page=1", ""), split(answer(200, `[{"name": "a"}]`, next(base+"/things?page=2"))), ""},
