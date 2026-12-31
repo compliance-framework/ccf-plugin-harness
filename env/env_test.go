@@ -3,6 +3,7 @@ package env
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -224,6 +225,19 @@ func TestFreePorts(t *testing.T) {
 	defer func() { _ = every.Close() }()
 	if !inUse(every.Addr().(*net.TCPAddr).Port) {
 		t.Error("a program that listens on every address is not seen")
+	}
+}
+
+// A port from 32768 on can belong to an outgoing connection of any program on Linux, also for a minute after its end.
+func TestFixedPorts(t *testing.T) {
+	ports := slices.Concat(proxyPorts, emulatorPorts, stackPorts)
+	for _, address := range []string{stack.API, stack.Registry, stack.Endpoint, stack.Forward, stack.EmulatorAdmin} {
+		if !slices.ContainsFunc(ports, func(port int) bool { return strings.Contains(address, fmt.Sprintf(":%d", port)) }) {
+			t.Errorf("%s has a port that is not looked at before a start: %v", address, ports)
+		}
+	}
+	if highest := slices.Max(ports); highest >= 32768 {
+		t.Errorf("%d can be the port of an outgoing connection", highest)
 	}
 }
 

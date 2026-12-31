@@ -81,7 +81,7 @@ The workflows and the factory use Docker.
 | The `EMU_*` variables of [`harness run`](run.md), and the tools that `up` installed on the `PATH`, for a shell | `DIR/emu/env.sh` | `FACTORY_EMU_ENV` |
 | The reports, in one folder for each start of the proxy. The names begin with the time | `DIR/emu/reports` | `FACTORY_EMU_REPORTS` |
 | The CCF API, `ccf-e2e` only | `http://127.0.0.1:18000` | `FACTORY_STACK_API` |
-| The registry, `ccf-e2e` only | `localhost:50000` | |
+| The registry, `ccf-e2e` only | `localhost:18050` | |
 | The sign-in of the API's admin and the agent's key, `ccf-e2e` only | `DIR/emu/stack.json` | |
 | The logs of the processes, `emulated` only | `DIR/emu/logs` | |
 

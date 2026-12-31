@@ -14,11 +14,12 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/e2e/stack"
 )
 
-// The fixed ports, with what is behind each.
+// The fixed ports, with what is behind each. All are below 32768, where Linux begins to take ports for outgoing connections:
+// after its end such a connection keeps its port for a minute, and nobody can listen there.
 var (
 	proxyPorts    = []int{18080, 18081}
 	emulatorPorts = []int{18090}
-	stackPorts    = []int{18000, 50000}
+	stackPorts    = []int{18000, 18050}
 )
 
 // freePorts wants every port to be free, and says who has the ones that are not. It stops nobody.

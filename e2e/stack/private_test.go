@@ -69,7 +69,9 @@ func TestKilledAtEachStep(t *testing.T) {
 	steps := 0
 	for _, when := range []string{".before", ".after", ".begun"} {
 		for n, ran := 1, false; !ran; n++ {
-			t.Run(strconv.Itoa(n)+when, func(t *testing.T) { ran = killedAt(t, n, when) })
+			if !t.Run(strconv.Itoa(n)+when, func(t *testing.T) { ran = killedAt(t, n, when) }) {
+				return // the next steps fail in the same way, and none of them comes to the end
+			}
 			steps++
 		}
 	}

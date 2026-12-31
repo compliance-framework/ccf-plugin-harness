@@ -63,7 +63,7 @@ func live(t *testing.T) (System, Options, *output) {
 		if left := d.containers(t, "ccf-harness-emulator", stack.Project, "ccf-harness-agent-"); len(left) > 0 {
 			t.Errorf("containers are left: %v", left)
 		}
-		if err := freePorts(context.Background(), d, []int{18080, 18081, 18090, 18000, 50000}); err != nil {
+		if err := freePorts(context.Background(), d, []int{18080, 18081, 18090, 18000, 18050}); err != nil {
 			t.Error(err)
 		}
 	})

@@ -128,7 +128,7 @@ func (f *fake) tool(name, script string) {
 func (f *fake) options(t *testing.T) Options {
 	o := options(t)
 	o.Stack, o.API, o.EmulatorAdmin = f, f.api.URL, cmp.Or(f.admin, f.emulator.URL+"/_emu")
-	o.Registry = "localhost:50000"
+	o.Registry = "localhost:18050"
 	o.AgentAPI, o.AgentRegistry = at("http://api:8080"), at("localhost:5000")
 	o.Secrets = func() []string { return []string{agentSecret} }
 	return o
