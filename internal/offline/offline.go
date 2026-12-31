@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -44,6 +45,25 @@ func Set() error {
 	}
 	t.DialContext = Dial // its proxy is that of the variables already
 	return err
+}
+
+// Unused gives an address of this machine for a program that listens there later. Whoever asks for port 0 gets one of the
+// system's own range, which is above 32767 on Linux and above 49151 on a Mac. Once an address from there is given back, a test
+// of another package can have it: then the program does not start, and whoever waits for it calls that other test. So this one
+// is from below, and from no port that this repo names.
+func Unused(t testing.TB) string {
+	t.Helper()
+	for range 100 {
+		address := fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000))
+		if l, err := net.Listen("tcp", address); err == nil {
+			if err := l.Close(); err != nil {
+				t.Fatal(err)
+			}
+			return address
+		}
+	}
+	t.Fatal("no port is free")
+	return ""
 }
 
 var errNoNames = errors.New("a test asks for the address of another machine")

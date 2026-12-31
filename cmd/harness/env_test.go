@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"testing"
 
 	environments "github.com/compliance-framework/ccf-plugin-harness/env"
+	only "github.com/compliance-framework/ccf-plugin-harness/internal/offline"
 )
 
 func TestEnvCommands(t *testing.T) {
@@ -76,15 +76,7 @@ func TestStandsIn(t *testing.T) {
 func TestEnvWaitWithARelay(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("the API has " + r.URL.Path)) }))
 	defer api.Close()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	listen := l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
+	listen, dir := only.Unused(t), t.TempDir()
 	if err := environments.Put(bytes.NewReader(make([]byte, 1024)), dir); err != nil { // an empty tar
 		t.Fatal(err)
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,16 +179,11 @@ func commands(page string) (script string, output []string) {
 func freePorts(t *testing.T, script string) string {
 	t.Helper()
 	for _, port := range []string{"18080", "18081", "18090"} {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		free := offline.Unused(t)
+		for strings.Contains(script, free) { // so that no two are the same
+			free = offline.Unused(t)
 		}
-		defer l.Close() // after the last one, so that no two are the same
-		_, free, err := net.SplitHostPort(l.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		script = strings.ReplaceAll(script, "127.0.0.1:"+port, "127.0.0.1:"+free)
+		script = strings.ReplaceAll(script, "127.0.0.1:"+port, free)
 	}
 	return script
 }

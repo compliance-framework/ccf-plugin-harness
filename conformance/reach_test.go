@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/offline"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refgrpc"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refgrpc/client"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refgrpc/handlers"
@@ -161,18 +161,13 @@ func TestACloseThatGoesWrong(t *testing.T) {
 // result says where it went and what NewClient has to do.
 func TestAClientThatDoesNotReachTheEmulator(t *testing.T) {
 	// Not side by side with others: the trap is that of the process, and what comes to it fails every suite that runs.
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = closed.Close()
 	const todo = "NewClient has to give the client the address that is in its Endpoint: GRPC for a client of gRPC"
 	for name, tc := range map[string]struct {
 		address string
 		want    []string
 	}{
 		"the vendor's address": {"depot.example.com:443", []string{"nothing of the client came to the emulator", "it tried depot.example.com:443 instead", todo}},
-		"nobody listens":       {closed.Addr().String(), []string{"nothing of the client came to the emulator", "it has no connection", todo}},
+		"nobody listens":       {strings.TrimPrefix(offline.Nowhere, "http://"), []string{"nothing of the client came to the emulator", "it has no connection", todo}},
 	} {
 		s := overGRPC(t, depotCases, func(Endpoint) string { return tc.address }, grpc.WithDefaultCallOptions(grpc.WaitForReady(true)))
 		begun := time.Now()

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	only "github.com/compliance-framework/ccf-plugin-harness/internal/offline"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refemu/handlers"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
 	"github.com/compliance-framework/ccf-plugin-harness/policy"
@@ -96,7 +97,7 @@ func TestPolicyCheckBesideAnEmulatorThatStartsAgain(t *testing.T) {
 	writeText(t, filepath.Join(bin, policy.Program), quietEvaluator, 0o755)
 	agent := writeText(t, filepath.Join(bin, "agent"), "#!/bin/sh\nexit 4\n", 0o755)
 	flags := append(refemuFlags(t), "--agent", agent, "--plugin", agent, "--policies", policyExample+"/policies", "--config", policyExample+"/plugin/e2e/plugin.yaml", "--out", filepath.Join(t.TempDir(), "out"))
-	address, creds := freeAddress(t), flags[slices.Index(flags, "--creds")+1]
+	address, creds := only.Unused(t), flags[slices.Index(flags, "--creds")+1]
 	flags[slices.Index(flags, "--upstream")+1] = "http://" + address
 	served := make(chan *httptest.Server, 1)
 	time.AfterFunc(300*time.Millisecond, func() {

@@ -117,7 +117,10 @@ func TestACallOfAnApp(t *testing.T) {
 	}
 	records, err := report.Records(dir)
 	if err != nil || len(records) != 3 { // one exchange, and two calls
-		t.Fatalf("got %+v, %v", records, err)
+		for _, r := range records {
+			t.Errorf("%s with %s: %+v", r.Op, r.Verdict, r.Request)
+		}
+		t.Fatalf("got %d records, %v", len(records), err)
 	}
 	for i, want := range []string{"apps/create-installation-access-token", "orgs/get", "orgs/get"} {
 		if r := records[i]; r.Op != want || r.Verdict != contract.OK || r.Request.Auth.Kind != contract.AuthGitHubApp {

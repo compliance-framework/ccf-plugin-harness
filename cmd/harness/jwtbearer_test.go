@@ -26,6 +26,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/internal/forged"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/madeup"
+	only "github.com/compliance-framework/ccf-plugin-harness/internal/offline"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
@@ -337,7 +338,7 @@ func TestTheFileForAClientOfDev(t *testing.T) {
 	defer cancel()
 	stderr, done := new(output), make(chan error, 1)
 	go func() {
-		done <- run([]string{"dev", "--dir", "../../internal/refgrpc", "--emulator", freeAddress(t), "--listen", "127.0.0.1:0", "--forward", "127.0.0.1:0"}, env{ctx: ctx, environ: os.Environ(), stdout: io.Discard, stderr: stderr})
+		done <- run([]string{"dev", "--dir", "../../internal/refgrpc", "--emulator", only.Unused(t), "--listen", "127.0.0.1:0", "--forward", "127.0.0.1:0"}, env{ctx: ctx, environ: os.Environ(), stdout: io.Discard, stderr: stderr})
 	}()
 	untilDevServes(t, stderr, done)
 	address := waitFor(t, stderr, regexp.MustCompile(`use (http://127\.0\.0\.1:\d+)/ as the vendor's address`))

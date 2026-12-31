@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -514,7 +515,9 @@ func TestARunThatCannotBeJudged(t *testing.T) {
 		"the API is gone":                   {"", "the API answers", func(f *fake) { f.api.Config.Handler = failing{} }},
 		"the emulator goes away in a round": {"emulator-dies", "emulator-unreachable", nil},
 		"the proxy crashed":                 {"proxy-dies", "the proxy left no reports", nil},
-		"the emulator is gone":              {"", "the emulator does not answer", func(f *fake) { f.emulator.Close() }},
+		"the emulator is gone": {"", "the emulator does not answer", func(f *fake) { // it is not closed: another test could have its address then
+			f.emulator.Config.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

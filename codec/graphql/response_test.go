@@ -252,7 +252,8 @@ func TestAHostileAnswer(t *testing.T) {
 	req := post("{ all { " + query + "id" + strings.Repeat(" }", 25) + " } }")
 	start := time.Now()
 	got := c.CheckResponse(req, c.Identify(req), answer(200, `{"data": {"all": {"next": `+body+`null`+rest+`}}}`))
-	if took := time.Since(start); took > 20*time.Second || len(got) == 0 {
+	// It takes a few seconds with the race detector. If every way through the fragments were tried, it would not end.
+	if took := time.Since(start); took > 2*time.Minute || len(got) == 0 {
 		t.Errorf("%d findings after %v", len(got), took)
 	}
 }
