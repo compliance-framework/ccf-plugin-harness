@@ -173,6 +173,26 @@ func TestLicences(t *testing.T) {
 	}
 }
 
+// OpenAPI 3.0 wants items in every list. One without them is no reason to refuse a vendor, and it is told.
+func TestPinTellsOfListsOfAnything(t *testing.T) {
+	example := string(testdata(t, "example.json"))
+	with := func(items string) string {
+		return strings.Replace(example, `"operationId": "orgs/get",`, `"operationId": "orgs/get", "parameters": [{ "name": "ids", "in": "query", "schema": { "type": "array"`+items+` } }],`, 1)
+	}
+	for text, want := range map[string]int{with(`, "items": { "type": "string" }`): 0, with(""): 1} {
+		tool, scope, notes := emulator(t, web{raw(oldCommit): text, licence(oldCommit, "LICENSE"): mit}, "orgs/get")
+		if err := tool.Pin(context.Background(), scope, rest(oldCommit, "MIT")); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(strings.Join(*notes, "\n"), "Anything is taken there"); got != want {
+			t.Errorf("%d notes, want %d: %q", got, want, *notes)
+		}
+		if err := tool.Verify(context.Background(), true); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestLicenceText(t *testing.T) {
 	const elsewhere = "https://example.com/spec.json"
 	for name, tc := range map[string]struct {

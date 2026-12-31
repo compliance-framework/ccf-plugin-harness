@@ -151,7 +151,7 @@ func TestValuesOfOddSchemas(t *testing.T) {
 
 func TestUntried(t *testing.T) {
 	c := newCodec(t, folder(t, "schema: { type: string, format: date-time } }", "schema: { type: string, format: uuid } }\n        - { name: X-Extra, in: header, schema: { type: string } }\n        - { name: word, in: query, schema: { type: string } }"))
-	if got, want := c.Untried("things/list"), []string{"header/X-Extra", "query/page", "query/since", "query/tags", "query/word"}; !slices.Equal(got, want) {
+	if got, want := c.Untried("things/list"), []string{"header/X-Extra", "query/approvers", "query/page", "query/reviewers", "query/since", "query/tags", "query/teams", "query/word"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if got := c.Untried("things/create"); !slices.Contains(got, "body") {

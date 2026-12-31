@@ -62,6 +62,8 @@ func TestCheckResponse(t *testing.T) {
 		want string
 	}{
 		{"an answer", request(get, ""), answer(200, `{"name": "a", "id": 1, "kind": null, "owner": {"email": "a@example.com", "site": "https://example.com/{x}"}}`), ""},
+		{"a list of anything", request(get, ""), answer(200, `{"name": "a", "things": [1, "b", {"c": [null]}]}`), ""},
+		{"no list", request(get, ""), answer(200, `{"name": "a", "things": {"b": 1}}`), "res.body-invalid /things type: array"},
 		{"a field that is missing", request(get, ""), answer(200, `{"id": 1}`), "res.body-invalid /name required"},
 		{"a field of the wrong type", request(get, ""), answer(200, `{"name": "a", "id": "`+marker+`"}`), "res.body-invalid /id type: integer"},
 		{"a value outside the enum", request(get, ""), answer(200, `{"name": "a", "kind": "`+marker+`"}`), "res.body-invalid /kind enum: one of a, b"},

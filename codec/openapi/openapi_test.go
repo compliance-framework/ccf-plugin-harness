@@ -101,6 +101,9 @@ func TestCheckRequest(t *testing.T) {
 		want string
 	}{
 		{"a list", request("GET /things?per_page=10&state=open&tags=a&tags=b", ""), ""},
+		{"a word for a list of anything", request("GET /things?approvers=None", ""), ""},
+		{"a list of anything", request("GET /things?approvers=1&approvers=2&reviewers=1&reviewers=2", ""), ""},
+		{"a list of anything with one", request("GET /things?reviewers=1&teams=a&teams=2", ""), ""},
 		{"a parameter with a colon", request("GET /things/a%2Fb", ""), ""},
 		{"no value for a required parameter", request("GET /things/search", "", version), "req.param-missing query/q is missing"},
 		{"a value outside the enum", request("GET /things?state="+marker, ""), "req.param-invalid query/state enum: one of open, closed"},
