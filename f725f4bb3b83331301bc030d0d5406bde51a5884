@@ -1,0 +1,2 @@
+lisa-addressed:
+Self-review of the conformance suite for AWS: files without a region follow the default and not cases.yaml, RunAgent reads only the key of AWS from creds.json; both fixed before the push.
