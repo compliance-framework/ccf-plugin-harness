@@ -91,9 +91,14 @@ func ParseLock(name string, data []byte) (*Lock, error) { return parse[Lock](nam
 // LicenceCCBY is the one licence that asks for an attribution.
 const LicenceCCBY = "CC-BY-4.0"
 
-// MayVendor tells whether a licence lets a repo carry a part of the specification.
-func MayVendor(spdx string) bool {
-	return slices.Contains([]string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense", LicenceCCBY}, spdx)
+// LicenceAGPL is that of CCF's own repos.
+const LicenceAGPL = "AGPL-3.0-only"
+
+// MayVendor tells whether a licence lets a repo carry a part of the specification from this address or path. One under the
+// AGPL has to be a file, which somebody wrote for the plan: a vendor's would put its conditions on a repo with another licence.
+func MayVendor(spdx, source string) bool {
+	return spdx == LicenceAGPL && IsFile(source) ||
+		slices.Contains([]string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense", LicenceCCBY}, spdx)
 }
 
 // SubsetPath, LicencePath and IndexPath are where a specification's files are. They follow from its id, so a lock
@@ -147,7 +152,7 @@ func (l *Lock) check() []Problem {
 				p.add(at+"."+field, "%v", err)
 			}
 		}
-		if s.Vendored && !MayVendor(s.Licence.SPDX) {
+		if s.Vendored && !MayVendor(s.Licence.SPDX, s.Source.Address()) {
 			p.add(at+".vendored", "the licence %s does not allow it", s.Licence.SPDX)
 		}
 		if s.Vendored && s.Licence.SPDX == LicenceCCBY && s.Licence.Attribution == "" {

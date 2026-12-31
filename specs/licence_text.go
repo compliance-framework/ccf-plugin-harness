@@ -21,6 +21,7 @@ var phrases = map[string][]string{
 	"CC0-1.0":      {"cc0 1.0 universal", "statement of purpose", "creative commons is not a party to this document"},
 	"Unlicense": {"this is free and unencumbered software released into the public domain", "anyone is free to copy, modify, publish, use, compile, sell, or distribute",
 		"in no event shall the authors be liable"},
+	contract.LicenceAGPL: {"gnu affero general public license version 3, 19 november 2007", "13. remote network interaction; use with the gnu general public license", "end of terms and conditions"},
 	contract.LicenceCCBY: {"attribution 4.0 international", "by exercising the licensed rights", "no term or condition of this public license will be waived"},
 }
 

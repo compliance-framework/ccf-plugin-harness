@@ -1,6 +1,7 @@
 package specs
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -13,13 +14,16 @@ func textOf(id string) string {
 }
 
 func TestTextOfALicence(t *testing.T) {
-	ids := []string{"MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "Unlicense", contract.LicenceCCBY}
+	ids := []string{"MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "Unlicense", contract.LicenceCCBY, contract.LicenceAGPL}
 	if len(ids) != len(phrases) {
 		t.Errorf("%d licences have phrases, and %d are tried", len(phrases), len(ids))
 	}
 	for _, id := range ids {
-		if !contract.MayVendor(id) {
+		if !contract.MayVendor(id, "plugins/plugin-example/contract/api.yaml") {
 			t.Errorf("%s does not let a copy be committed", id)
+		}
+		if got := contract.MayVendor(id, "https://example.com/api.yaml"); got == (id == contract.LicenceAGPL) {
+			t.Errorf("%s lets a copy of a vendor's own file be committed: %v", id, got)
 		}
 		whole := textOf(id)
 		for _, other := range ids {
@@ -35,6 +39,9 @@ func TestTextOfALicence(t *testing.T) {
 				t.Errorf("%s, %s, is taken for the text", id, name)
 			}
 		}
+	}
+	if agpl, err := os.ReadFile("../LICENSE"); err != nil || !isTextOf(contract.LicenceAGPL, agpl) {
+		t.Errorf("the licence of this repo is not taken for the AGPL: %v", err)
 	}
 	const notice = "Licensed under the Apache License, Version 2.0 (the \"License\"); you may not use this file except in compliance with the License. You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0"
 	if isTextOf("Apache-2.0", []byte(notice)) {
