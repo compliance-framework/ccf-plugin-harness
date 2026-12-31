@@ -12,9 +12,9 @@ import (
 // Index lists what a full specification has. The vendored subset holds the scoped operations only, so
 // without the index "not in the scope" and "not in the specification" would look the same.
 type Index struct {
-	Format string `json:"format" enum:"openapi|graphql|protobuf" doc:"The format of the specification, which says which of the other fields there are"`
+	Format string `json:"format" enum:"openapi|graphql|protobuf|smithy" doc:"The format of the specification, which says which of the other fields there are"`
 
-	Operations []IndexOperation `json:"operations,omitzero" doc:"openapi and protobuf: every operation, sorted by id"`
+	Operations []IndexOperation `json:"operations,omitzero" doc:"openapi, protobuf and smithy: every operation, sorted by id"`
 
 	Roots    map[string]string   `json:"roots,omitempty" doc:"graphql: the root types by operation, such as query: Query"`
 	Fields   map[string]string   `json:"fields,omitempty" keys:"field" doc:"graphql: the type of every Type.field"`
@@ -22,11 +22,11 @@ type Index struct {
 	Possible map[string][]string `json:"possible,omitempty" doc:"graphql: the object types of every interface and union"`
 }
 
-// IndexOperation is one operation of an OpenAPI specification, or one method of a service in a .proto file.
+// IndexOperation is one operation of an OpenAPI specification, or one method of a service in a .proto file or a Smithy model.
 type IndexOperation struct {
-	ID           string   `json:"id" rule:"text" doc:"The operationId, or the method and the path when it has none or shares it with another operation; for protobuf <package>.<Service>/<Method>"`
-	Method       string   `json:"method" enum:"GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE" doc:"The HTTP method; for protobuf it is POST"`
-	Path         string   `json:"path" rule:"text" doc:"The path's template"`
+	ID           string   `json:"id" rule:"text" doc:"The operationId, or the method and the path when it has none or shares it with another operation; for protobuf <package>.<Service>/<Method>; for smithy the name of the operation"`
+	Method       string   `json:"method" enum:"GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE" doc:"The HTTP method; for protobuf and smithy it is POST"`
+	Path         string   `json:"path" rule:"text" doc:"The path's template. Every operation of a smithy index has /, because a header names the operation"`
 	MultiSegment []string `json:"multiSegment,omitempty" list:"unique" doc:"The path parameters that can hold a /"`
 
 	Stream string     `json:"stream,omitempty" enum:"server|client|bidi" doc:"protobuf: who sends more than one message; left out when nobody does"`
@@ -54,7 +54,7 @@ func (x *Index) check() []Problem {
 	var p problems
 	graphql := x.Roots != nil || x.Fields != nil || x.Kinds != nil || x.Possible != nil
 	if (x.Format != FormatGraphQL) != (x.Operations != nil) || (x.Format == FormatGraphQL) != graphql {
-		p.add("", "an openapi index has operations, and a graphql index has roots, fields, kinds and possible; a protobuf index has operations too")
+		p.add("", "an openapi index has operations, and a graphql index has roots, fields, kinds and possible; a protobuf index has operations too, and so has a smithy index")
 	}
 	for i, op := range x.Operations {
 		at := indexed("operations", i)

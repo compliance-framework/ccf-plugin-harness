@@ -247,7 +247,7 @@ func TestScopeCheckTellsWhatInitWouldRefuse(t *testing.T) {
 	}{
 		"a plan that can be built":          {smallSpec, nil, nil, 0, nil},
 		"keys with a hyphen":                {smallSpec, []string{"configKeys: [token]", "configKeys: [api-token]", "{ key: token,", "{ key: api-token,"}, nil, 0, nil},
-		"a kind of auth that is not there":  {smallSpec, []string{"kind: bearer", "kind: sigv4"}, nil, 1, []string{"harness init emulator would refuse this plan", "does not have the auth kind sigv4"}},
+		"a kind of auth that is not there":  {smallSpec, []string{"kind: bearer", "kind: sigv4"}, nil, 1, []string{"harness init emulator would refuse this plan", "sigv4 is how clients of AWS sign in"}},
 		"a key in the query":                {inQuery, []string{"kind: bearer", "kind: api-key"}, nil, 0, []string{"the error 401 for listThings"}},
 		"a key in a cookie":                 {strings.Replace(inQuery, "in: query, name: api_key", "in: cookie, name: sid", 1), []string{"kind: bearer", "kind: api-key"}, nil, 1, []string{"harness init emulator would refuse this plan", "wants the API key in the cookie sid, which the harness does not support"}},
 		"a specification that is not valid": {strings.Replace(smallSpec, "info: {", "info: { extra: 1,", 1), nil, nil, 1, []string{"harness init emulator would refuse this plan", "the subset is not a valid OpenAPI document"}},

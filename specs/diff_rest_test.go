@@ -169,7 +169,7 @@ func TestWhatIsLeftOutHasAnEnd(t *testing.T) {
 		text string
 		left int
 	}{{wide, 5}, {strings.Replace(wide, "x-root: 1", "x-root: "+strings.Repeat("a", 100_000), 1), 900}, {wide, 900}} {
-		v, err := readVersion([]byte(tc.text))
+		v, err := read([]byte(tc.text))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,7 +182,7 @@ func TestWhatIsLeftOutHasAnEnd(t *testing.T) {
 
 // The types that no operation leads to are compared in the end, within the same limit.
 func TestTypesThatNothingLeadsToHaveAnEnd(t *testing.T) {
-	v, err := readVersion([]byte("type Query { a: ID }\ntype Alone { a: ID, b: ID, c: ID }\n"))
+	v, err := read([]byte("type Query { a: ID }\ntype Alone { a: ID, b: ID, c: ID }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

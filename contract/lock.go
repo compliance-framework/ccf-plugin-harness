@@ -14,6 +14,7 @@ const (
 	FormatOpenAPI  = "openapi"
 	FormatGraphQL  = "graphql"
 	FormatProtobuf = "protobuf" // .proto files, whose services speak gRPC, and REST where google.api.http says so
+	FormatSmithy   = "smithy"   // a Smithy model as JSON, in which AWS publishes the API of each of its services
 )
 
 // Lock is emulator/spec.lock. Only `harness spec pin` writes it.
@@ -26,7 +27,7 @@ type Lock struct {
 // LockedSpec is one pinned specification.
 type LockedSpec struct {
 	ID                string     `json:"id" rule:"slug" doc:"How scope.json and harness.yaml name it. Its files are spec/<id>.*"`
-	Format            string     `json:"format" enum:"openapi|graphql|protobuf" doc:"What the file is written in"`
+	Format            string     `json:"format" enum:"openapi|graphql|protobuf|smithy" doc:"What the file is written in"`
 	Version           string     `json:"version" rule:"text" doc:"As the vendor names it"`
 	Source            SpecSource `json:"source" doc:"Where the full file is from"`
 	Licence           Licence    `json:"licence" doc:"What lets its subset be committed, or forbids it"`

@@ -13,6 +13,8 @@ type LicenceTerms struct {
 	Notice bool
 	// Statement is a sentence that the licence wants word for word.
 	Statement string
+	// NoticeFile is whether the licence wants what a file NOTICE of the work says to go along.
+	NoticeFile bool
 	// WholeRepo is whether the licence goes for whatever has the part inside, such as the emulator, and so for its repo.
 	WholeRepo bool
 }
@@ -21,7 +23,7 @@ type LicenceTerms struct {
 // when its terms allow a changed copy for any use, and its text gets into phrases of the package specs.
 var licences = map[string]LicenceTerms{
 	// These ask for their text at most.
-	"0BSD": {}, "Apache-2.0": {}, "BSD-2-Clause": {}, "BSD-3-Clause": {}, "BSL-1.0": {}, "CC0-1.0": {}, "ISC": {}, "MIT": {}, "MIT-0": {}, "PDDL-1.0": {}, "PostgreSQL": {}, "Unlicense": {},
+	"0BSD": {}, "Apache-2.0": {NoticeFile: true}, "BSD-2-Clause": {}, "BSD-3-Clause": {}, "BSL-1.0": {}, "CC0-1.0": {}, "ISC": {}, "MIT": {}, "MIT-0": {}, "PDDL-1.0": {}, "PostgreSQL": {}, "Unlicense": {},
 	// These want a notice too.
 	"CC-BY-3.0": {Notice: true}, "CC-BY-4.0": {Notice: true}, "ODC-By-1.0": {Notice: true}, "Zlib": {Notice: true},
 	"OGL-UK-3.0": {Notice: true, Statement: "Contains public sector information licensed under the Open Government Licence v3.0."},
@@ -42,11 +44,20 @@ func MayVendor(spdx string) (LicenceTerms, bool) {
 // Licences are the names of all licences that let a repo carry a part of a specification.
 func Licences() []string { return slices.Sorted(maps.Keys(licences)) }
 
-// Attribution is what spec/NOTICE says of a part, and empty for a licence that wants none.
-func (t LicenceTerms) Attribution(spec LockedSpec) string {
-	if !t.Notice {
+// Attribution is what spec/NOTICE says of a part, and empty for a licence that wants none. noticeFile is the NOTICE of the work,
+// and empty when it has none or the licence does not ask for it.
+func (t LicenceTerms) Attribution(spec LockedSpec, noticeFile string) string {
+	noticeFile = strings.Join(strings.Fields(noticeFile), " ") // the lock and spec/NOTICE have one line for each specification
+	if !t.Notice && noticeFile == "" {
 		return ""
 	}
 	return strings.TrimSpace("A part of " + spec.Source.Address() + ", version " + spec.Version + ", under " + spec.Licence.SPDX + ", whose text is in " + LicencePath(spec.ID) +
-		". It was changed: only what the emulator needs was taken. " + t.Statement)
+		". It was changed: only what the emulator needs was taken. " + t.Statement + noticeOf(noticeFile))
+}
+
+func noticeOf(file string) string {
+	if file == "" {
+		return ""
+	}
+	return "Its own NOTICE says: " + file
 }

@@ -28,7 +28,7 @@ A specification can also be a file: one that somebody wrote because the vendor h
 
 ## Which formats there are, and what a subset has
 
-A specification is OpenAPI 3, as JSON or YAML, a GraphQL schema or a `.proto` file, and `spec pin` tells which from what is in it.
+A specification is OpenAPI 3, as JSON or YAML, a GraphQL schema, a `.proto` file or a Smithy model, and `spec pin` tells which from what is in it.
 
 OpenAPI 3.0 wants every list to say what is in it, and some vendors leave that out. Such a list is one of anything, and in a parameter one of any texts. The subset stays as the vendor wrote it, and `spec pin` and `scope check` tell how many there are, because nothing checks what is in them.
 
@@ -36,7 +36,11 @@ A `.proto` file comes with all that it imports, from the same commit of the same
 
 Of a schema the subset has the root fields of the scope, the fields that an operation lists under `fields`, every leaf beside them, what leads through the pages of a connection, and what an interface or a union stands for. When that is more than 50 types, as with an interface for everything that has an id, the scope has to name what it reads of each. `@deprecated` is left out, because vendors put it where GraphQL forbids it.
 
-A Smithy model, the form in which AWS publishes its APIs, can be compared with `spec diff` and not be pinned: `spec pin`, `init emulator` and `scope check --manifest` refuse one.
+A Smithy model (version 2, as JSON) is the form in which AWS publishes the API of each service, in `aws/api-models-aws`. The id of an operation is its name in the model, such as `ListCertificates`. The subset is a model again: the service, the operations of the scope and the shapes that they lead to, without documentation, tests and the rules that find the host. The auth of such a plan is `sigv4`, and `harness.yaml` has no error envelope and no `rateLimit` for it, because the protocol says how errors look.
+
+- So far a service can be pinned that speaks `awsJson1_0` or `awsJson1_1`, and any other is refused with the name of its protocol. Of several protocols the one counts that AWS's client for Go takes. An operation that streams is refused too.
+- Nothing serves or judges such a specification yet, so an emulator that has one does not start.
+- `scope check --manifest` finds a field of the plan by its name in the model or as a plugin writes it: `key_algorithm` is `KeyAlgorithm`. It may leave out what the answer is wrapped in, such as `Certificate`. When the plugin's input is flat, the path has one step, and a note names each that the answer does not have.
 
 ## Licences
 
@@ -44,7 +48,8 @@ Whoever pins a specification states its licence, by its name in the [list of SPD
 
 | Licence | What goes with the subset |
 |---|---|
-| `0BSD`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `BSL-1.0`, `CC0-1.0`, `ISC`, `MIT`, `MIT-0`, `PDDL-1.0`, `PostgreSQL`, `Unlicense` | The licence's text, in `spec/<id>.licence.txt` |
+| `Apache-2.0` | The licence's text, and in `spec/NOTICE` what the file `NOTICE` at the root of the vendor's repo on GitHub says, when there is one |
+| `0BSD`, `BSD-2-Clause`, `BSD-3-Clause`, `BSL-1.0`, `CC0-1.0`, `ISC`, `MIT`, `MIT-0`, `PDDL-1.0`, `PostgreSQL`, `Unlicense` | The licence's text, in `spec/<id>.licence.txt` |
 | `CC-BY-3.0`, `CC-BY-4.0`, `ODC-By-1.0`, `OGL-UK-3.0`, `Zlib` | The text, and a notice in `spec/NOTICE`: where it is from, its licence, and that it was cut |
 | `CC-BY-SA-3.0`, `CC-BY-SA-4.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MPL-2.0` | The same. The subset stays under this licence, and the rest of the repo under its own |
 | `AGPL-3.0-only`, `AGPL-3.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later` | The same. The emulator has the subset inside, so the repo has to be under a licence that goes with it. AGPL-3.0, that of CCF's own repos, does |

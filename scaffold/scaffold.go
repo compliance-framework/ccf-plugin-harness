@@ -69,6 +69,7 @@ type Route struct {
 	Others                   []string // more hosts
 	EndpointPrefix           string   // what the proxy's address has before the path, when two specifications share one
 	OwnPaths                 bool     // a protobuf specification has its paths itself, and no form of errors
+	OwnErrors                bool     // the specification has a prefix, and its protocol the form of errors
 }
 
 // view is an Emulator as the templates read it.
@@ -90,8 +91,8 @@ type view struct {
 func (e Emulator) view() view {
 	v := view{Emulator: e, HarnessVersion: e.Harness.Version, HarnessPath: e.Harness.Path, Exchanges: slices.Sorted(maps.Values(e.Scope.Requests.TokenExchange)), OAuth2: slices.Contains(e.Scope.Auth, contract.AuthOAuth2),
 		RateLimit: slices.Contains(e.Scope.Faults, contract.FaultRateLimit), Basic: slices.Contains(e.Scope.Auth, contract.AuthBasic)}
-	alone := len(e.Routes) > 0 && !slices.ContainsFunc(e.Routes, func(r Route) bool { return !r.OwnPaths })
-	v.RateLimit = v.RateLimit && !alone // gRPC has one form for it
+	alone := len(e.Routes) > 0 && !slices.ContainsFunc(e.Routes, func(r Route) bool { return !r.OwnPaths && !r.OwnErrors })
+	v.RateLimit = v.RateLimit && !alone // the protocol has one form for it
 	v.Signs = slices.Contains(e.Scope.Auth, contract.AuthJWTBearer)
 	v.JWTToWrite = e.JWTBearer != nil && e.JWTBearer.TokenURL == contract.TokenURLToWrite
 	switch {

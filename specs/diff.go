@@ -34,11 +34,11 @@ func (e *UnreadableError) Unwrap() error { return e.Err }
 // that came and went are listed, and one that has another method or path now did both. Without a scope every
 // operation that both versions have is compared. What is not compared at all and differs is named in a note.
 func Diff(from, to Version, scope []contract.ScopeOperation) (*contract.SpecDiff, error) {
-	a, err := readVersion(from.Data)
+	a, err := read(from.Data)
 	if err != nil {
 		return nil, &UnreadableError{"the older version", err}
 	}
-	b, err := readVersion(to.Data)
+	b, err := read(to.Data)
 	if err != nil {
 		return nil, &UnreadableError{"the newer version", err}
 	}

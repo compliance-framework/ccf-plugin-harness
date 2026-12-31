@@ -237,7 +237,7 @@ func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.
 	for _, spec := range used {
 		if spec.Format == contract.FormatProtobuf {
 			messages = true
-		} else {
+		} else if spec.Format != contract.FormatSmithy { // whose clients have no key to send
 			asked = append(asked, spec.ID)
 		}
 	}
@@ -260,6 +260,14 @@ func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.
 			}
 			index(spec, proposal.Operations)
 			hosts[spec.ID] = proposal.Hosts
+			continue
+		}
+		if spec.Format == contract.FormatSmithy {
+			operations, err := e.proposeModel(ctx, values, spec, sources)
+			if err != nil {
+				return err
+			}
+			index(spec, operations)
 			continue
 		}
 		if host == "" {
@@ -380,13 +388,7 @@ func (e env) proposeMessages(ctx context.Context, values *scaffold.Emulator, spe
 	}
 	values.GRPC = true
 	values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: hosts[0], Others: hosts[1:], OwnPaths: true})
-	for _, r := range proposal.Resources {
-		if slices.ContainsFunc(values.Resources, func(other contract.Resource) bool { return other.Name == r.Name }) {
-			proposal.Notes = append(proposal.Notes, fmt.Sprintf("another specification has a resource %s too, so the one for %s has to be written", r.Name, r.Schema))
-			continue
-		}
-		values.Resources = append(values.Resources, r)
-	}
+	proposal.Notes = append(proposal.Notes, addResources(values, proposal.Resources)...)
 	if values.Pages == nil {
 		values.Pages = map[string]contract.PageParams{}
 	}
@@ -395,6 +397,36 @@ func (e env) proposeMessages(ctx context.Context, values *scaffold.Emulator, spe
 		fmt.Fprintf(e.stderr, "harness: note: %s: %s\n", spec.ID, note)
 	}
 	return proposal, nil
+}
+
+// addResources adds what a specification proposes to store, and notes what another one has under the same name.
+func addResources(values *scaffold.Emulator, resources []contract.Resource) (notes []string) {
+	for _, r := range resources {
+		if slices.ContainsFunc(values.Resources, func(other contract.Resource) bool { return other.Name == r.Name }) {
+			notes = append(notes, fmt.Sprintf("another specification has a resource %s too, so the one for %s has to be written", r.Name, r.Schema))
+			continue
+		}
+		values.Resources = append(values.Resources, r)
+	}
+	return notes
+}
+
+// proposeModel fills in what a model of AWS tells, and gives its operations back. The plan's endpoint is not asked: a service
+// has a host in each region, and a plugin is sent to the emulator by AWS_ENDPOINT_URL.
+func (e env) proposeModel(ctx context.Context, values *scaffold.Emulator, spec contract.ManifestSpec, sources string) ([]contract.IndexOperation, error) {
+	data, ops, err := e.read(ctx, spec, values.Scope, sources)
+	if err != nil {
+		return nil, err
+	}
+	proposal, err := specs.ProposeSmithy(data, ops)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.URL), err)
+	}
+	values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: proposal.Host, Prefix: "/", OwnErrors: true})
+	for _, note := range append(proposal.Notes, addResources(values, proposal.Resources)...) {
+		fmt.Fprintf(e.stderr, "harness: note: %s: %s\n", spec.ID, note)
+	}
+	return proposal.Operations, nil
 }
 
 // proposeOwnPrefixes tells the routes of a vendor apart that publishes several files for one address, such as one for each

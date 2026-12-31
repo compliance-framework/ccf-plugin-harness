@@ -74,7 +74,7 @@ What the specifications leave out, emulator/harness.yaml. The schema is [contrac
 | `jwtBearer.credentialsFile` | `google-service-account` |  | The form of the file that a client reads its credentials from; left out, it gets the key alone, as PEM |
 | `resources` | list: object |  | What the emulator stores |
 | `resources[].name` | text | yes | How scenarios, cases and handlers call it, such as team |
-| `resources[].schema` | text |  | The schema of its objects, as #/components/schemas/&lt;name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none |
+| `resources[].schema` | text |  | The schema of its objects, as #/components/schemas/&lt;name>, or a GraphQL type, or the full name of a protobuf message, or the id of a shape of a Smithy model, such as com.amazonaws.acm#CertificateDetail. A resource that is only the parent of others, and that no operation of the scope answers with, needs none |
 | `resources[].key` | list: text | yes | The fields that name an object; they are joined with / |
 | `resources[].parent` | text |  | The resource that its objects belong to. An object's key is then its parent's, a / and its own. The name of a protobuf message can begin with its parent's already, such as depots/north/crates/c-1, and is the key then |
 | `resources[].own` | list: text |  | Fields that the schema does not have. Only handlers read them, and no answer may hold them |

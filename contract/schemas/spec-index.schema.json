@@ -9,10 +9,10 @@
     "format": {
       "description": "The format of the specification, which says which of the other fields there are",
       "type": "string",
-      "enum": ["openapi", "graphql", "protobuf"]
+      "enum": ["openapi", "graphql", "protobuf", "smithy"]
     },
     "operations": {
-      "description": "openapi and protobuf: every operation, sorted by id",
+      "description": "openapi, protobuf and smithy: every operation, sorted by id",
       "type": "array",
       "items": {
         "type": "object",
@@ -20,17 +20,22 @@
         "required": ["id", "method", "path"],
         "properties": {
           "id": {
-            "description": "The operationId, or the method and the path when it has none or shares it with another operation; for protobuf <package>.<Service>/<Method>",
+            "description": "The operationId, or the method and the path when it has none or shares it with another operation; for protobuf <package>.<Service>/<Method>; for smithy the name of the operation",
             "type": "string",
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000
           },
           "method": {
-            "description": "The HTTP method; for protobuf it is POST",
+            "description": "The HTTP method; for protobuf and smithy it is POST",
             "type": "string",
             "enum": ["GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE"]
           },
-          "path": {"description": "The path's template", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
+          "path": {
+            "description": "The path's template. Every operation of a smithy index has /, because a header names the operation",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
           "multiSegment": {
             "description": "The path parameters that can hold a /",
             "type": "array",

@@ -63,11 +63,14 @@ type SpecEnvelope struct {
 // FormatOf gives the format of a specification, or nothing when it is not known yet.
 type FormatOf func(spec string) string
 
+// hasErrorForm tells whether all specifications of a format have one form for their errors.
+func hasErrorForm(format string) bool { return format == FormatProtobuf || format == FormatSmithy }
+
 // Fits tells what a specification's own envelope has wrong for the format of the specification.
 func (e SpecEnvelope) Fits(format string) error {
 	switch {
-	case format == FormatProtobuf && (e.None || e.Schema != "" || e.Template != nil || e.Codes != nil):
-		return errors.New("a protobuf specification takes none, because gRPC gives every error the same form")
+	case hasErrorForm(format) && (e.None || e.Schema != "" || e.Template != nil || e.Codes != nil):
+		return fmt.Errorf("a %s specification takes none, because %s gives every error the same form", format, map[string]string{FormatProtobuf: "gRPC", FormatSmithy: "the protocol of a service of AWS"}[format])
 	case e.None || e.Template == nil:
 	case format == FormatGraphQL && e.Schema != "":
 		return errors.New("a GraphQL specification has no such schema: give the template alone")
@@ -207,7 +210,7 @@ type OptionalSlash struct {
 // that a scenario can be checked by whoever has the contract files.
 type Resource struct {
 	Name   string   `json:"name" rule:"label" doc:"How scenarios, cases and handlers call it, such as team"`
-	Schema string   `json:"schema,omitempty" rule:"text" doc:"The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none"`
+	Schema string   `json:"schema,omitempty" rule:"text" doc:"The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message, or the id of a shape of a Smithy model, such as com.amazonaws.acm#CertificateDetail. A resource that is only the parent of others, and that no operation of the scope answers with, needs none"`
 	Key    []string `json:"key" list:"nonempty unique" doc:"The fields that name an object; they are joined with /"`
 	Parent string   `json:"parent,omitempty" rule:"label" doc:"The resource that its objects belong to. An object's key is then its parent's, a / and its own. The name of a protobuf message can begin with its parent's already, such as depots/north/crates/c-1, and is the key then"`
 	Own    []string `json:"own,omitempty" list:"nonempty unique" doc:"Fields that the schema does not have. Only handlers read them, and no answer may hold them"`
@@ -340,7 +343,7 @@ func (r Route) knowsPaths(format FormatOf) bool {
 func (c *Config) checkEnvelopes(p *problems, format FormatOf) {
 	routed, hasDefault := map[string]bool{}, c.ErrorEnvelope.Schema != "" || c.ErrorEnvelope.Template != nil
 	for _, r := range c.Routes {
-		if _, named := c.ErrorEnvelopes[r.Spec]; !named && !hasDefault && !routed[r.Spec] && !r.knowsPaths(format) {
+		if _, named := c.ErrorEnvelopes[r.Spec]; !named && !hasDefault && !routed[r.Spec] && !hasErrorForm(format(r.Spec)) && format(r.Spec) != "" {
 			p.add("errorEnvelopes", "%s has no error envelope: name its schema and template, or say none: true", r.Spec)
 		}
 		routed[r.Spec] = true

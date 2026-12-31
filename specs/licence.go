@@ -42,7 +42,14 @@ func (t *Tool) licence(ctx context.Context, spec *contract.LockedSpec, source *S
 		}
 		return nil, nil
 	}
-	spec.Licence.Attribution = terms.Attribution(*spec)
+	notice := ""
+	if terms.NoticeFile {
+		var err error
+		if notice, err = t.noticeFile(ctx, spec.Source.Address()); err != nil {
+			return nil, err
+		}
+	}
+	spec.Licence.Attribution = terms.Attribution(*spec, notice)
 	if terms.WholeRepo {
 		t.Note(fmt.Sprintf("%s: the emulator has the subset inside, and %s goes for the whole of it: the repo has to be under a licence that goes with it, such as AGPL-3.0", spec.ID, id))
 	}
@@ -56,6 +63,26 @@ func (t *Tool) licence(ctx context.Context, spec *contract.LockedSpec, source *S
 	from, file := contract.SourceOf(address)
 	spec.Licence.Text = &contract.LicenceText{URL: from, File: file, LockedFile: contract.LockedFile{Path: contract.LicencePath(spec.ID), SHA256: contract.Sum(text)}}
 	return text, nil
+}
+
+// noticeFile gets the NOTICE at the root of a repo on GitHub, at the commit of the specification; empty when there is none.
+func (t *Tool) noticeFile(ctx context.Context, specURL string) (string, error) {
+	f, ok := parseGitHub(specURL)
+	if !ok {
+		return "", nil
+	}
+	for _, name := range []string{"NOTICE", "NOTICE.txt", "NOTICE.md"} {
+		f.path = name
+		text, err := t.Download.Get(ctx, f.at(f.ref))
+		if e, ok := errors.AsType[*UnreachableError](err); ok && e.Status == http.StatusNotFound {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("the NOTICE of the repo, which has to go with a copy: %w", err)
+		}
+		return string(text), nil
+	}
+	return "", nil
 }
 
 // licenceNames are the files at the root of a repo that can hold its licence.

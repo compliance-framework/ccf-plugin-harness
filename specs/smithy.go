@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	formatSmithy = "smithy"      // as a plan names it
-	core         = "smithy.api#" // the namespace of the language itself
+	formatSmithy = contract.FormatSmithy // also the key that a model begins with
+	core         = "smithy.api#"         // the namespace of the language itself
 )
 
-// smithy is a Smithy 2 model in its JSON form, as AWS publishes one for each version of a service. It can be
-// compared with another one, and not pinned.
+// smithy is a Smithy 2 model in its JSON form, as AWS publishes one for each version of a service. AWS's own
+// traits are read too.
 type smithy struct {
 	raw        map[string]any            // the shapes as the document has them
 	flat       map[string]map[string]any // and with what their mixins and the apply statements say of them

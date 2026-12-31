@@ -193,7 +193,7 @@ func TestDiffNotesTheFeaturesOfAnEdition(t *testing.T) {
 	if err != nil || d.Changed || len(d.Notes) != 1 || !strings.HasSuffix(d.Notes[0], ": FieldOptions.features, at a.M.text") {
 		t.Errorf("got %+v, %v", d, err)
 	}
-	x, err := readVersion(version(text).Data)
+	x, err := read(version(text).Data)
 	if err != nil {
 		t.Fatal(err)
 	}

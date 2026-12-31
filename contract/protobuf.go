@@ -28,11 +28,11 @@ func (f *Folder) UsesProtobuf() bool {
 	return false
 }
 
-// onlyProtobuf tells whether all that the vendor has is protobuf. gRPC has one form for a client that calls too often, so
+// limitsAreKnown tells whether every specification has one form for a client that calls too often, as gRPC and AWS do, so that
 // harness.yaml has nothing to say of it.
-func (f *Folder) onlyProtobuf() bool {
+func (f *Folder) limitsAreKnown() bool {
 	for id, s := range f.Specs {
-		if s.Format != FormatProtobuf && id != TokenSpec {
+		if !hasErrorForm(s.Format) && id != TokenSpec {
 			return false
 		}
 	}
