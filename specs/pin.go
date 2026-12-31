@@ -197,7 +197,7 @@ func moves(spec contract.LockedSpec) string {
 		return out + "When the vendor publishes another version there, spec verify --upstream fails; the subset is in the repo, so everything else goes on"
 	}
 	out += "When the vendor publishes another version there, spec fetch fails for whoever has not built the subset yet, such as a CI"
-	if contract.MayVendor(spec.Licence.SPDX, spec.Source.Address()) {
+	if _, ok := contract.MayVendor(spec.Licence.SPDX); ok {
 		out += fmt.Sprintf(". The licence %s allows it to be in the repo: vendored: true in the plan prevents that", spec.Licence.SPDX)
 	}
 	return out

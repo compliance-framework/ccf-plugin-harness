@@ -88,19 +88,6 @@ type LockedFile struct {
 // ParseLock reads a spec.lock.
 func ParseLock(name string, data []byte) (*Lock, error) { return parse[Lock](name, data) }
 
-// LicenceCCBY is the one licence that asks for an attribution.
-const LicenceCCBY = "CC-BY-4.0"
-
-// LicenceAGPL is that of CCF's own repos.
-const LicenceAGPL = "AGPL-3.0-only"
-
-// MayVendor tells whether a licence lets a repo carry a part of the specification from this address or path. One under the
-// AGPL has to be a file, which somebody wrote for the plan: a vendor's would put its conditions on a repo with another licence.
-func MayVendor(spdx, source string) bool {
-	return spdx == LicenceAGPL && IsFile(source) ||
-		slices.Contains([]string{"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "CC0-1.0", "Unlicense", LicenceCCBY}, spdx)
-}
-
 // SubsetPath, LicencePath and IndexPath are where a specification's files are. They follow from its id, so a lock
 // cannot point anywhere else.
 func SubsetPath(id, format string) string {
@@ -152,11 +139,12 @@ func (l *Lock) check() []Problem {
 				p.add(at+"."+field, "%v", err)
 			}
 		}
-		if s.Vendored && !MayVendor(s.Licence.SPDX, s.Source.Address()) {
-			p.add(at+".vendored", "the licence %s does not allow it", s.Licence.SPDX)
+		terms, mayVendor := MayVendor(s.Licence.SPDX)
+		if s.Vendored && !mayVendor {
+			p.add(at+".vendored", "the licence %s is none that the harness knows to allow it", s.Licence.SPDX)
 		}
-		if s.Vendored && s.Licence.SPDX == LicenceCCBY && s.Licence.Attribution == "" {
-			p.add(at+".licence.attribution", "is needed for %s", LicenceCCBY)
+		if s.Vendored && terms.Notice && s.Source.File == "" && s.Licence.Attribution == "" { // a file is mostly one's own
+			p.add(at+".licence.attribution", "is needed for %s", s.Licence.SPDX)
 		}
 		if text := s.Licence.Text; s.Vendored && text == nil {
 			p.add(at+".licence.text", "is missing: a copy goes with the licence's text; run harness spec pin")

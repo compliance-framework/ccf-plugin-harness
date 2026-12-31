@@ -38,11 +38,22 @@ A Smithy model, the form in which AWS publishes its APIs, can be compared with `
 
 ## Licences
 
-Whoever pins a specification states its licence. MIT, Apache-2.0, BSD, ISC, CC0-1.0, Unlicense and CC-BY-4.0 let the subset be committed. AGPL-3.0-only, the licence of CCF's own repos, does too, but only for a specification that is [a file](#a-specification-of-your-own) and not for an address: a vendor's own file under it would put its conditions on a repo with another licence. With any other one, and with `--no-vendor` for a plan that says `vendored: false`, git ignores it, and `spec fetch` builds it from the pinned address before the emulator is built.
+Whoever pins a specification states its licence, by its name in the [list of SPDX](https://spdx.org/licenses/). With one of these the subset is committed:
 
-The text of the licence goes with every subset that is committed, because the licences ask for that. `spec pin` looks for it at the root of the repo, at the commit of the address, for a specification on GitHub.
+| Licence | What goes with the subset |
+|---|---|
+| `0BSD`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `BSL-1.0`, `CC0-1.0`, `ISC`, `MIT`, `MIT-0`, `PDDL-1.0`, `PostgreSQL`, `Unlicense` | The licence's text, in `spec/<id>.licence.txt` |
+| `CC-BY-3.0`, `CC-BY-4.0`, `ODC-By-1.0`, `OGL-UK-3.0`, `Zlib` | The text, and a notice in `spec/NOTICE`: where it is from, its licence, and that it was cut |
+| `CC-BY-SA-3.0`, `CC-BY-SA-4.0`, `EPL-2.0`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MPL-2.0` | The same. The subset stays under this licence, and the rest of the repo under its own |
+| `AGPL-3.0-only`, `AGPL-3.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later` | The same. The emulator has the subset inside, so the repo has to be under a licence that goes with it. AGPL-3.0, that of CCF's own repos, does |
 
-For any other, or when it is not there, `--licence-text` gives its address, which may not name a branch either, or its path. For `init emulator` that is `--licence-text rest=https://...`, with the id of the specification. It has to be the whole text of that licence, without a condition that makes it another one, such as the Commons Clause.
+With any other licence, and with `--no-vendor` for a plan that says `vendored: false`, git ignores the subset, and `spec fetch` builds it from the pinned address before the emulator is built. That goes for a vendor that states no licence, for terms of the vendor's own, and for a licence that forbids changes or commercial use, such as CC-BY-ND and CC-BY-NC, or that does not go with AGPL-3.0, such as GPL-2.0-only.
+
+A licence that is missing here can be added when its terms allow a changed copy for any use: with what it asks for in `contract/licences.go`, with phrases of its text in `specs/licence_text.go`, and in this table.
+
+The text of the licence goes with every subset that is committed, because most licences ask for that. `spec pin` looks for it at the root of the repo, at the commit of the address, for a specification on GitHub.
+
+For any other, or when it is not there, `--licence-text` gives its address, which may not name a branch either, or its path. For `init emulator` that is `--licence-text rest=https://...`, with the id of the specification. It has to be the whole text of that licence, without a condition that makes it another one, such as the Commons Clause. The [texts of SPDX](https://github.com/spdx/license-list-data/tree/main/text), at a commit, are such addresses, for a vendor whose own file only names the licence. The text of the LGPL there has that of the GPL behind it, which it is made of.
 
 A subset that was committed before and may not be any more is taken away, because git goes on with a file that it knows. It goes on with it until `git rm --cached` took it out of the index too, so do that before `spec fetch` builds the subset again. Without the text nothing is pinned, and `spec verify` fails when it is gone or changed.
 
