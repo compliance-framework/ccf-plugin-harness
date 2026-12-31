@@ -1,0 +1,2 @@
+lisa-addressed:
+Review of the PR: a status that several errors of an operation have is played with each code, one that none has fails its case instead of ending the run, and policy test leaves out a 404 that the status alone does not decide.
