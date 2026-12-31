@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.2.0...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* let e2e/plugin.yaml name the emulator that policy test builds ([#12](https://github.com/compliance-framework/ccf-plugin-harness/issues/12)) ([9e6692b](https://github.com/compliance-framework/ccf-plugin-harness/commit/9e6692bb30c6e701f364387425ad8c2082c3ba6c))
+* try the other statuses of a refusal, and want a risk for each violation ([#13](https://github.com/compliance-framework/ccf-plugin-harness/issues/13)) ([d96b510](https://github.com/compliance-framework/ccf-plugin-harness/commit/d96b5104771f3a54d5841870ffc39174935bd33c))
+
+
+### Bug Fixes
+
+* let pass.yaml expect a skip, for a policy that never passes ([#11](https://github.com/compliance-framework/ccf-plugin-harness/issues/11)) ([63a3fe7](https://github.com/compliance-framework/ccf-plugin-harness/commit/63a3fe713cffc7ae24138c44c3f4e3afe4597545))
+
 ## [0.2.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.1.0...v0.2.0) (2026-12-30)
 
 
