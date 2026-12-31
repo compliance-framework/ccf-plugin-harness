@@ -21,6 +21,7 @@ type Config struct {
 	RequiredResponseHeaders []string                `json:"requiredResponseHeaders" list:"unique" rule:"header" doc:"Headers that every answer of the vendor has"`
 	UndeclaredParams        []UndeclaredParam       `json:"undeclaredParams" doc:"Query parameters that the vendor documents outside its specification"`
 	Answers                 []DescribedAnswer       `json:"answers,omitempty" doc:"Good answers whose body an OpenAPI specification leaves out, or has wrong"`
+	Corrections             []Correction            `json:"corrections,omitempty" doc:"Single schemas that an OpenAPI specification has wrong, such as that of one field"`
 	APIKeyHeaders           map[string]string       `json:"apiKeyHeaders,omitempty" keys:"header" doc:"For the auth api-key, where the specification does not say it: each header that carries a key, with what stands before the key, which is mostly nothing"`
 	APIKeyParams            []string                `json:"apiKeyParams,omitempty" list:"nonempty unique" rule:"text" doc:"The same for a key in the query: the names of its parameters"`
 	BasicAuth               BasicAuth               `json:"basicAuth,omitzero" doc:"For the auth basic, where the vendor takes a key in the place of the user, or a signature in the place of the password"`
@@ -155,6 +156,36 @@ func (c *Config) checkAnswers(p *problems) {
 	}
 }
 
+// Correction puts a schema in the place of one that a specification has wrong. An answer that is wrong as a whole is a
+// DescribedAnswer.
+type Correction struct {
+	Spec    string `json:"spec" rule:"slug" doc:"The id of the specification in spec.lock"`
+	At      string `json:"at" rule:"text" doc:"Where the wrong schema is, as a JSON pointer below the schemas of the specification, such as #/components/schemas/<name>/properties/<field>, and with /items at its end for the items of a list. It goes for all that uses the schema"`
+	Schema  any    `json:"schema" doc:"What is right, as a schema of OpenAPI. It can refer to those of the specification that the subset has"`
+	Instead string `json:"instead" rule:"text" doc:"What is wrong, such as: is a text, and the vendor sends a number"`
+	Docs    string `json:"docs" rule:"url" doc:"Where the vendor documents it"`
+}
+
+const schemasPointer = "#/components/schemas/"
+
+func (c *Config) checkCorrections(p *problems) {
+	seen := map[string]bool{}
+	for i, one := range c.Corrections {
+		at := indexed("corrections", i)
+		if rest, ok := strings.CutPrefix(one.At, schemasPointer); !ok || rest == "" || strings.HasSuffix(rest, "/") {
+			p.add(at+".at", "must be the pointer of a schema, below %s", schemasPointer)
+		}
+		if schema, ok := one.Schema.(map[string]any); !ok || len(schema) == 0 {
+			p.add(at+".schema", "must be an object, and not empty")
+		}
+		if place := one.Spec + " " + one.At; seen[place] {
+			p.add(at, "%s is there twice", one.At)
+		} else {
+			seen[place] = true
+		}
+	}
+}
+
 // UndeclaredParam is a query parameter that is accepted although the specification lacks it.
 type UndeclaredParam struct {
 	Op   string `json:"op" rule:"operation" doc:"The operation that takes it"`
@@ -249,6 +280,7 @@ func (c *Config) checkFor(format FormatOf) []Problem {
 	c.OAuth2.check(&p)
 	c.JWTBearer.check(&p)
 	c.checkAnswers(&p)
+	c.checkCorrections(&p)
 	for i, r := range c.Routes {
 		at := indexed("routes", i)
 		switch f := format(r.Spec); {

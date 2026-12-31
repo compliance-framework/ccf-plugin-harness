@@ -21,3 +21,4 @@ resources:
   - { name: member, schema: "#/components/schemas/simple-user", key: [login], parent: organization, own: [role] }
 oauth2: { tokenUrl: "https://auth.example.com/oauth/token", clientAuth: [body], bodies: [form, json], scopes: ["read:all"], audience: api.example.com, expiresIn: 600 }
 answers: [{ op: orgs/get, status: 200, name: Blob, schema: { type: object }, docs: "https://docs.github.com/blob" }]
+corrections: [{ spec: rest, at: "#/components/schemas/error/properties/message", schema: { type: string }, instead: "is a number", docs: "https://docs.github.com/errors" }]

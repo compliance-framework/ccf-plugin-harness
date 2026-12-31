@@ -45,6 +45,19 @@ answers:
 
 From there on the answer is judged like any other, and a field that the schema does not have is wrong. Write all that the vendor documents, and not only what the plugin reads. The schema is one of OpenAPI, can refer to those that the subset has, and is `#/components/schemas/File` for `resources`. Where the specification has a body and it is wrong, such as one object where the vendor sends a list, `instead: "has one rule, and the vendor sends a list"` says so, and the schema stands in its place. Without it the emulator does not start. `scope check --manifest` names the operations of a plan whose specification says nothing of the body. One that is wrong it cannot know.
 
+When a specification has a single field wrong, name the place of its schema under `corrections`, and all else stays as it is there:
+
+```yaml
+corrections:
+  - spec: rest
+    at: "#/components/schemas/Member/properties/access_level"
+    schema: { type: integer }
+    instead: "is a text, and the vendor sends a number"
+    docs: "https://vendor.example.com/docs/members"
+```
+
+It goes for every answer and every resource that uses the schema. `/items` at the end of `at` is for the items of a list, and `/allOf/1/properties/access_level` for a field in the second part of an `allOf`. The place has to be in the subset, and a wrong one is refused. The pinned specification and its hash stay as they are.
+
 ## Pages: pages
 
 What leads to the next page of a list is in `harness.yaml` under `pages`, by operation, where the specification does not tell. A number called `since` can be an offset or an id, and a list that is cut in the wrong way ends early without a word. So an emulator with such an operation does not start, and says which it is.

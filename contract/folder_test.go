@@ -170,3 +170,13 @@ func TestDescribedAnswersOfNobody(t *testing.T) {
 		}
 	}
 }
+
+func TestCorrectionsOfNoSpecification(t *testing.T) {
+	for spec, want := range map[string]string{"rest": "", "rets": "harness.yaml: corrections[0]: spec: spec.lock has no OpenAPI specification rets", "graphql": "has no OpenAPI specification graphql"} {
+		m := folder()
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "undeclaredParams: []", `undeclaredParams: [], corrections: [{spec: `+spec+`, at: "#/components/schemas/x", schema: {type: object}, instead: is wrong, docs: "https://example.com"}]`, 1))
+		if _, err := Open(m); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", spec, err, want)
+		}
+	}
+}

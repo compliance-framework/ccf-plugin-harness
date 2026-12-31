@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestAnswersThatCannotBeDescribed(t *testing.T) {
 		"answers[1]: the specification has no body for things/get with the status 200":            change(func(a *contract.DescribedAnswer) { a.Instead = "is wrong" }),
 		"answers[1]: the specification does not have the status 202 for things/get":               change(func(a *contract.DescribedAnswer) { a.Status = 202 }),
 		"answers[1]: the specification has a schema thing already":                                change(func(a *contract.DescribedAnswer) { a.Name = "thing" }),
-		"with the answers of harness.yaml:":                                                       described(map[string]any{"type": "nothing"}),
+		"with the answers and corrections of harness.yaml:":                                       described(map[string]any{"type": "nothing"}),
 	} {
 		// The first is one of another specification, or of another issue, and is left alone.
 		f := silentFolder(t, contract.DescribedAnswer{Op: "elsewhere", Status: 200, Name: "Other", Schema: file}, a)
@@ -92,5 +93,57 @@ func TestAnswersThatCannotBeDescribed(t *testing.T) {
 	newCodec(t, f)
 	if !slices.Equal(before, f.Specs["rest"].SubsetData) {
 		t.Error("the subset was changed")
+	}
+}
+
+// One field of a schema can be wrong, and all else in it right.
+func TestCorrections(t *testing.T) {
+	number := map[string]any{"type": "integer"}
+	fix := func(at string, schema map[string]any) *contract.Folder {
+		f := folder(t)
+		f.Config.Corrections = []contract.Correction{{Spec: "elsewhere", At: "#/components/schemas/none", Schema: number}, {Spec: "rest", At: at, Schema: schema, Instead: "is wrong", Docs: "https://example.com"}}
+		return f
+	}
+	for body, want := range map[string]string{`{"name": 1}`: "", `{"name": "a"}`: "res.body-invalid /name type: integer"} {
+		c, req := newCodec(t, fix("#/components/schemas/thing/allOf/0/properties/name", number)), request(get, "")
+		if got := text(c.CheckResponse(req, c.Identify(req), answer(200, body))); got != want {
+			t.Errorf("%s: got %q, want %q", body, got, want)
+		}
+	}
+	for at, want := range map[string]string{
+		"#/components/schemas/thing/allOf/0/properties/nome": "corrections[1]: #/components/schemas/thing/allOf/0/properties/nome: the subset has no nome in #/components/schemas/thing/allOf/0/properties",
+		"#/components/schemas/none":                          "the subset has no none in #/components/schemas",
+		"#/components/schemas/person/type":                   "is no schema",
+	} {
+		if _, err := New(fix(at, number), "rest"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", at, err, want)
+		}
+	}
+	if _, err := New(fix("#/components/schemas/thing/allOf/0/properties/name", map[string]any{"type": "nothing"}), "rest"); err == nil || !strings.Contains(err.Error(), "with the answers and corrections of harness.yaml:") {
+		t.Errorf("a schema that is none gives %v", err)
+	}
+}
+
+func TestCorrectAt(t *testing.T) {
+	number := map[string]any{"type": "integer"}
+	for at, want := range map[string]string{
+		"#/components/schemas/a/allOf/1/properties/n":  "",
+		"#/components/schemas/a/allOf/2/properties/n":  "has no 2 in #/components/schemas/a/allOf",
+		"#/components/schemas/a/allOf/0/properties/n":  "#/components/schemas/a/allOf/0 is a reference to #/components/schemas/b: name the place in that one",
+		"#/components/schemas/b/properties/a~1b":       "",
+		"#/components/schemas/b/properties/list/items": "",
+	} {
+		object := func(name string, v any) map[string]any { return map[string]any{"properties": map[string]any{name: v}} }
+		b := object("a/b", map[string]any{"type": "string"})
+		b["properties"].(map[string]any)["list"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+		doc := map[string]any{"components": map[string]any{"schemas": map[string]any{"b": b,
+			"a": map[string]any{"allOf": []any{map[string]any{"$ref": "#/components/schemas/b"}, object("n", map[string]any{"type": "string"})}}}}}
+		why := correct(doc, contract.Correction{At: at, Schema: number})
+		if (why == "") != (want == "") || !strings.Contains(why, want) {
+			t.Errorf("%s: got %q, want %q", at, why, want)
+		}
+		if changed, err := json.Marshal(doc); err != nil || strings.Contains(string(changed), "integer") != (want == "") {
+			t.Errorf("%s: the document is %s, %v", at, changed, err)
+		}
 	}
 }

@@ -12,20 +12,35 @@ import (
 )
 
 // describe puts the answers that harness.yaml describes into a subset, whose specification has the status and says nothing
-// of a body, or something wrong. From there on they are judged like all others. An operation that the scope does not have
+// of a body, or something wrong, and the corrections of single schemas. From there on they are judged like all others. An operation that the scope does not have
 // is not in the subset.
-func describe(subset []byte, answers []contract.DescribedAnswer, scope *contract.Scope, id string) ([]byte, error) {
+func describe(subset []byte, config *contract.Config, scope *contract.Scope, id string) ([]byte, error) {
 	var doc map[string]any
-	for i, a := range answers {
+	read := func() error {
+		if doc != nil {
+			return nil
+		}
+		dec := json.NewDecoder(bytes.NewReader(subset))
+		dec.UseNumber()
+		return dec.Decode(&doc)
+	}
+	for i, one := range config.Corrections {
+		if one.Spec != id {
+			continue
+		}
+		if err := read(); err != nil {
+			return nil, err
+		}
+		if why := correct(doc, one); why != "" {
+			return nil, fmt.Errorf("%s: corrections[%d]: %s", contract.ConfigFile, i, why)
+		}
+	}
+	for i, a := range config.Answers {
 		if op, ok := scope.Operation(a.Op); !ok || op.Spec != id {
 			continue
 		}
-		if doc == nil {
-			dec := json.NewDecoder(bytes.NewReader(subset))
-			dec.UseNumber()
-			if err := dec.Decode(&doc); err != nil {
-				return nil, err
-			}
+		if err := read(); err != nil {
+			return nil, err
 		}
 		if why := putAnswer(doc, a); why != "" {
 			return nil, fmt.Errorf("%s: answers[%d]: %s", contract.ConfigFile, i, why)
@@ -35,6 +50,42 @@ func describe(subset []byte, answers []contract.DescribedAnswer, scope *contract
 		return subset, nil
 	}
 	return json.Marshal(doc)
+}
+
+// correct puts a schema in the place of another one.
+func correct(doc map[string]any, one contract.Correction) (why string) {
+	steps := strings.Split(strings.TrimPrefix(one.At, "#/"), "/")
+	last := len(steps) - 1
+	var at any = doc
+	for i, step := range steps {
+		step = oas.Unescape(step)
+		here := "#/" + strings.Join(steps[:i], "/")
+		var next any
+		var put func()
+		switch holder := at.(type) {
+		case map[string]any:
+			if ref, isRef := holder["$ref"].(string); isRef {
+				return fmt.Sprintf("%s: %s is a reference to %s: name the place in that one", one.At, here, ref)
+			}
+			next, put = holder[step], func() { holder[step] = one.Schema }
+		case []any: // such as allOf
+			if n, err := strconv.Atoi(step); err == nil && n >= 0 && n < len(holder) {
+				next, put = holder[n], func() { holder[n] = one.Schema }
+			}
+		}
+		if next == nil {
+			return fmt.Sprintf("%s: the subset has no %s in %s. It has the schemas that the operations of the scope use", one.At, step, here)
+		}
+		if i < last {
+			at = next
+			continue
+		}
+		if _, isSchema := next.(map[string]any); !isSchema {
+			return one.At + " is no schema"
+		}
+		put()
+	}
+	return ""
 }
 
 func putAnswer(doc map[string]any, a contract.DescribedAnswer) (why string) {

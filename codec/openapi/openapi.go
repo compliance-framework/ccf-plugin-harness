@@ -51,15 +51,15 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 	if spec == nil || spec.Format != contract.FormatOpenAPI {
 		return nil, fmt.Errorf("the contract has no OpenAPI specification %s", id)
 	}
-	subset, err := describe(spec.SubsetData, folder.Config.Answers, folder.Scope, id)
+	subset, err := describe(spec.SubsetData, folder.Config, folder.Scope, id)
 	if err != nil {
 		return nil, err
 	}
 	doc, err := oas.Load(subset, spec.UncheckedPatterns)
 	if err != nil {
 		with := ""
-		if len(folder.Config.Answers) > 0 {
-			with = " with the answers of " + contract.ConfigFile
+		if len(folder.Config.Answers)+len(folder.Config.Corrections) > 0 {
+			with = " with the answers and corrections of " + contract.ConfigFile
 		}
 		return nil, fmt.Errorf("%s%s: %w", spec.Subset.Path, with, err)
 	}

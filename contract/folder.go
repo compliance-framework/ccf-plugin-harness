@@ -147,7 +147,8 @@ func (r Route) LeadsTo(path string) bool {
 	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
-// checkAnswers wants the operation of every answer that harness.yaml describes in a specification that can lack one.
+// checkAnswers wants the operation of every answer that harness.yaml describes in a specification that can lack one, and the
+// specification of every correction.
 func (f *Folder) checkAnswers(add func(format string, args ...any)) {
 	for i, a := range f.Config.Answers {
 		if !slices.ContainsFunc(slices.Collect(maps.Values(f.Specs)), func(s *Spec) bool {
@@ -155,6 +156,11 @@ func (f *Folder) checkAnswers(add func(format string, args ...any)) {
 			return ok && s.Format == FormatOpenAPI
 		}) {
 			add("%s: answers[%d]: no OpenAPI specification has %s", ConfigFile, i, a.Op)
+		}
+	}
+	for i, one := range f.Config.Corrections {
+		if s := f.Specs[one.Spec]; s == nil || s.Format != FormatOpenAPI {
+			add("%s: corrections[%d]: spec: %s has no OpenAPI specification %s", ConfigFile, i, LockFile, one.Spec)
 		}
 	}
 }
