@@ -29,7 +29,9 @@ func (t *Tool) licence(ctx context.Context, spec *contract.LockedSpec, source *S
 	}
 	why := ""
 	switch {
-	case !contract.MayVendor(id):
+	case id == contract.LicenceAGPL && spec.Source.File == "":
+		why = "the licence " + id + " allows vendoring only for a specification that is a file of the plan's repo"
+	case !contract.MayVendor(id, spec.Source.Address()):
 		why = "the licence " + id + " does not allow vendoring"
 	case source.NotVendored:
 		why = "the plan does not want it vendored"

@@ -142,6 +142,7 @@ func TestLicences(t *testing.T) {
 		{"MIT but not wanted", page, mit, false, []string{"spec/.gitignore"}, 1},
 		{"proprietary", page, "", false, []string{"spec/.gitignore"}, 1},
 		{"CC-BY-NC-4.0", page, ccby, false, []string{"spec/.gitignore"}, 1},
+		{contract.LicenceAGPL, page, textOf(contract.LicenceAGPL), false, []string{"spec/.gitignore"}, 1},
 	} {
 		tool, scope, notes := emulator(t, web{raw(oldCommit): example, page: "text", licence(oldCommit, "LICENSE"): tc.text}, "orgs/get")
 		id, notWanted := strings.CutSuffix(tc.licence, " but not wanted")
@@ -359,6 +360,26 @@ func TestPinAFile(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+
+	// One that somebody wrote can be under the AGPL, and a vendor's own cannot.
+	agpl := textOf(contract.LicenceAGPL)
+	write(t, root, text, agpl)
+	if err := tool.Pin(ctx, scope, &Source{Spec: "rest", URL: spec, Version: "1", Licence: contract.LicenceAGPL, LicenceText: text}); err != nil {
+		t.Fatal(err)
+	}
+	files = contents(t, tool.Dir)
+	if lock, err := contract.ParseLock("spec.lock", []byte(files["spec.lock"])); err != nil || !lock.Specs[0].Vendored || files["spec/rest.licence.txt"] != agpl || files["spec/rest.json"] == "" {
+		t.Errorf("under the AGPL: %v, %s", err, files["spec.lock"])
+	}
+	const address = "https://example.com/api.json"
+	theirs := strings.Replace(files["spec.lock"], "file: "+spec, "url: "+address+"\n      upstream: "+address, 1)
+	if _, err := contract.ParseLock("spec.lock", []byte(theirs)); err == nil || !strings.Contains(err.Error(), "specs[0].vendored: the licence AGPL-3.0-only does not allow it") || strings.Count(err.Error(), "\n") > 0 {
+		t.Errorf("a vendor's own under the AGPL: %v", err)
+	}
+	write(t, root, text, mit)
+	if err := tool.Pin(ctx, scope, source); err != nil {
+		t.Fatal(err)
 	}
 
 	// Without the other repo nothing can be built again, and the subset says that it is not the one of the lock.

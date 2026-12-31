@@ -38,7 +38,7 @@ A Smithy model, the form in which AWS publishes its APIs, can be compared with `
 
 ## Licences
 
-Whoever pins a specification states its licence. MIT, Apache-2.0, BSD, ISC, CC0-1.0, Unlicense and CC-BY-4.0 let the subset be committed. With any other one, and with `--no-vendor` for a plan that says `vendored: false`, git ignores it, and `spec fetch` builds it from the pinned address before the emulator is built.
+Whoever pins a specification states its licence. MIT, Apache-2.0, BSD, ISC, CC0-1.0, Unlicense and CC-BY-4.0 let the subset be committed. AGPL-3.0-only, the licence of CCF's own repos, does too, but only for a specification that is [a file](#a-specification-of-your-own) and not for an address: a vendor's own file under it would put its conditions on a repo with another licence. With any other one, and with `--no-vendor` for a plan that says `vendored: false`, git ignores it, and `spec fetch` builds it from the pinned address before the emulator is built.
 
 The text of the licence goes with every subset that is committed, because the licences ask for that. `spec pin` looks for it at the root of the repo, at the commit of the address, for a specification on GitHub.
 

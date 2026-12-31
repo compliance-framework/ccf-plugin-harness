@@ -326,7 +326,7 @@ func CheckProjection(folder *contract.Folder, plan Plan, operations *[]string, n
 			continue
 		}
 		differs := pinDiffers(locked, spec)
-		vendored := spec.Vendored && contract.MayVendor(spec.Licence)
+		vendored := spec.Vendored && contract.MayVendor(spec.Licence, spec.URL)
 		if len(differs) == 0 && locked.Vendored != vendored { // of the plan's own pin nothing may differ, whichever issue is checked
 			add("%s: %s has vendored: %v, and the plan with its licence gives %v; run harness spec pin", contract.LockFile, spec.ID, locked.Vendored, vendored)
 		}
