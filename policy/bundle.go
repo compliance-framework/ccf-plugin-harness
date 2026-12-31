@@ -94,6 +94,40 @@ func hasValue(data any) bool {
 	return false
 }
 
+// Witness is a package that is put beside the policies of a scenario in which one may skip. The agent sends nothing for a policy that
+// skips, and tells of it without the subject. This one never skips, so its evidence has the input and the labels of the subject.
+const Witness = Namespace + ".harness_witness"
+
+const witness = `# Put here by the harness: it never skips, so that a policy that does can be told from one that was not asked.
+package ` + Witness + `
+
+import rego.v1
+
+title := "Witness of the harness"
+
+description := "It passes for every subject, and says nothing of it."
+
+violation contains {"id": "never"} if false
+`
+
+// WithWitness copies a folder of policies below another folder, and puts the witness beside them. The copy keeps the whole path of
+// the folder at its end, since a plugin can choose what it evaluates by a part of the path.
+func WithWitness(folder, below string) (string, error) {
+	to := filepath.Join(below, strings.TrimPrefix(folder, filepath.VolumeName(folder)))
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.CopyFS(to, os.DirFS(folder)); err != nil {
+		return "", err
+	}
+	f, err := os.OpenFile(filepath.Join(to, "harness_witness.rego"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(witness)
+	return to, errors.Join(err, f.Close())
+}
+
 // Archive gives a policy bundle as the agent uploads it: a file as it is, and a folder as a tar. The agent archives regular
 // files only, and sends evidence without its inputs when there is something else.
 func Archive(path string) ([]byte, error) {
