@@ -112,6 +112,52 @@ func TestARegionWhereThereIsNone(t *testing.T) {
 	}
 }
 
+// A status that several errors have is played with each, and one that no error has fails a case. Neither ends the run.
+func TestAStatusWithoutOneCode(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{}
+	if err := fs.WalkDir(refaws.Contract, ".", func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(refaws.Contract, path)
+		if path == "scope.json" {
+			data = []byte(strings.Replace(string(data), `"errors": [400, 404, 500]`, `"errors": [400, 404, 409, 500]`, 1))
+		}
+		files[path] = &fstest.MapFile{Data: data}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := os.ReadFile("../internal/refaws/conformance/cases.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(cases)
+	text = text[:strings.LastIndex(text, "    notFound:")] // that of ListTagsForLocker
+	s := lockers("", nil)
+	s.Contract, s.Cases = files, fstest.MapFS{"cases.yaml": {Data: []byte(text)}}
+	result, _, err := conformance.ExecuteAt(t.Context(), s, t.TempDir()+"/out", report.Debug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, c := range result.Cases {
+		got[c.ID] = c.Result + " " + c.Reason
+	}
+	for id, want := range map[string]string{
+		"ListTagsForLocker/error/404/LockerNotFoundException": "pass",
+		"ListTagsForLocker/error/404/TagsNotFoundException":   "pass",
+		"DescribeLocker/error/409":                            "fail the plan has the status 409 for DescribeLocker",
+		"DescribeLocker/error/500":                            "pass",
+		"ListLockers/error/403":                               "",
+	} {
+		if !strings.HasPrefix(got[id], want) || want == "" && got[id] != "" {
+			t.Errorf("%s: got %q", id, got[id])
+		}
+	}
+}
+
 func suiteOf(t *testing.T, cases fs.FS) conformance.Suite[caller] {
 	t.Helper()
 	s := ofVendor(t, thing("{}", ""), thingCases, things, nil)

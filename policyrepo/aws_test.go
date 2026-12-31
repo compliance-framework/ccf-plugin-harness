@@ -14,7 +14,8 @@ func TestAVendorOfAWS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"DescribeLocker (", "ListLockers ("} {
+	// ListTagsForLocker has two errors for something that is not there, so 404 is not tried, although the plan has it.
+	for _, want := range []string{"DescribeLocker (", "ListLockers (", "ListTagsForLocker ("} {
 		i := slices.IndexFunc(v.Operations, func(op string) bool { return strings.HasPrefix(op, want) })
 		if i < 0 || !strings.Contains(v.Operations[i], "401, 403") || strings.Contains(v.Operations[i], "404") != (want == "DescribeLocker (") {
 			t.Errorf("got %v", v.Operations)

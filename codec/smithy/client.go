@@ -115,6 +115,21 @@ func (c *Codec) Errors(op string) (out []int) {
 	return slices.Compact(out)
 }
 
+// Codes lists the codes with which an operation can play a status of HTTP. It is one empty code when the status alone says which
+// one comes, and there is none when no error of the operation means the status.
+func (c *Codec) Codes(op string, status int) (out []string) {
+	if _, err := c.codeOf(op, status); err == nil {
+		return []string{""}
+	}
+	for _, id := range c.errorsOf(op) {
+		if code := awsmodel.Local(id); meaning(code, awsmodel.StatusOf(c.model.Shape(id).Traits)) == status {
+			out = append(out, code)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // Declares tells whether an operation can have a status, as HTTP has it.
 func (c *Codec) Declares(op string, status int) bool {
 	if status < http.StatusBadRequest {

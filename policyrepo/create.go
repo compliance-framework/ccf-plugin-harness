@@ -20,7 +20,8 @@ import (
 func Refusals() []int { return []int{401, 403, 404} }
 
 // Statuses gives the statuses that each operation can fail with. A plan can have for a service of AWS what such a service sends,
-// which is 400 for a refusal too, so the refusals that its model knows are added.
+// which is 400 for a refusal too, so the refusals are those that its model knows. One that several errors mean is left out: a fault
+// with the status alone would not say which of them comes.
 func Statuses(f *contract.Folder) (map[string][]int, error) {
 	out := map[string][]int{}
 	for _, op := range f.Scope.Operations {
@@ -32,9 +33,9 @@ func Statuses(f *contract.Folder) (map[string][]int, error) {
 		if err != nil {
 			return nil, err
 		}
-		all := slices.Clone(op.Errors)
+		all := slices.DeleteFunc(slices.Clone(op.Errors), func(status int) bool { return slices.Contains(Refusals(), status) })
 		for _, status := range Refusals() {
-			if c.Declares(op.ID, status) {
+			if _, _, err := c.Error(op.ID, status, ""); err == nil {
 				all = append(all, status)
 			}
 		}

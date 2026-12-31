@@ -92,6 +92,8 @@ operations:
 
 The case `<op>/effect/signedRegion` sends the request of `cases.yaml` for two regions, and the answers have to differ. It finds a handler that does not look at `r.Region`. For a service that is the same in every region, such as IAM, each operation says so: `unchecked: { signedRegion: IAM is the same in every region }`.
 
+Each status under `errors` of the plan is played. Where several errors of the operation mean it, each has a case, such as `<op>/error/404/ImageNotFoundException`. One that no error of the operation means fails, and is taken out of the plan.
+
 When a policy's data cannot be read, [`harness policy test`](policy-test.md#when-the-data-cannot-be-read) tries 401 and 403 for every operation, and 404 for one with a single error for something that is not there, whatever `errors` of the plan has.
 
 A pattern of the model that Go cannot check, such as one with `(?!`, is not checked. `spec.lock` lists it under `uncheckedPatterns`.

@@ -28,10 +28,13 @@ func (d *driver[C]) statusCases(op contract.ScopeOperation, written contract.Ope
 		if status == http.StatusUnauthorized || status == http.StatusNotFound && len(written.NotFound) > 0 || d.isAsked(op.ID, status) {
 			continue
 		}
-		c := d.refused(op, op.ID+"/error/"+strconv.Itoa(status), status, written.Params, []contract.Fault{{Kind: "status", Op: op.ID, Status: status}}, false)
-		if status == http.StatusNotFound {
-			judge := c.judge
-			c.judge = func(o *outcome) string {
+		cases := d.playedCases(op, status, written.Params)
+		for i := range cases {
+			if status != http.StatusNotFound {
+				break
+			}
+			judge := cases[i].judge
+			cases[i].judge = func(o *outcome) string {
 				switch {
 				case !d.isAnswer(op.ID, status):
 					o.notes = append(o.notes, "the 404 was played: without notFound in cases.yaml the handler is never asked for something that is not there")
@@ -41,7 +44,27 @@ func (d *driver[C]) statusCases(op contract.ScopeOperation, written contract.Ope
 				return judge(o)
 			}
 		}
-		out = append(out, c)
+		out = append(out, cases...)
+	}
+	return out
+}
+
+// playedCases play a status as a fault. AWS can have several errors for one, and then each has a case.
+func (d *driver[C]) playedCases(op contract.ScopeOperation, status int, params map[string]any) (out []testCase) {
+	id, codes := op.ID+"/error/"+strconv.Itoa(status), []string{""}
+	if c := d.aws[op.Spec]; c != nil {
+		if codes = c.Codes(op.ID, status); len(codes) == 0 {
+			return []testCase{{id: id, op: op.ID, run: func(context.Context, *caller) error { return nil }, judge: func(*outcome) string {
+				return fmt.Sprintf("the plan has the status %d for %s, and the model has no error of it that means this: correct errors of the operation in the plan", status, op.ID)
+			}}}
+		}
+	}
+	for _, code := range codes {
+		one := id
+		if code != "" {
+			one += "/" + code
+		}
+		out = append(out, d.refused(op, one, status, params, []contract.Fault{{Kind: "status", Op: op.ID, Status: status, Code: code}}, false))
 	}
 	return out
 }
