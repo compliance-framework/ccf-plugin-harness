@@ -19,6 +19,12 @@
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
       "maxLength": 63
+    },
+    "config": {
+      "description": "What these policies need in the plugin's configuration, by the plugin's own keys, such as the limits that a policy reads from its input. Each value takes the place of the one that the run has. The address and the credentials stay those of the run",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9]*([_-][a-z0-9]+)*$", "maxLength": 63},
+      "additionalProperties": {"type": "string"}
     }
   }
 }

@@ -94,6 +94,16 @@ This is done once for each repo.
 
 A plugin with several policy repos has all of this in each. When they need different configurations, name the one of the repo in `run` of `scenarios/plugin.yaml`. Without it each check goes to the first run of the plugin's `e2e/plugin.yaml` that can decide it. A scenario runs once, with one way to sign in. Whether the others work is for the [tests of the plugin](plugin-tests.md).
 
+**What the policies need in the plugin's configuration,** such as the limits that a plugin passes on into their input, is under `config` in `scenarios/plugin.yaml`, so that a new policy needs no pull request in the plugin's repo:
+
+```yaml
+version: v1.2.0
+config:
+  policy_input: '{"min_zones": 2}'
+```
+
+A key there takes the place of the whole value that the run has. The keys in which the run has the emulator's address or a credential cannot be changed. What a policy reads as `data.<key>` needs nothing here: it has its default in a `data.json` of the policies. `harness e2e run` does not read this file, and takes `e2e/plugin.yaml` as it is.
+
 **In the plugin's own CI** the same command takes the checkout of the pull request for `--plugin`, and the default branch of the policy repo for `--repo`. A change of the plugin that takes a policy its input is then found there.
 
 **A change that both repos need,** such as when the plugin sends nothing where it sent null: open the plugin's pull request, and name its commit in `scenarios/plugin.yaml` of the policies' pull request. Merge the policies first and then the plugin, and name the plugin's release when there is one.

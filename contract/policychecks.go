@@ -1,6 +1,10 @@
 package contract
 
-import "slices"
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
 
 // ChecksFile is where a policy repo has its PolicyChecks.
 const ChecksFile = "scenarios/checks.json"
@@ -134,6 +138,49 @@ type PolicyPlugin struct {
 	Kind       string `json:"kind" enum:"PolicyPlugin" doc:"What the file is"`
 	Version    string `json:"version" rule:"pin" doc:"A release of the plugin that checks.json names, such as v1.2.0, or a full commit. What gets the checkout for harness policy test reads it here"`
 	Run        string `json:"run,omitempty" rule:"slug" doc:"The run of the plugin's e2e/plugin.yaml that is for these policies. Without it each check goes to the first run that can decide it"`
+
+	Config map[string]string `json:"config,omitempty" keys:"configkey" doc:"What these policies need in the plugin's configuration, by the plugin's own keys, such as the limits that a policy reads from its input. Each value takes the place of the one that the run has. The address and the credentials stay those of the run"`
+}
+
+func (p *PolicyPlugin) check() []Problem {
+	var out problems
+	known := map[string]string{}
+	for _, key := range slices.Sorted(maps.Keys(p.Config)) {
+		if other, there := known[plainKey(key)]; there {
+			out.add("config", "%s", tooAlike(key, other))
+		}
+		known[plainKey(key)] = key
+		if variable.MatchString(p.Config[key]) {
+			out.add("config."+key, "nothing is filled in here: the address and the credentials are in the plugin's e2e/plugin.yaml")
+		}
+	}
+	return out
+}
+
+// Configure gives a run with the configuration that a policy repo has put over its own. It is refused where the run names the
+// emulator, since the plugin would then call another address or have no credential.
+func (p *PolicyPlugin) Configure(run PluginRun) (PluginRun, error) {
+	if p == nil || len(p.Config) == 0 {
+		return run, nil
+	}
+	config := maps.Clone(run.Config)
+	if config == nil {
+		config = map[string]string{}
+	}
+	for _, key := range slices.Sorted(maps.Keys(p.Config)) {
+		for _, own := range slices.Sorted(maps.Keys(run.Config)) {
+			switch {
+			case plainKey(own) != plainKey(key):
+			case own != key:
+				return run, fmt.Errorf("config: %s", tooAlike(key, own))
+			case variable.MatchString(run.Config[own]):
+				return run, fmt.Errorf("config.%s: the run %s of the plugin's e2e/plugin.yaml has the emulator's address or a credential there, which stays", key, run.Name)
+			}
+		}
+		config[key] = p.Config[key]
+	}
+	run.Config = config
+	return run, nil
 }
 
 // ParsePolicyPlugin reads a scenarios/plugin.yaml.
