@@ -73,7 +73,13 @@
           "maxLength": 1000
         },
         "template": {
-          "description": "The body of every error, such as { errors: [\"{{.Message}}\"] }. {{.Message}}, {{.DocsURL}} and {{.Status}} are filled in, in every text of it; it is no Go template. A text that is {{.Status}} alone becomes a number where the schema wants one"
+          "description": "The body of every error, such as { errors: [\"{{.Message}}\"] }. {{.Message}}, {{.Code}}, {{.DocsURL}} and {{.Status}} are filled in, in every text of it; it is no Go template. A text that is {{.Status}} or {{.Code}} alone becomes a number where the schema wants one"
+        },
+        "codes": {
+          "description": "By status, what the vendor writes for {{.Code}} when a handler or a fault names no code, such as { 403: access_denied }. A status that is not here has its usual name without spaces, such as NotFound",
+          "type": "object",
+          "propertyNames": {"pattern": "^[2-5][0-9][0-9]$"},
+          "additionalProperties": {"type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9_.:/ -]*[A-Za-z0-9])?$", "maxLength": 120}
         }
       }
     },
@@ -92,6 +98,12 @@
             "maxLength": 1000
           },
           "template": {"description": "As for errorEnvelope"},
+          "codes": {
+            "description": "As for errorEnvelope",
+            "type": "object",
+            "propertyNames": {"pattern": "^[2-5][0-9][0-9]$"},
+            "additionalProperties": {"type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9_.:/ -]*[A-Za-z0-9])?$", "maxLength": 120}
+          },
           "none": {
             "description": "The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema",
             "type": "boolean"

@@ -26,13 +26,14 @@ func TestFaultsOfMessages(t *testing.T) {
 	d := newDepot(t, nil)
 	d.Handle(getCrate, crate)
 	for fault, want := range map[string]codes.Code{
-		`{"kind": "rate-limit", "op": "*", "times": 1, "resetIn": "1500ms"}`:            codes.ResourceExhausted,
-		`{"kind": "server-error", "op": "` + getCrate + `", "times": 1, "status": 500}`: codes.Internal,
-		`{"kind": "server-error", "op": "*", "times": 1, "status": 503}`:                codes.Unavailable,
-		`{"kind": "server-error", "op": "*", "times": 1, "status": 504}`:                codes.DeadlineExceeded,
-		`{"kind": "server-error", "op": "*", "times": 1, "status": 502}`:                codes.Unavailable,
-		`{"kind": "status", "op": "*", "times": 1, "status": 403}`:                      codes.PermissionDenied,
-		`{"kind": "status", "op": "*", "times": 1, "status": 422}`:                      codes.InvalidArgument,
+		`{"kind": "rate-limit", "op": "*", "times": 1, "resetIn": "1500ms"}`:                      codes.ResourceExhausted,
+		`{"kind": "server-error", "op": "` + getCrate + `", "times": 1, "status": 500}`:           codes.Internal,
+		`{"kind": "server-error", "op": "*", "times": 1, "status": 503}`:                          codes.Unavailable,
+		`{"kind": "server-error", "op": "*", "times": 1, "status": 504}`:                          codes.DeadlineExceeded,
+		`{"kind": "server-error", "op": "*", "times": 1, "status": 502}`:                          codes.Unavailable,
+		`{"kind": "status", "op": "*", "times": 1, "status": 403}`:                                codes.PermissionDenied,
+		`{"kind": "status", "op": "*", "times": 1, "status": 422}`:                                codes.InvalidArgument,
+		`{"kind": "status", "op": "*", "times": 1, "status": 400, "code": "FAILED_PRECONDITION"}`: codes.FailedPrecondition,
 	} {
 		d.plant(t, fault)
 		var header metadata.MD
@@ -58,6 +59,7 @@ func TestFaultsOfMessages(t *testing.T) {
 func TestFaultsThatDoNotFitMessages(t *testing.T) {
 	for faults, want := range map[string]string{
 		"[{ kind: secondary-rate-limit, op: '*', retryAfter: 1s }]":                                                 "faults[0].kind: does not go with a protobuf specification",
+		"[{ kind: status, op: " + listCrates + ", status: 403, code: NOT_FOUND }]":                                  "faults[0].code: is no code of gRPC with the status 403",
 		"[{ kind: status, op: " + listCrates + ", status: 409 }]":                                                   "faults[0].status: " + listCrates + " does not list the status 409",
 		"[{ kind: status, op: " + listCrates + ", status: 404 }]":                                                   "",
 		"[{ kind: rate-limit, op: " + listCrates + ", resetIn: 1s}]":                                                "",

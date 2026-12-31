@@ -428,6 +428,9 @@ func (s *Server) tried(h Handler, r *Request) (*Response, error) {
 	case err == nil && resp == nil:
 		s.log(fmt.Sprintf("the handler of %s, at %s, gives no answer", r.Op, placeOf(h)))
 		return nil, errBroken("no-answer")
+	case err != nil && e.code != "" && r.message == nil && s.world.hides(r.operation, e.status, e.code) != "":
+		s.log(fmt.Sprintf("the handler of %s, at %s, gives an error with a code that no client would see: %s", r.Op, placeOf(h), s.world.hides(r.operation, e.status, e.code)))
+		return nil, errBroken("code")
 	case err != nil && isFinal(e.status):
 		if r.message == nil || len(e.details) == 0 {
 			return nil, err
@@ -548,7 +551,7 @@ func (s *Server) vendorError(c *call, err error) *Response {
 		docs = c.operation.Docs
 	}
 	var body any = map[string]any{}
-	if data, err := s.world.folder.Config.ErrorBody(c.specID, e.status, e.message, docs); err == nil {
+	if data, err := s.world.folder.Config.ErrorBody(c.specID, e.status, e.code, e.message, docs); err == nil {
 		_ = json.Unmarshal(data, &body) // Body writes JSON
 	}
 	resp.Status = e.status

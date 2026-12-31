@@ -75,7 +75,7 @@ type statusError struct {
 	more       map[string]any
 	wrong      bool     // the request itself cannot be used, which some vendors answer with 400 and some with 422
 	field, why string   // with wrong
-	code       string   // of gRPC, where the status has several
+	code       string   // the vendor's own, or that of gRPC; empty: the usual one of the status
 	details    []Object // of gRPC
 }
 
@@ -83,6 +83,12 @@ func (e *statusError) Error() string { return e.message }
 
 // Status is any error of the vendor.
 func Status(status int, message string) error { return &statusError{status: status, message: message} }
+
+// Coded is an error by the vendor's own code, such as access_denied, for a status that several codes have. The template of
+// errorEnvelope has {{.Code}} for it.
+func Coded(status int, code, message string) error {
+	return &statusError{status: status, code: code, message: message}
+}
 
 // NotFound says that there is no such thing.
 func NotFound() error { return Status(http.StatusNotFound, "Not Found") }

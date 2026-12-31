@@ -71,6 +71,7 @@ type Fault struct {
 	Times      int            `json:"times,omitempty" min:"0" doc:"How many calls it hits; 0 is all. With where only the calls that fit count, here and for after"`
 	After      int            `json:"after,omitempty" min:"0" doc:"How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers"`
 	Status     int            `json:"status,omitempty" min:"400" max:"599" doc:"For server-error and status"`
+	Code       string         `json:"code,omitempty" rule:"errorcode" doc:"For server-error and status: the vendor's own code of the error, such as access_denied, where one status has several. It stands for {{.Code}} in the errorEnvelope. For protobuf it is the name of a gRPC code that has this status, such as FAILED_PRECONDITION"`
 	ResetIn    string         `json:"resetIn,omitempty" rule:"duration" doc:"For rate-limit"`
 	RetryAfter string         `json:"retryAfter,omitempty" rule:"duration" doc:"For secondary-rate-limit"`
 	Delay      string         `json:"delay,omitempty" rule:"duration" doc:"For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends"`
@@ -209,6 +210,9 @@ func (f Fault) check(at string) []Problem {
 		if field.there != field.belong {
 			p.add(at+"."+field.name, "%s", map[bool]string{true: "is missing", false: "does not belong to " + f.Kind}[field.belong])
 		}
+	}
+	if f.Code != "" && !status {
+		p.add(at+".code", "does not belong to %s", f.Kind)
 	}
 	if f.Kind == "server-error" && f.Status != 0 && f.Status < 500 {
 		p.add(at+".status", "must be from 500 to 599 for server-error")

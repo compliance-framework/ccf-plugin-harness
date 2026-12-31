@@ -40,6 +40,7 @@ A state of the vendor's product, baseline.yaml or a check's scenario. The schema
 | `faults[].times` | integer, at least 0 |  | How many calls it hits; 0 is all. With where only the calls that fit count, here and for after |
 | `faults[].after` | integer, at least 0 |  | How many calls of its operation it leaves alone first. Every call counts, also one that another fault answers |
 | `faults[].status` | integer, 400 to 599 |  | For server-error and status |
+| `faults[].code` | text |  | For server-error and status: the vendor's own code of the error, such as access_denied, where one status has several. It stands for {{.Code}} in the errorEnvelope. For protobuf it is the name of a gRPC code that has this status, such as FAILED_PRECONDITION |
 | `faults[].resetIn` | text |  | For rate-limit |
 | `faults[].retryAfter` | text |  | For secondary-rate-limit |
 | `faults[].delay` | text |  | For latency. A little longer than the client's timeout is enough: the proxy goes on with a call whose client has gone, until the run ends |

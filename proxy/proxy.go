@@ -303,7 +303,7 @@ func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, spec string, stat
 	if s := p.options.Folder.Specs[spec]; s != nil && s.Format == contract.FormatProtobuf { // harness.yaml has no form for it
 		body, _ = json.Marshal(restError(status, message)) // numbers and texts
 	} else {
-		body, _ = p.options.Folder.Config.ErrorBody(spec, status, message, "") // the loader has tried the template
+		body, _ = p.options.Folder.Config.ErrorBody(spec, status, "", message, "") // the loader has tried the template
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

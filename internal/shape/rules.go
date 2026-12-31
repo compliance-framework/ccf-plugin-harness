@@ -44,6 +44,7 @@ var rules = map[string]rule{
 	"pointer":   {`^(/[^/]+)+$`, "", 300, "a JSON pointer such as /meta/next"},
 	"file":      {`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`, "", 500, "a path from the root of the repo, such as plugins/plugin-x/contract/api.yaml, without .. in it"},
 	"text":      {`^[^\n\r]+$`, "", 1000, "one line of text"},
+	"errorcode": {`^[A-Za-z0-9]([A-Za-z0-9_.:/ -]*[A-Za-z0-9])?$`, "", 120, "a vendor's code of an error, such as access_denied"},
 	"status":    {`^[2-5][0-9][0-9]$`, "", 0, "a status such as 204"},
 	"slug":      {`^[a-z0-9]+(-[a-z0-9]+)*$`, "", 63, "lower-case words joined by -"},
 }

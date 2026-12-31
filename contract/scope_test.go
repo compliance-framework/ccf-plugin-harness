@@ -50,7 +50,7 @@ func TestIndexHas(t *testing.T) {
 
 func TestEnvelopeBody(t *testing.T) {
 	config := fixture(t, ParseConfig, "harness.yaml")
-	got, err := config.ErrorEnvelope.Body(404, `Not "Found"`, "https://example.com/a?b&c")
+	got, err := config.ErrorEnvelope.Body(404, "", `Not "Found"`, "https://example.com/a?b&c")
 	want := `{
   "documentation_url": "https://example.com/a?b&c",
   "message": "Not \"Found\"",
@@ -74,7 +74,7 @@ func TestEnvelopeBodyWithListsAndObjects(t *testing.T) {
 			t.Errorf("%s: %v", template, err)
 			continue
 		}
-		got, err := c.ErrorEnvelope.Body(404, "no", "u")
+		got, err := c.ErrorEnvelope.Body(404, "", "no", "u")
 		var flat bytes.Buffer
 		if err != nil || json.Compact(&flat, got) != nil || flat.String() != want {
 			t.Errorf("got  %s, %v\nwant %s", flat.String(), err, want)
@@ -88,6 +88,35 @@ func TestEnvelopeBodyWithListsAndObjects(t *testing.T) {
 	} {
 		if _, err := ParseConfig("harness.yaml", []byte(head+template+" }")); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %s", template, err, want)
+		}
+	}
+}
+
+// A vendor's code is the one that was named, or the one that harness.yaml has for the status, or the name of the status.
+func TestTheCodeOfAnError(t *testing.T) {
+	const head = "apiVersion: harness.ccf.dev/v1alpha1\nkind: HarnessConfig\nrequiredResponseHeaders: []\nundeclaredParams: []\nroutes: [{ spec: a, hosts: [a.example.com], prefix: / }]\n"
+	const one = `{ schema: "#/components/schemas/e", template: { errors: [{ code: "{{.Code}}" }] }, codes: { 403: access_denied } }`
+	for _, text := range []string{"errorEnvelope: " + one, "errorEnvelopes: { a: " + one + " }"} {
+		c, err := ParseConfig("harness.yaml", []byte(head+text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			status     int
+			code, want string
+		}{{403, "", "access_denied"}, {403, "quota_exceeded", "quota_exceeded"}, {404, "", "NotFound"}, {499, "", "499"}} {
+			if body, err := c.ErrorBody("a", tc.status, tc.code, "no", ""); err != nil || !strings.Contains(string(body), `"code": "`+tc.want+`"`) {
+				t.Errorf("%d %s: got %s, %v", tc.status, tc.code, body, err)
+			}
+		}
+	}
+	for text, want := range map[string]string{
+		`errorEnvelope: { schema: "#/components/schemas/e", template: { a: "{{.Message}}" }, codes: { 403: x } }`: "errorEnvelope.codes: goes nowhere",
+		`errorEnvelopes: { a: { template: { a: "{{.Message}}" }, codes: { 403: x } } }`:                           "errorEnvelopes.a.codes: goes nowhere",
+		`errorEnvelopes: { a: { none: true, codes: { 403: x } } }`:                                                "must have none, or schema and template",
+	} {
+		if _, err := ParseConfig("harness.yaml", []byte(head+text)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %s", text, err, want)
 		}
 	}
 }
@@ -110,7 +139,7 @@ func TestEnvelopeOfASpecification(t *testing.T) {
 			if e, ok := c.Envelope(spec); e.Schema != want[i] || ok != (want[i] != "") {
 				t.Errorf("%s: %s has %+v, %v", text, spec, e, ok)
 			}
-			body, err := c.ErrorBody(spec, 404, "no", "")
+			body, err := c.ErrorBody(spec, 404, "", "no", "")
 			field := "message"
 			if strings.HasSuffix(want[i], "/own") {
 				field = "title"

@@ -161,7 +161,7 @@ func (c *Codec) checkEnvelope(f *findings, resp *codec.Response) {
 	compare(f, form.Template, v, resp.Status, "")
 }
 
-var placeholder = regexp.MustCompile(`\{\{\.(Message|DocsURL|Status)\}\}`)
+var placeholder = regexp.MustCompile(`\{\{\.(Message|Code|DocsURL|Status)\}\}`)
 
 func compare(f *findings, template, value any, status int, at string) {
 	wrong := func(rule string) {

@@ -1,9 +1,11 @@
 package contract
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -45,15 +47,17 @@ type Route struct {
 
 // ErrorEnvelope is the body of the vendor's errors.
 type ErrorEnvelope struct {
-	Schema   string `json:"schema" rule:"text" doc:"A schema of the specification, as #/components/schemas/<name>"`
-	Template any    `json:"template" doc:"The body of every error, such as { errors: [\"{{.Message}}\"] }. {{.Message}}, {{.DocsURL}} and {{.Status}} are filled in, in every text of it; it is no Go template. A text that is {{.Status}} alone becomes a number where the schema wants one"`
+	Schema   string            `json:"schema" rule:"text" doc:"A schema of the specification, as #/components/schemas/<name>"`
+	Template any               `json:"template" doc:"The body of every error, such as { errors: [\"{{.Message}}\"] }. {{.Message}}, {{.Code}}, {{.DocsURL}} and {{.Status}} are filled in, in every text of it; it is no Go template. A text that is {{.Status}} or {{.Code}} alone becomes a number where the schema wants one"`
+	Codes    map[string]string `json:"codes,omitempty" keys:"status" rule:"errorcode" doc:"By status, what the vendor writes for {{.Code}} when a handler or a fault names no code, such as { 403: access_denied }. A status that is not here has its usual name without spaces, such as NotFound"`
 }
 
 // SpecEnvelope is the error envelope of one specification, or the word that there is none.
 type SpecEnvelope struct {
-	Schema   string `json:"schema,omitempty" rule:"text" doc:"As for errorEnvelope. A GraphQL specification has none: there the body has to be as the template has it"`
-	Template any    `json:"template,omitempty" doc:"As for errorEnvelope"`
-	None     bool   `json:"none,omitempty" doc:"The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema"`
+	Schema   string            `json:"schema,omitempty" rule:"text" doc:"As for errorEnvelope. A GraphQL specification has none: there the body has to be as the template has it"`
+	Template any               `json:"template,omitempty" doc:"As for errorEnvelope"`
+	Codes    map[string]string `json:"codes,omitempty" keys:"status" rule:"errorcode" doc:"As for errorEnvelope"`
+	None     bool              `json:"none,omitempty" doc:"The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema"`
 }
 
 // FormatOf gives the format of a specification, or nothing when it is not known yet.
@@ -62,7 +66,7 @@ type FormatOf func(spec string) string
 // Fits tells what a specification's own envelope has wrong for the format of the specification.
 func (e SpecEnvelope) Fits(format string) error {
 	switch {
-	case format == FormatProtobuf && (e.None || e.Schema != "" || e.Template != nil):
+	case format == FormatProtobuf && (e.None || e.Schema != "" || e.Template != nil || e.Codes != nil):
 		return errors.New("a protobuf specification takes none, because gRPC gives every error the same form")
 	case e.None || e.Template == nil:
 	case format == FormatGraphQL && e.Schema != "":
@@ -76,19 +80,19 @@ func (e SpecEnvelope) Fits(format string) error {
 // Envelope gives the form of a specification's errors. ok is false for one that has none.
 func (c *Config) Envelope(spec string) (envelope ErrorEnvelope, ok bool) {
 	if own, named := c.ErrorEnvelopes[spec]; named {
-		return ErrorEnvelope{Schema: own.Schema, Template: own.Template}, !own.None
+		return ErrorEnvelope{Schema: own.Schema, Template: own.Template, Codes: own.Codes}, !own.None
 	}
 	return c.ErrorEnvelope, c.ErrorEnvelope.Schema != ""
 }
 
 // ErrorBody writes an error of the vendor: in the form of a specification's errors, or with a message alone
-// when there is none.
-func (c *Config) ErrorBody(spec string, status int, message, docsURL string) ([]byte, error) {
+// when there is none. code is empty when nobody named one.
+func (c *Config) ErrorBody(spec string, status int, code, message, docsURL string) ([]byte, error) {
 	if spec == TokenSpec {
 		return JSON(map[string]string{"error": TokenErrorCode(status), "error_description": message})
 	}
 	if e, ok := c.Envelope(spec); ok {
-		return e.Body(status, message, docsURL)
+		return e.Body(status, code, message, docsURL)
 	}
 	return JSON(map[string]string{"message": message})
 }
@@ -349,12 +353,12 @@ func (c *Config) checkEnvelopes(p *problems, format FormatOf) {
 		switch {
 		case !routed[id]:
 			p.add(at, "is no specification of routes")
-		case e.None && (e.Schema != "" || e.Template != nil):
+		case e.None && (e.Schema != "" || e.Template != nil || e.Codes != nil):
 			p.add(at, "must have none, or schema and template, and not both")
 		case !e.None && e.Schema == "" && e.Template != nil:
 			e.checkTemplate(p, at) // right for GraphQL, which the lock tells
 		case !e.None:
-			ErrorEnvelope{Schema: e.Schema, Template: e.Template}.check(p, at)
+			ErrorEnvelope{Schema: e.Schema, Template: e.Template, Codes: e.Codes}.check(p, at)
 		}
 	}
 }
@@ -364,7 +368,7 @@ func (e ErrorEnvelope) check(p *problems, at string) {
 	if !ok || name == "" || strings.ContainsAny(name, "/~") {
 		p.add(at+".schema", "must be %s<name>", schemaPointer)
 	}
-	SpecEnvelope{Template: e.Template}.checkTemplate(p, at)
+	SpecEnvelope{Template: e.Template, Codes: e.Codes}.checkTemplate(p, at)
 }
 
 func (e SpecEnvelope) checkTemplate(p *problems, at string) {
@@ -373,10 +377,13 @@ func (e SpecEnvelope) checkTemplate(p *problems, at string) {
 	if !isObject && !isList || len(fields)+len(list) == 0 {
 		p.add(at+".template", "must be an object or a list, and not empty")
 	}
-	plain := strings.NewReplacer("{{.Message}}", "", "{{.DocsURL}}", "", "{{.Status}}", "")
+	if e.Codes != nil && !HasCode(e.Template) {
+		p.add(at+".codes", "goes nowhere: the template has no {{.Code}}")
+	}
+	plain := strings.NewReplacer("{{.Message}}", "", "{{.Code}}", "", "{{.DocsURL}}", "", "{{.Status}}", "")
 	eachText(e.Template, at+".template", func(at, text string) string {
 		if strings.Contains(plain.Replace(text), "{{") {
-			p.add(at, "may hold {{.Message}}, {{.DocsURL}} and {{.Status}}, and nothing else in {{ }}")
+			p.add(at, "may hold {{.Message}}, {{.Code}}, {{.DocsURL}} and {{.Status}}, and nothing else in {{ }}")
 		}
 		return text
 	})
@@ -403,8 +410,18 @@ func eachText(v any, at string, replace func(at, text string) string) any {
 	return v
 }
 
-// Body writes an error of the vendor.
-func (e ErrorEnvelope) Body(status int, message, docsURL string) ([]byte, error) {
-	values := strings.NewReplacer("{{.Message}}", message, "{{.DocsURL}}", docsURL, "{{.Status}}", strconv.Itoa(status))
+// HasCode tells whether the template of an error has a place for the vendor's code.
+func HasCode(template any) (has bool) {
+	eachText(template, "", func(_, text string) string {
+		has = has || strings.Contains(text, "{{.Code}}")
+		return text
+	})
+	return has
+}
+
+// Body writes an error of the vendor. Without a code it has the one of its status.
+func (e ErrorEnvelope) Body(status int, code, message, docsURL string) ([]byte, error) {
+	code = cmp.Or(code, e.Codes[strconv.Itoa(status)], strings.ReplaceAll(http.StatusText(status), " ", ""), strconv.Itoa(status))
+	values := strings.NewReplacer("{{.Message}}", message, "{{.Code}}", code, "{{.DocsURL}}", docsURL, "{{.Status}}", strconv.Itoa(status))
 	return JSON(eachText(e.Template, "", func(_, text string) string { return values.Replace(text) }))
 }

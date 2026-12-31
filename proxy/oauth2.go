@@ -31,7 +31,7 @@ func checkAuth(req *codec.Request, op string, signIn contract.SignIn) []codec.Fi
 // the error there, and not the vendor's message. A vendor's own operation has the vendor's form beside it.
 func (p *Proxy) refuseToken(w http.ResponseWriter, r *http.Request, spec string, status int, message string) {
 	body := map[string]any{}
-	if data, err := p.options.Folder.Config.ErrorBody(spec, status, message, ""); err == nil && json.Unmarshal(data, &body) != nil {
+	if data, err := p.options.Folder.Config.ErrorBody(spec, status, "", message, ""); err == nil && json.Unmarshal(data, &body) != nil {
 		body = map[string]any{} // the vendor's errors are a list
 	}
 	body["error"], body["error_description"] = contract.TokenErrorCode(status), message

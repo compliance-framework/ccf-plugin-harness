@@ -45,6 +45,8 @@ faults:
 
 It hits the calls whose parameters have all of these values, and `times` and `after` count no other call.
 
+Where the vendor has several codes for one status, `code` says which one comes: `{ kind: status, op: repos/get-content, status: 403, code: quota_exceeded }`. It needs [a place in the errors](harness-yaml.md#errors-errorenvelope), and in gRPC it is the name of a code, such as `FAILED_PRECONDITION`.
+
 A parameter has the name that the specification gives it: for REST one of the path or the query, for GraphQL an argument, such as `login`, or `Organization.teams.first` for one of a field further down, and for gRPC a field of the request, such as `parent` or `asset.name`.
 
 A value is compared as text with what the client sent, so `per_page: 100` fits `per_page=100` and does not fit a call that leaves it to the vendor's default. Of a list one item is enough, also when the client sends it as one text such as `state=open,fixed`, and that whole text fits too. In gRPC an enum has its name or its number. In gRPC a field that was left out has its default, which is empty, 0 or `false`.
