@@ -12,7 +12,7 @@ The pinned specifications, emulator/spec.lock. The schema is [contract/schemas/s
 | `kind` | `SpecLock` | yes | What the file is |
 | `specs` | list: object | yes | The pinned specifications, one for each API of the vendor |
 | `specs[].id` | text | yes | How scope.json and harness.yaml name it. Its files are spec/&lt;id>.* |
-| `specs[].format` | `openapi`, `graphql`, `protobuf` | yes | What the file is written in |
+| `specs[].format` | `openapi`, `graphql`, `protobuf`, `smithy` | yes | What the file is written in |
 | `specs[].version` | text | yes | As the vendor names it |
 | `specs[].source` | object | yes | Where the full file is from |
 | `specs[].source.url` | text |  | An address whose content does not change |

@@ -37,10 +37,11 @@ const (
 	AuthAPIKey    = "api-key"
 	AuthOAuth2    = "oauth2-client-credentials"
 	AuthJWTBearer = "jwt-bearer" // a client that signs a JWT with its private key, as RFC 7523 has it
+	AuthSigV4     = "sigv4"      // a client of AWS, which signs each request with its secret key
 )
 
 // authKinds are those that the harness has.
-var authKinds = []string{AuthPAT, AuthBearer, AuthGitHubApp, AuthBasic, AuthAPIKey, AuthOAuth2, AuthJWTBearer}
+var authKinds = []string{AuthPAT, AuthBearer, AuthGitHubApp, AuthBasic, AuthAPIKey, AuthOAuth2, AuthJWTBearer, AuthSigV4}
 
 // AuthSupported tells whether the harness has this kind of auth.
 func AuthSupported(kind string) bool {
@@ -68,7 +69,7 @@ type Scope struct {
 	Manifest   ScopeSource      `json:"manifest" doc:"The plan this was projected from"`
 	Operations []ScopeOperation `json:"operations" doc:"What the emulator has to answer, as far as it is built"`
 	Requests   ScopeRequests    `json:"requests" doc:"Operations whose requests are judged in a way of their own"`
-	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer. Empty: the vendor's server wants none, unless authPending has a kind"`
+	Auth       []string         `json:"auth" list:"unique" rule:"slug" doc:"The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials, jwt-bearer or sigv4. Empty: the vendor's server wants none, unless authPending has a kind"`
 	// AuthPending keeps apart a server without sign-in and an emulator that grows issue by issue.
 	AuthPending []string `json:"authPending,omitempty" list:"nonempty unique" rule:"slug" doc:"Only while auth is empty: the kinds of the plan that wait for the operation that gives their token. Until then the emulator takes a token of its own"`
 	Faults      []string `json:"faults" list:"unique" enum:"rate-limit|server-error" doc:"The faults whose status counts as documented for every operation"`
@@ -87,7 +88,7 @@ type ScopeRequests struct {
 
 // ScopeOperation is one operation of the scope.
 type ScopeOperation struct {
-	ID         string   `json:"id" rule:"operation" doc:"The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>"`
+	ID         string   `json:"id" rule:"operation" doc:"The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>; for smithy, the name of the operation"`
 	Spec       string   `json:"spec" rule:"slug" doc:"The id of its specification in spec.lock"`
 	Use        Use      `json:"use" enum:"read|auth|seed" doc:"read: the plugin calls it to collect. auth: it gives a token for a credential. seed: a write of the vendor's own API, which the plugin never calls"`
 	Docs       string   `json:"docs" rule:"url" doc:"The vendor's page about it"`

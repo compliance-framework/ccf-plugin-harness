@@ -34,7 +34,7 @@
         "required": ["id", "spec", "use", "docs", "pagination", "errors"],
         "properties": {
           "id": {
-            "description": "The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>",
+            "description": "The operationId; for GraphQL, Query.<field> or Mutation.<field>; for protobuf, <package>.<Service>/<Method>; for smithy, the name of the operation",
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$",
             "maxLength": 300
@@ -97,7 +97,7 @@
       }
     },
     "auth": {
-      "description": "The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer. Empty: the vendor's server wants none, unless authPending has a kind",
+      "description": "The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials, jwt-bearer or sigv4. Empty: the vendor's server wants none, unless authPending has a kind",
       "type": "array",
       "uniqueItems": true,
       "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 63}

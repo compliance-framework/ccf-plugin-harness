@@ -414,7 +414,7 @@
             "maxLength": 63
           },
           "schema": {
-            "description": "The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message. A resource that is only the parent of others, and that no operation of the scope answers with, needs none",
+            "description": "The schema of its objects, as #/components/schemas/<name>, or a GraphQL type, or the full name of a protobuf message, or the id of a shape of a Smithy model, such as com.amazonaws.acm#CertificateDetail. A resource that is only the parent of others, and that no operation of the scope answers with, needs none",
             "type": "string",
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000

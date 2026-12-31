@@ -23,11 +23,11 @@
 =>
 "pagination": "offset", "errors": [401]
 ? operations[0].pagination: must be
--- a kind of auth that a plan can name and the harness does not have yet
+-- a kind of auth that the harness does not have
 "auth": ["pat", "github-app"]
 =>
-"auth": ["pat", "github-app", "sigv4"]
-? auth[2]: the harness does not have the auth kind sigv4 yet
+"auth": ["pat", "github-app", "kerberos"]
+? auth[2]: the harness does not have the auth kind kerberos yet
 -- an App with no token exchange
 "tokenExchange": { "github-app": "apps/create-installation-access-token" }
 =>

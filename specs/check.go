@@ -62,21 +62,29 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 				near = likely(d.near(op.ID))
 			case *protobuf:
 				near = d.near(op.ID)
+			case *smithy:
+				near = d.near(op.ID)
 			}
 			add("operation %s: is not in the specification %s%s", what, op.Spec, near)
 			continue
 		}
-		if p, isProtobuf := doc.(*protobuf); isProtobuf {
+		if p, ok := doc.(interface{ fits(id string) error }); ok {
 			if err := p.fits(op.ID); err != nil {
 				add("operation %s: %v", op.ID, err)
 				continue
+			}
+		}
+		m, isSmithy := doc.(*smithy)
+		if isSmithy {
+			if odd := m.pagesOf(op.ScopeOperation); odd != "" {
+				note(op.ID + ": " + odd)
 			}
 		}
 		if d, ok := doc.(*openAPI); ok && d.saysNoBody(op.ID) {
 			silent[op.ID] = true
 			note(fmt.Sprintf("%s: the specification does not say what it answers with. When the vendor documents a body, describe it under answers in %s, or no answer of the emulator may have one", op.ID, contract.ConfigFile))
 		}
-		if op.Use != contract.UseAuth && !slices.Contains(op.Errors, http.StatusUnauthorized) && !doc.declares(op.ID, http.StatusUnauthorized) {
+		if !isSmithy && op.Use != contract.UseAuth && !slices.Contains(op.Errors, http.StatusUnauthorized) && !doc.declares(op.ID, http.StatusUnauthorized) {
 			refuses = append(refuses, op.ID)
 		}
 		for _, status := range op.Errors {
@@ -118,7 +126,17 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 				continue // the plugin makes collection_status itself
 			}
 			from := operations[field.From[0]]
-			if p, isProtobuf := docs[from.Spec].(*protobuf); isProtobuf && p.Method(from.ID) != nil {
+			if m, isSmithy := docs[from.Spec].(*smithy); isSmithy && rest == "" && !slices.Contains([]string{"object", "array"}, field.Type) {
+				// The input is flat, so the first step can only be a field, or something that the plugin works out.
+				if _, known := m.operations[from.ID]; known && m.answers(from.ID, first) != nil {
+					note(fmt.Sprintf("subject %s: %s: the answer of %s has no such field. That is right when the plugin works it out itself, and else a wrong name", subject.Type, field.Path, from.ID))
+				}
+				continue
+			}
+			if p, ok := docs[from.Spec].(interface{ answers(id, rest string) error }); ok {
+				if _, known := docs[from.Spec].offers(from.ScopeOperation); !known {
+					continue // reported above
+				}
 				if own, err := nested(rest, func(_, rest string) error { return p.answers(from.ID, rest) }); err != nil {
 					add("subject %s: %s: %v", subject.Type, field.Path, err)
 				} else if own != "" {

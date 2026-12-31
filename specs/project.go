@@ -53,6 +53,9 @@ func Project(plan Plan, have *contract.Scope, operations *[]string) (*contract.S
 		if err := errors.Join(unsupportedFlow(a), unsupportedJWT(a)); err != nil {
 			return nil, err
 		}
+		if a.Kind == contract.AuthSigV4 && !slices.ContainsFunc(plan.Vendor.Specs, func(s contract.ManifestSpec) bool { return s.Format == contract.FormatSmithy }) {
+			return nil, fmt.Errorf("vendor.auth: %s is how clients of AWS sign in, and the plan has no specification of the format %s, in which AWS publishes its APIs", a.Kind, contract.FormatSmithy)
+		}
 		if a.Exchange != "" {
 			if _, there := out.Operation(a.Exchange); !there {
 				pending = append(pending, a.Kind) // nothing could answer its exchange yet

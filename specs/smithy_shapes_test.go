@@ -201,7 +201,7 @@ func TestTraitsOfAWrongForm(t *testing.T) {
 		}
 	}
 	for name, wrong := range map[string]string{"length": `{"min": "s3cret"}`, "range": `{"max": {}}`, "xmlNamespace": `{}`} {
-		if _, err := readVersion([]byte(small(smallService + "," + smallGet + "," + holder(`"smithy.api#`+name+`": `+wrong, `{"type": "string"}`)))); err == nil {
+		if _, err := read([]byte(small(smallService + "," + smallGet + "," + holder(`"smithy.api#`+name+`": `+wrong, `{"type": "string"}`)))); err == nil {
 			t.Errorf("%s: %s is read", name, wrong)
 		}
 	}

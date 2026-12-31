@@ -81,17 +81,13 @@ func (t *Tool) Pin(ctx context.Context, scope *contract.Scope, source *Source) e
 		case !locked:
 			return fmt.Errorf("the specification %s is not pinned yet: give --spec %s, --url, --version and --licence", id, id)
 		}
-		address := old.Source.Address()
-		if source != nil {
-			address = source.URL
-		}
 		envelope, ok := config.Envelope(id)
-		if !isProto(address) && !ok && !config.ErrorEnvelopes[id].None {
-			return fmt.Errorf("%s has no error envelope for %s: name its schema and template, or say none: true", contract.ConfigFile, id)
-		}
 		spec, derived, err := t.pin(ctx, id, old, source, wanted[id], envelope.Schema)
 		if err != nil {
 			return err
+		}
+		if (spec.Format == contract.FormatOpenAPI || spec.Format == contract.FormatGraphQL) && !ok && !config.ErrorEnvelopes[id].None {
+			return fmt.Errorf("%s has no error envelope for %s: name its schema and template, or say none: true", contract.ConfigFile, id)
 		}
 		if err := config.ErrorEnvelopes[id].Fits(spec.Format); err != nil {
 			return fmt.Errorf("%s: errorEnvelopes.%s: %w", contract.ConfigFile, id, err)

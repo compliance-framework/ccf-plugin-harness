@@ -15,7 +15,7 @@ The operations an emulator has, emulator/scope.json. The schema is [contract/sch
 | `manifest.commit` | text | yes | Of the repo with the plan |
 | `manifest.sha256` | text | yes | Of the scope.yaml |
 | `operations` | list: object | yes | What the emulator has to answer, as far as it is built |
-| `operations[].id` | text | yes | The operationId; for GraphQL, Query.&lt;field> or Mutation.&lt;field>; for protobuf, &lt;package>.&lt;Service>/&lt;Method> |
+| `operations[].id` | text | yes | The operationId; for GraphQL, Query.&lt;field> or Mutation.&lt;field>; for protobuf, &lt;package>.&lt;Service>/&lt;Method>; for smithy, the name of the operation |
 | `operations[].spec` | text | yes | The id of its specification in spec.lock |
 | `operations[].use` | `read`, `auth`, `seed` | yes | read: the plugin calls it to collect. auth: it gives a token for a credential. seed: a write of the vendor's own API, which the plugin never calls |
 | `operations[].docs` | text | yes | The vendor's page about it |
@@ -25,6 +25,6 @@ The operations an emulator has, emulator/scope.json. The schema is [contract/sch
 | `operations[].errors` | list: integer, 400 to 599 | yes | Every error status the vendor documents, in the specification or in prose |
 | `requests` | object | yes | Operations whose requests are judged in a way of their own |
 | `requests.tokenExchange` | by name: text |  | By kind of auth, the operation that turns its credential into a token |
-| `auth` | list: text | yes | The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer. Empty: the vendor's server wants none, unless authPending has a kind |
+| `auth` | list: text | yes | The kinds of credential the emulator accepts: pat, bearer, github-app, basic, api-key, oauth2-client-credentials, jwt-bearer or sigv4. Empty: the vendor's server wants none, unless authPending has a kind |
 | `authPending` | list: text |  | Only while auth is empty: the kinds of the plan that wait for the operation that gives their token. Until then the emulator takes a token of its own |
 | `faults` | list: `rate-limit`, `server-error` | yes | The faults whose status counts as documented for every operation |

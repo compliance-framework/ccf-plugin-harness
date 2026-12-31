@@ -41,8 +41,8 @@ sha256: "7777"
 -- a format that is not built
 format: openapi
 =>
-format: smithy
-? specs[1].format: must be openapi or graphql
+format: discovery
+? specs[1].format: must be openapi or graphql or protobuf or smithy
 -- a vendored specification without its licence's text
       text: { url: "https://raw.githubusercontent.com/github/docs/3333333333333333333333333333333333333333/LICENSE", path: spec/graphql.licence.txt, sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 =>

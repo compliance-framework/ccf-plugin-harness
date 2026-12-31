@@ -21,7 +21,7 @@ const (
 
 func model(t *testing.T, text string) *smithy {
 	t.Helper()
-	v, err := readVersion([]byte(text))
+	v, err := read([]byte(text))
 	m, ok := v.(*smithy)
 	if err != nil || !ok {
 		t.Fatalf("%v, %T", err, v)
@@ -165,10 +165,6 @@ func TestModelsThatAreRefused(t *testing.T) {
 		if _, ok := errors.AsType[*UnreadableError](err); !ok || !strings.HasPrefix(err.Error(), "the newer version: ") || !strings.Contains(err.Error(), tc[1]) {
 			t.Errorf("%s: got %v, want %q", name, err, tc[1])
 		}
-	}
-	// Nothing but the comparison reads a model.
-	if _, err := Derive([]byte(small(smallService+","+smallGet)), nil, ""); err == nil || !strings.Contains(err.Error(), "harness spec diff compares two versions of one, and nothing else reads it yet") {
-		t.Errorf("got %v", err)
 	}
 }
 

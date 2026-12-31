@@ -21,11 +21,11 @@ func TestDiffOfManyOperationsHasAnEnd(t *testing.T) {
 		return text
 	}
 	try := func(from, to string) (*budget, error) {
-		a, err := readVersion([]byte(from))
+		a, err := read([]byte(from))
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := readVersion([]byte(to))
+		b, err := read([]byte(to))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,11 +41,11 @@ func TestDiffOfManyOperationsHasAnEnd(t *testing.T) {
 	}
 	// To tell two long rings apart that differ in one place takes a round for each step between them.
 	one := rings(300, 1, "string")
-	a, err := readVersion([]byte(one))
+	a, err := read([]byte(one))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := readVersion([]byte(strings.Replace(one, "type: string", "type: integer", 1)))
+	b, err := read([]byte(strings.Replace(one, "type: string", "type: integer", 1)))
 	if err != nil {
 		t.Fatal(err)
 	}

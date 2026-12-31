@@ -302,10 +302,11 @@ func TestPinProtobufRefuses(t *testing.T) {
 	}
 }
 
-// A specification of another format still has to say what the vendor's errors look like, before it is downloaded.
+// A specification of another format still has to say what the vendor's errors look like.
 func TestOnlyProtobufNeedsNoEnvelope(t *testing.T) {
-	tool, s, _ := depotTool(t, depotFiles(t), getCrate)
-	err := tool.Pin(context.Background(), s, &Source{Spec: "depot", URL: "https://example.com/openapi.yaml", Version: "1", Licence: "MIT"})
+	tool, s, w := depotTool(t, depotFiles(t), getCrate)
+	w["https://example.com/openapi.yaml"] = "openapi: 3.0.3\ninfo: { title: t, version: \"1\" }\npaths: { /a: { get: { operationId: " + getCrate + ", responses: { 200: { description: ok } } } } }\n"
+	err := tool.Pin(context.Background(), s, &Source{Spec: "depot", URL: "https://example.com/openapi.yaml", Version: "1", Licence: "Proprietary"})
 	if err == nil || !strings.Contains(err.Error(), "harness.yaml has no error envelope for depot") {
 		t.Errorf("got %v", err)
 	}

@@ -214,6 +214,9 @@ func (f *Folder) check() error {
 		if spec.Format == FormatGraphQL && op.Pagination != PaginationNone && op.Pagination != PaginationConnection {
 			add("%s: %s has the pagination %s, and the harness knows the pages of GraphQL by connections with first and after alone: write pagination: %s, and give the count of a list that is cut under fields in expect of its cases", at, op.ID, op.Pagination, PaginationNone)
 		}
+		if spec.Format == FormatSmithy && op.Pagination != PaginationNone && op.Pagination != PaginationCursor {
+			add("%s: %s has the pagination %s, and a Smithy model has %s or %s", at, op.ID, op.Pagination, PaginationCursor, PaginationNone)
+		}
 		if !routed[op.Spec] {
 			add("%s: %s has no route to the specification %s", at, ConfigFile, op.Spec)
 		} else if entry, ok := spec.Index.Operation(op.ID); ok && !slices.ContainsFunc(f.Config.Routes, func(r Route) bool { return r.Spec == op.Spec && r.LeadsTo(entry.Path) }) {
@@ -230,7 +233,7 @@ func (f *Folder) check() error {
 	}
 	f.checkRESTPaths(add)
 	for _, fault := range f.Scope.Faults {
-		if fault == FaultRateLimit && f.Config.RateLimit == nil && !f.onlyProtobuf() {
+		if fault == FaultRateLimit && f.Config.RateLimit == nil && !f.limitsAreKnown() {
 			add("%s: rateLimit is missing, and the scope lists the fault %s", ConfigFile, fault)
 		}
 	}

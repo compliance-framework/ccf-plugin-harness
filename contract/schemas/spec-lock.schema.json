@@ -33,7 +33,11 @@
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
             "maxLength": 63
           },
-          "format": {"description": "What the file is written in", "type": "string", "enum": ["openapi", "graphql", "protobuf"]},
+          "format": {
+            "description": "What the file is written in",
+            "type": "string",
+            "enum": ["openapi", "graphql", "protobuf", "smithy"]
+          },
           "version": {"description": "As the vendor names it", "type": "string", "pattern": "^[^\\n\\r]+$", "maxLength": 1000},
           "source": {
             "description": "Where the full file is from",

@@ -60,7 +60,7 @@ func newCodec(folder *contract.Folder, id string) (codec.Codec, error) {
 	case contract.FormatProtobuf:
 		return protobuf.New(folder, id)
 	default:
-		return nil, fmt.Errorf("the specification %s has the format %s, which harness does not read yet", id, format)
+		return nil, fmt.Errorf("the specification %s: %w", id, contract.NotBuilt("a codec for the format "+format))
 	}
 }
 
