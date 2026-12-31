@@ -163,14 +163,14 @@ paths:
 func TestDeriveRefuses(t *testing.T) {
 	data := string(testdata(t, "example.json"))
 	for want, change := range map[string][2]string{
-		`the reference "other.json#/a" leaves the document`:                 {`"#/components/schemas/organization" }`, `"other.json#/a" }`},
-		`the reference "https://example.com/a" leaves the document`:         {`"#/components/parameters/org"`, `"https://example.com/a"`},
-		`"#/paths/~1status/get" is to something that is not a component`:    {`"#/components/schemas/organization" }`, `"#/paths/~1status/get" }`},
-		"#/components/schemas/none does not exist":                          {`"#/components/schemas/folder"`, `"#/components/schemas/none"`},
-		"#/components/schemas/part/properties/none does not exist":          {"properties/inner", "properties/none"},
-		"GET /repos/{repo}/contents/{path} have one id, orgs/get":           {`"repos/get-content"`, `"orgs/get"`},
-		"the schema of the error envelope: " + envelope + " does not exist": {`"error": { "type": "object"`, `"problem": { "type": "object"`},
-		"the subset is not a valid OpenAPI document":                        {`"in": "path", "required": true, "schema"`, `"in": "path", "required": false, "schema"`},
+		`the reference "other.json#/a" leaves the document`:                                                    {`"#/components/schemas/organization" }`, `"other.json#/a" }`},
+		`the reference "https://example.com/a" leaves the document`:                                            {`"#/components/parameters/org"`, `"https://example.com/a"`},
+		`"#/paths/~1status/get" is to something that is not a component`:                                       {`"#/components/schemas/organization" }`, `"#/paths/~1status/get" }`},
+		"#/components/schemas/none does not exist":                                                             {`"#/components/schemas/folder"`, `"#/components/schemas/none"`},
+		"#/components/schemas/part/properties/none does not exist":                                             {"properties/inner", "properties/none"},
+		"orgs/get is not in the specification. Like it are GET /orgs/{org}, GET /repos/{repo}/contents/{path}": {`"repos/get-content"`, `"orgs/get"`},
+		"the schema of the error envelope: " + envelope + " does not exist":                                    {`"error": { "type": "object"`, `"problem": { "type": "object"`},
+		"the subset is not a valid OpenAPI document":                                                           {`"in": "path", "required": true, "schema"`, `"in": "path", "required": false, "schema"`},
 		"is not OpenAPI 3": {`"openapi": "3.0.3"`, `"x-openapi": "3.0.3"`},
 		"the specification is Swagger 2.0, and harness reads OpenAPI 3: convert it":                   {`"openapi": "3.0.3"`, `"swagger": "2.0"`},
 		"leaves the document, and harness reads one file: bundle the specification into one, keep it": {`"#/components/schemas/organization" }`, `"other.json#/a" }`},
@@ -188,6 +188,28 @@ func TestDeriveRefuses(t *testing.T) {
 	_, err := Derive([]byte(data), scoped("orgs/sso"), envelope)
 	if unknown, ok := errors.AsType[*UnknownOperationError](err); !ok || unknown.ID != "orgs/sso" {
 		t.Errorf("an operation that is not there gives %v", err)
+	}
+}
+
+// Nobody can say which operation is meant by an id that two have, so each goes by its method and path, also in the subset.
+func TestDeriveOfAnIDThatSeveralHave(t *testing.T) {
+	get := func(id string) string {
+		return `{"get": {"operationId": "` + id + `", "responses": {"200": {"description": "ok"}}}}`
+	}
+	data := `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {"/a": ` + get("list") + `, "/b": ` + get("list") + `, "/c": ` + get("other") + `}}`
+	derived, err := Derive([]byte(data), scoped("GET /b", "other"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subset := derived.Subset
+	if text := string(subset); strings.Contains(text, `"list"`) || !strings.Contains(text, `"/b"`) || !strings.Contains(text, `"other"`) || strings.Contains(text, `"/a"`) {
+		t.Errorf("the subset is %s", text)
+	}
+	if again, err := Derive(subset, scoped("GET /b", "other"), ""); err != nil || string(again.Subset) != string(subset) {
+		t.Errorf("the subset of the subset is %+v, %v", again, err)
+	}
+	if _, err := Derive([]byte(strings.Replace(data, `"other"`, `"GET /a"`, 1)), scoped("GET /b"), ""); err == nil || !strings.Contains(err.Error(), "GET /a and GET /c have one id, GET /a") {
+		t.Errorf("an id that is the method and path of another gives %v", err)
 	}
 }
 

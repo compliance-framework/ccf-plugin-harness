@@ -73,6 +73,7 @@ func TestCheckPlan(t *testing.T) {
 		"a field that the list's items lack":    {field("teams[].secrecy", "teams/list"), "teams[].secrecy: the answer of teams/list does not have it"},
 		"a field in one branch":                 {field("c[].configuration.dependabot_alerts", configurations), ""},
 		"a field in no branch":                  {field("c[].configuration.other", configurations), "c[].configuration.other: the answer of " + configurations},
+		"a wrong name deeper down":              {field("orgs[].settings.logon", "orgs/get"), "orgs[].settings.logon: the answer of orgs/get does not have it"},
 		"a state that the plugin makes":         {field("collection_status.anything", "teams/list"), ""},
 		"a field of items that are not defined": {field("members[].anything", "orgs/list-members"), ""},
 		"a field from two operations": {func(p *Plan) {
@@ -83,6 +84,26 @@ func TestCheckPlan(t *testing.T) {
 		p := checkable(t)
 		tc.change(&p)
 		isMismatch(t, name, d.CheckPlan(context.Background(), p, nothing), tc.want)
+	}
+}
+
+// A plugin can put an answer deeper into its input. The check says so, since a wrong name would look the same.
+func TestCheckPlanOfAnswersThatThePluginNests(t *testing.T) {
+	d := &Downloader{Transport: web{orgsURL: string(testdata(t, "orgs.yaml"))}}
+	for path, want := range map[string]string{
+		"settings.login":              "",
+		"orgs[].settings.login":       "orgs[].settings.login: the answer of orgs/get has login, and not below settings. That is right when",
+		"fleet.orgs[].settings.login": "fleet.orgs[].settings.login: the answer of orgs/get has login, and not below orgs[].settings. That is right when",
+	} {
+		p := checkable(t)
+		p.Subjects[0].Fields = append(p.Subjects[0].Fields, contract.InputField{Path: path, From: []string{"orgs/get"}})
+		var notes []string
+		if err := d.CheckPlan(context.Background(), p, func(text string) { notes = append(notes, text) }); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+		if got := strings.Join(notes, "\n"); (want == "") == strings.Contains(got, path) || !strings.Contains(got, want) {
+			t.Errorf("%s: the notes are %q, want %q", path, got, want)
+		}
 	}
 }
 

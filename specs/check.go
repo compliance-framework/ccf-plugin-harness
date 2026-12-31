@@ -1,6 +1,7 @@
 package specs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -118,8 +119,10 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 			}
 			from := operations[field.From[0]]
 			if p, isProtobuf := docs[from.Spec].(*protobuf); isProtobuf && p.Method(from.ID) != nil {
-				if err := p.answers(from.ID, rest); err != nil {
+				if own, err := nested(rest, func(_, rest string) error { return p.answers(from.ID, rest) }); err != nil {
 					add("subject %s: %s: %v", subject.Type, field.Path, err)
+				} else if own != "" {
+					note(ownNames(subject.Type, field.Path, from.ID, own))
 				}
 				continue
 			}
@@ -134,8 +137,10 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 			if silent[op.ID] {
 				continue // harness.yaml describes it, and there is none yet
 			}
-			if err := doc.answers(op, first, rest); err != nil {
+			if own, err := nested(rest, func(name, rest string) error { return doc.answers(op, cmp.Or(name, first), rest) }); err != nil {
 				add("subject %s: %s: %v", subject.Type, field.Path, err)
+			} else if own != "" {
+				note(ownNames(subject.Type, field.Path, op.ID, own))
 			}
 		}
 	}
@@ -143,6 +148,31 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 		return &MismatchError{Problems: problems}
 	}
 	return nil
+}
+
+// nested looks for a field in an answer that a plugin can have put deeper into its input, as the workflows of a project below
+// projects[]. The steps above it are the plugin's own then. look gets the name that the plugin has for the answer, or nothing for the
+// first step of the path, and the path in the answer. own is the name that it was found below, and empty when that is the first step.
+func nested(rest string, look func(name, rest string) error) (own string, err error) {
+	if err = look("", rest); !errors.Is(err, errNoField) {
+		return "", err
+	}
+	steps := strings.Split(rest, ".")
+	for i := range len(steps) - 1 {
+		again := look(steps[i], strings.Join(steps[i+1:], "."))
+		if again == nil {
+			return strings.Join(steps[:i+1], "."), nil
+		}
+		if !errors.Is(again, errNoField) {
+			return "", again
+		}
+	}
+	return "", err
+}
+
+func ownNames(subject, path, id, own string) string {
+	first, _, _ := strings.Cut(path, ".")
+	return fmt.Sprintf("subject %s: %s: the answer of %s has %s, and not below %s. That is right when the plugin puts the answer there itself, and else a wrong name", subject, path, id, strings.TrimPrefix(path, first+"."+own+"."), own)
 }
 
 func (d *openAPI) format() string { return contract.FormatOpenAPI }

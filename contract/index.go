@@ -24,7 +24,7 @@ type Index struct {
 
 // IndexOperation is one operation of an OpenAPI specification, or one method of a service in a .proto file.
 type IndexOperation struct {
-	ID           string   `json:"id" rule:"text" doc:"The operationId, or the method and the path when it has none; for protobuf <package>.<Service>/<Method>"`
+	ID           string   `json:"id" rule:"text" doc:"The operationId, or the method and the path when it has none or shares it with another operation; for protobuf <package>.<Service>/<Method>"`
 	Method       string   `json:"method" enum:"GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE" doc:"The HTTP method; for protobuf it is POST"`
 	Path         string   `json:"path" rule:"text" doc:"The path's template"`
 	MultiSegment []string `json:"multiSegment,omitempty" list:"unique" doc:"The path parameters that can hold a /"`
