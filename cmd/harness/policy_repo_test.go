@@ -187,6 +187,19 @@ func TestPolicyTestWithTheAgent(t *testing.T) {
 	if list := kept(); len(list) > 0 {
 		t.Errorf("it left %v", list)
 	}
+	// What the policies need in the plugin's configuration comes from their repo: here an organization that the scenarios are not about.
+	needs := "apiVersion: harness.ccf.dev/v1alpha1\nkind: PolicyPlugin\nversion: v1.0.0\nconfig: { organizations: %s }\n"
+	writeText(t, filepath.Join(repo, contract.PolicyPluginFile), fmt.Sprintf(needs, "other-org"), 0o600)
+	if code, said = test("--out", t.TempDir()); code == 0 || strings.Contains(said, "fail.yaml: org_settings_reviewed is not-satisfied") {
+		t.Errorf("without its organization: exit code %d with %s", code, said)
+	}
+	writeText(t, filepath.Join(repo, contract.PolicyPluginFile), fmt.Sprintf(needs, `"other-org,example-org"`), 0o600)
+	if code, said = test(); code != 0 {
+		t.Errorf("with its organization: exit code %d with %s", code, said)
+	}
+	if err := os.Remove(filepath.Join(repo, contract.PolicyPluginFile)); err != nil {
+		t.Fatal(err)
+	}
 	// A policy that reads a field which the plugin does not send.
 	replaceIn(t, filepath.Join(repo, "policies/org_settings_reviewed.rego"), "input.updated_at", "input.updated")
 	code, said = test("--log-level", "debug")

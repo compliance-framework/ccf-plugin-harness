@@ -335,7 +335,7 @@ func (p *policyRepo) test(ctx context.Context, private, out, agent string, level
 			args = append(args, filepath.Join(p.dir, filepath.FromSlash(file)))
 		}
 		e := p.env
-		e.ctx, e.namesFrom, e.otherStatuses = ctx, p.dir, true
+		e.ctx, e.namesFrom, e.over, e.otherStatuses = ctx, p.dir, p.repo.Plugin, true
 		err := runPolicyCheck(e, args)
 		if err != nil && err.Error() != "" {
 			fmt.Fprintln(p.stderr, "harness:", err)

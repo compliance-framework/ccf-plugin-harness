@@ -1,6 +1,7 @@
 package policyrepo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -288,6 +289,32 @@ func TestRunOf(t *testing.T) {
 		if run.Name != tc.run || (err != nil) != (tc.run == "") {
 			t.Errorf("%+v gives %q, %v", tc, run.Name, err)
 		}
+	}
+}
+
+func TestRunOfTakesWhatThePoliciesNeed(t *testing.T) {
+	config := &contract.PluginE2E{Runs: []contract.PluginRun{{Name: "token", Config: map[string]string{"base_url": "${EMU_URL}", "policy_input": "{}", "depth": "1"}}}}
+	for name, tc := range map[string]struct {
+		own  map[string]string
+		want string // the configuration, or the error
+	}{
+		"nothing":           {nil, "map[base_url:${EMU_URL} depth:1 policy_input:{}]"},
+		"in place of a key": {map[string]string{"policy_input": `{"min": 2}`}, `map[base_url:${EMU_URL} depth:1 policy_input:{"min": 2}]`},
+		"another key":       {map[string]string{"limits": "2"}, "map[base_url:${EMU_URL} depth:1 limits:2 policy_input:{}]"},
+		"the address":       {map[string]string{"base_url": "https://api.example.com"}, "scenarios/plugin.yaml: config.base_url: the run token of the plugin's e2e/plugin.yaml has the emulator's address"},
+		"one that is alike": {map[string]string{"policy-input": "{}"}, "scenarios/plugin.yaml: config: policy_input and policy-input differ only in - and _"},
+	} {
+		run, err := (&Repo{Plugin: &contract.PolicyPlugin{Config: tc.own}}).RunOf("mfa", config)
+		got := fmt.Sprint(run.Config)
+		if err != nil {
+			got = err.Error()
+		}
+		if !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s gives %s, want %s", name, got, tc.want)
+		}
+	}
+	if got := fmt.Sprint(config.Runs[0].Config); got != "map[base_url:${EMU_URL} depth:1 policy_input:{}]" {
+		t.Errorf("the plugin's own is now %s", got)
 	}
 }
 

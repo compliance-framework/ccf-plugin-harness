@@ -339,6 +339,10 @@ func (r *Repo) RunOf(id string, config *contract.PluginE2E) (contract.PluginRun,
 	}
 	for _, run := range config.Runs {
 		if (name == "" || run.Name == name) && !slices.Contains(run.Without, id) {
+			run, err := r.Plugin.Configure(run)
+			if err != nil {
+				return run, fmt.Errorf("%s: %w", contract.PolicyPluginFile, err)
+			}
 			return run, nil
 		}
 	}

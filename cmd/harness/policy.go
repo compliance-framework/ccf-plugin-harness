@@ -158,15 +158,16 @@ func (c *policyCheck) readConfig(file, name string) error {
 	if err != nil {
 		return err
 	}
-	c.run = config.Runs[0]
-	if name == "" {
-		return nil
+	i := 0
+	if name != "" {
+		i = slices.IndexFunc(config.Runs, func(r contract.PluginRun) bool { return r.Name == name })
 	}
-	i := slices.IndexFunc(config.Runs, func(r contract.PluginRun) bool { return r.Name == name })
 	if i < 0 {
 		return usagef("policy check: %s has no run %s", file, name)
 	}
-	c.run = config.Runs[i]
+	if c.run, err = c.over.Configure(config.Runs[i]); err != nil {
+		return usagef("policy check: %s: %w", contract.PolicyPluginFile, err)
+	}
 	return nil
 }
 
