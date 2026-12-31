@@ -228,11 +228,12 @@ func (c *Codec) checkPage(f *findings, op *operation, req *codec.Request, resp *
 	}
 }
 
-// pageSize is the size a request asks for, or that the specification gives when it does not.
+// pageSize is the size a request asks for, or that the specification gives when it does not. One below 1 asks for none, as it does
+// for the kit and for the APIs of Google, which give it their default.
 func (c *Codec) pageSize(op *operation, rawQuery string) (int, bool) {
 	paging := c.Paging(op.ID)
 	query, _ := url.ParseQuery(rawQuery)
-	if n, err := strconv.Atoi(query.Get(paging.Size)); err == nil && paging.Size != "" {
+	if n, err := strconv.Atoi(query.Get(paging.Size)); err == nil && n > 0 && paging.Size != "" {
 		return n, true
 	}
 	return paging.Default, paging.Default > 0
