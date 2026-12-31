@@ -1,0 +1,10 @@
+# The other region, which has one locker and no tags.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+region: eu-west-1
+operations:
+  ListLockers:
+    expect: { resource: locker, parent: eu-west-1 }
+  ListTagsForLocker:
+    params: { id: { arn: "arn:aws:locker:eu-west-1:123456789012:locker/far" } }
+    expect: { resource: tag, parent: "eu-west-1/arn:aws:locker:eu-west-1:123456789012:locker/far", empty: true }

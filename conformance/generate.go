@@ -28,10 +28,13 @@ func (d *driver[C]) statusCases(op contract.ScopeOperation, written contract.Ope
 		if status == http.StatusUnauthorized || status == http.StatusNotFound && len(written.NotFound) > 0 || d.isAsked(op.ID, status) {
 			continue
 		}
-		c := d.refused(op, op.ID+"/error/"+strconv.Itoa(status), status, written.Params, []contract.Fault{{Kind: "status", Op: op.ID, Status: status}}, false)
-		if status == http.StatusNotFound {
-			judge := c.judge
-			c.judge = func(o *outcome) string {
+		cases := d.playedCases(op, status, written.Params)
+		for i := range cases {
+			if status != http.StatusNotFound {
+				break
+			}
+			judge := cases[i].judge
+			cases[i].judge = func(o *outcome) string {
 				switch {
 				case !d.isAnswer(op.ID, status):
 					o.notes = append(o.notes, "the 404 was played: without notFound in cases.yaml the handler is never asked for something that is not there")
@@ -41,7 +44,27 @@ func (d *driver[C]) statusCases(op contract.ScopeOperation, written contract.Ope
 				return judge(o)
 			}
 		}
-		out = append(out, c)
+		out = append(out, cases...)
+	}
+	return out
+}
+
+// playedCases play a status as a fault. AWS can have several errors for one, and then each has a case.
+func (d *driver[C]) playedCases(op contract.ScopeOperation, status int, params map[string]any) (out []testCase) {
+	id, codes := op.ID+"/error/"+strconv.Itoa(status), []string{""}
+	if c := d.aws[op.Spec]; c != nil {
+		if codes = c.Codes(op.ID, status); len(codes) == 0 {
+			return []testCase{{id: id, op: op.ID, run: func(context.Context, *caller) error { return nil }, judge: func(*outcome) string {
+				return fmt.Sprintf("the plan has the status %d for %s, and the model has no error of it that means this: correct errors of the operation in the plan", status, op.ID)
+			}}}
+		}
+	}
+	for _, code := range codes {
+		one := id
+		if code != "" {
+			one += "/" + code
+		}
+		out = append(out, d.refused(op, one, status, params, []contract.Fault{{Kind: "status", Op: op.ID, Status: status, Code: code}}, false))
 	}
 	return out
 }
@@ -63,7 +86,7 @@ func (d *driver[C]) scopeFaults(op string) []contract.Fault {
 		switch kind {
 		case contract.FaultRateLimit:
 			out = append(out, contract.Fault{Kind: kind, Op: op, Times: 1, ResetIn: "1s"})
-			if limits := d.folder.Config.RateLimit; limits != nil && limits.Secondary != nil && d.protos[scoped.Spec] == nil { // which has a form over HTTP only
+			if limits := d.folder.Config.RateLimit; limits != nil && limits.Secondary != nil && d.protos[scoped.Spec] == nil && d.aws[scoped.Spec] == nil { // which has a form over HTTP only
 				out = append(out, contract.Fault{Kind: "secondary-rate-limit", Op: op, Times: 1, RetryAfter: "1s"})
 			}
 		case contract.FaultServerError:
@@ -148,7 +171,7 @@ func (d *driver[C]) requestsWith(op string, p openapi.Param, params map[string]a
 	for _, value := range p.Valid {
 		out = append(out, with(params, p, value))
 	}
-	for _, file := range d.files {
+	for _, file := range d.near() {
 		value, there := file.Operations[op].Params[p.Name]
 		if there && !slices.ContainsFunc(p.Valid, func(v any) bool { return equalValue(v, value) }) {
 			out = append(out, file.Operations[op].Params)
@@ -169,7 +192,7 @@ func (d *driver[C]) untried(codec specification, op contract.ScopeOperation) []s
 		written := slices.ContainsFunc(d.files, func(f caseFile) bool { return f.Operations[op.ID].Has(name) })
 		return isQuery && (written || d.isPage(op, name) || d.isUnchecked(op.ID, name))
 	})
-	if d.codecs[op.Spec] == nil {
+	if d.codecs[op.Spec] == nil || d.aws[op.Spec] != nil {
 		for i := range out {
 			out[i] = strings.TrimPrefix(out[i], "query/") // an argument, or a field of a message, is in no query of an address
 		}
@@ -372,7 +395,7 @@ var errNoCall error = ownError("the client made no call")
 // withoutIt pairs each written request that has a parameter with the same one without it.
 func (d *driver[C]) withoutIt(op, name string) [][2]contract.OperationCases {
 	var out [][2]contract.OperationCases
-	for _, file := range d.files {
+	for _, file := range d.near() {
 		written := file.Operations[op]
 		if _, there := written.Params[name]; there && written.Expect != nil {
 			without := maps.Clone(written.Params)
@@ -387,9 +410,10 @@ func (d *driver[C]) withoutIt(op, name string) [][2]contract.OperationCases {
 // things. In everything else they agree, or else that could make the difference, an optional filter too.
 func (d *driver[C]) withAnother(op, name string) [][2]contract.OperationCases {
 	var out [][2]contract.OperationCases
-	for i, file := range d.files {
+	files := d.near()
+	for i, file := range files {
 		a := file.Operations[op]
-		for _, other := range d.files[:i] {
+		for _, other := range files[:i] {
 			b := other.Operations[op]
 			if a.Expect == nil || b.Expect == nil || a.Expect.Empty && b.Expect.Empty || reflect.DeepEqual(a.Expect, b.Expect) {
 				continue
@@ -548,6 +572,10 @@ func (d *driver[C]) effects() (missing []contract.CaseResult, unchecked []contra
 				fail(p.Name, "the binding reads it, and no case with an expect shows its effect: give it a value in the params of a case, or list it under unchecked with the reason")
 			}
 		}
+		if reason, isListed := listed[contract.SignedRegion]; isListed && d.aws[op.Spec] != nil {
+			unchecked = append(unchecked, contract.UncheckedParam{Op: op.ID, Param: contract.SignedRegion, Reason: reason})
+			delete(listed, contract.SignedRegion)
+		}
 		for _, name := range slices.Sorted(maps.Keys(listed)) {
 			fail(name, "it is listed as unchecked, and the operation has no such parameter")
 		}
@@ -617,7 +645,7 @@ func (d *driver[C]) planned(r *contract.Record, f contract.Finding) bool {
 	if d.takesJWTsOnly() && r.Case == r.Op+"/error/401" {
 		return f.Kind == contract.ReqAuthShape && f.At == "header/authorization"
 	}
-	if op, _ := d.folder.Scope.Operation(r.Op); d.protos[op.Spec] != nil {
+	if op, _ := d.folder.Scope.Operation(r.Op); d.protos[op.Spec] != nil || d.aws[op.Spec] != nil {
 		return isInvalid(r, f)
 	}
 	return strings.HasPrefix(r.Case, r.Op+"/invalid/") && (f.Kind == contract.ReqParamInvalid || f.Kind == contract.ReqVariableInvalid)

@@ -6,4 +6,5 @@ requiredResponseHeaders: []
 undeclaredParams: []
 resources:
   - { name: region, key: [name] }
-  - { name: locker, schema: com.example.locker#Locker, key: [lockerArn], parent: region, own: [tags] }
+  - { name: locker, schema: com.example.locker#Locker, key: [lockerArn], parent: region }
+  - { name: tag, schema: com.example.locker#Tag, key: [key], parent: locker }

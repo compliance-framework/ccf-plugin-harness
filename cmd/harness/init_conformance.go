@@ -20,6 +20,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/protobuf"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/smithy"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/scaffold"
 )
@@ -189,6 +190,7 @@ func whole(v any) any {
 func proposalOf(folder *contract.Folder) ([]byte, error) {
 	all := map[string]proposed{}
 	var fields []string
+	madeUp := false
 	for id, spec := range folder.Specs {
 		var from interface {
 			Example(id string) (object map[string]any, repairs []string, ok bool)
@@ -199,6 +201,11 @@ func proposalOf(folder *contract.Folder) ([]byte, error) {
 			from, err = openapi.New(folder, id)
 		case contract.FormatProtobuf:
 			from, err = protobuf.New(folder, id)
+		case contract.FormatSmithy:
+			var c *smithy.Codec
+			if c, err = smithy.New(folder, id); err == nil {
+				from, madeUp = c, true
+			}
 		default:
 			for _, op := range folder.Scope.Operations {
 				if op.Spec == id {
@@ -228,6 +235,9 @@ func proposalOf(folder *contract.Folder) ([]byte, error) {
 `)
 	if folder.UsesProtobuf() {
 		out.WriteString("# A .proto file has no examples, so the values of its messages are made up.\n")
+	}
+	if madeUp {
+		out.WriteString("# For AWS the objects are made of the shapes of its model, and their values are made up.\n")
 	}
 	out.WriteString(`# repairs says what did not fit the schema and was changed. Look at every value: change the names to made-up
 # ones such as example-org, and write numbers and node ids as { $id: ... }.

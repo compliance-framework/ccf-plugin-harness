@@ -96,7 +96,7 @@ func (l *link) check(routes hostmap.Map, client *url.URL) {
 
 // followLinks calls every link of the first page once, as it stands.
 func (d *driver[C]) followLinks(ctx context.Context, c *caller, op contract.ScopeOperation, expect *contract.CaseExpect) ([]*link, error) {
-	if d.protos[op.Spec] != nil { // its next page is a token, and a token can look like an address
+	if d.protos[op.Spec] != nil || d.aws[op.Spec] != nil { // its next page is a token, and a token can look like an address
 		return nil, nil
 	}
 	routes, err := hostmap.New(d.folder)

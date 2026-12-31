@@ -1,0 +1,6 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  ListLockers:
+    params: { filter: { sealed: true } }
+    expect: { resource: locker, parent: us-east-1, where: { state: CLOSED } }

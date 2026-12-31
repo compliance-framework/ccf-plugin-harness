@@ -84,6 +84,7 @@ type view struct {
 	RateLimit                   bool
 	Basic                       bool
 	Signs                       bool      // the scope has jwt-bearer
+	AWS                         bool      // and sigv4
 	JWTToWrite                  bool      // nobody knows the token address yet
 	Envelope                    *Envelope // the only one, which goes for every specification; nil: each has its own
 }
@@ -94,6 +95,7 @@ func (e Emulator) view() view {
 	alone := len(e.Routes) > 0 && !slices.ContainsFunc(e.Routes, func(r Route) bool { return !r.OwnPaths && !r.OwnErrors })
 	v.RateLimit = v.RateLimit && !alone // the protocol has one form for it
 	v.Signs = slices.Contains(e.Scope.Auth, contract.AuthJWTBearer)
+	v.AWS = slices.Contains(e.Scope.Auth, contract.AuthSigV4)
 	v.JWTToWrite = e.JWTBearer != nil && e.JWTBearer.TokenURL == contract.TokenURLToWrite
 	switch {
 	case alone:

@@ -115,6 +115,7 @@ type Stack struct {
 	Engine string `json:"engine,omitempty"` // its name
 
 	engine Engine
+	aws    contract.CredsAWS // of the emulator, for the agent; empty when it has none
 }
 
 // NotUpError says that there is no stack to work with. It is exit code 3.
@@ -367,7 +368,7 @@ const agentPrefix = ContainerPrefix + "agent-"
 
 // RunAgent runs the agent once with a configuration, a file on this machine, and returns when it has ended. What it prints
 // goes to log. The container has the key of the agent as CCF_API_AUTH_CLIENT_ID and CCF_API_AUTH_CLIENT_SECRET, and its
-// HTTPS_PROXY, HTTP_PROXY, NO_PROXY and SSL_CERT_FILE lead to the proxy.
+// HTTPS_PROXY, HTTP_PROXY, NO_PROXY and SSL_CERT_FILE lead to the proxy, as do the variables of AWS's libraries.
 //
 // The exit code is the agent's. err is only for an agent that did not run, or that ctx ended. The container is gone when
 // this returns, in every case.
@@ -377,6 +378,9 @@ func (s *Stack) RunAgent(ctx context.Context, configFile string, log io.Writer) 
 	}
 	if info, err := os.Stat(configFile); err != nil || !info.Mode().IsRegular() { // docker would make a folder of that name
 		return 0, fmt.Errorf("the configuration of the agent, %s, is not a file", configFile)
+	}
+	if err := s.readAWS(); err != nil {
+		return 0, err
 	}
 	s.Unused = false
 	if err := s.save(); err != nil {
@@ -389,6 +393,24 @@ func (s *Stack) RunAgent(ctx context.Context, configFile string, log io.Writer) 
 		err = errors.Join(err, s.engine.removeAgent(ctx, name))
 	}()
 	return s.engine.agent(ctx, s, name, configFile, log)
+}
+
+// readAWS reads the key with which a client of AWS signs. Its library takes it from the environment, and not from the plugin's
+// configuration.
+func (s *Stack) readAWS() error {
+	s.aws = contract.CredsAWS{}
+	data, err := files.Read(os.DirFS(filepath.Dir(s.CredsFile())), filepath.Base(s.CredsFile()))
+	if errors.Is(err, fs.ErrNotExist) { // the emulator writes none
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	creds := struct{ AWS *contract.CredsAWS }{&s.aws}
+	if json.Unmarshal(data, &creds) != nil { // the error can hold a part of the file
+		return fmt.Errorf("%s is not JSON", s.CredsFile())
+	}
+	return nil
 }
 
 // save writes stack.json, which only its owner can read.
@@ -405,7 +427,8 @@ func (s *Stack) values() map[string]string {
 	set, out := s.Settings, map[string]string{}
 	for name, value := range map[string]string{"START": set.Start, "DIR": s.Dir(), "USER": set.User, "EMULATOR_IMAGE": set.EmulatorImage, "HARNESS_IMAGE": set.HarnessImage, "API_IMAGE": set.APIImage,
 		"AGENT_IMAGE": set.AgentImage, "LOG_LEVEL": set.LogLevel, "RUN": cmp.Or(set.Run, "-"), "MODE": cmp.Or(set.Mode, proxy.ModeEndpoint), "DATABASE_PASSWORD": cmp.Or(set.DatabasePassword, "-"), "JWT_SECRET": cmp.Or(set.JWTSecret, "-"),
-		"AGENT_CLIENT_ID": s.Agent.ClientID, "AGENT_CLIENT_SECRET": s.Agent.ClientSecret, "EMULATOR_ARGS": EmulatorArgs(set.LogLevel)} {
+		"AGENT_CLIENT_ID": s.Agent.ClientID, "AGENT_CLIENT_SECRET": s.Agent.ClientSecret, "EMULATOR_ARGS": EmulatorArgs(set.LogLevel),
+		"AWS_ACCESS_KEY_ID": s.aws.AccessKeyID, "AWS_SECRET_ACCESS_KEY": s.aws.SecretAccessKey} {
 		out["HARNESS_E2E_"+name] = value
 	}
 	return out
@@ -453,7 +476,7 @@ func (s *Stack) explain(err error, services ...string) error {
 
 // redact takes the secrets of the stack out of a text.
 func (s *Stack) redact(text string) string {
-	for _, secret := range []string{s.Admin.Password, s.Agent.ClientSecret, s.Settings.DatabasePassword, s.Settings.JWTSecret} {
+	for _, secret := range []string{s.Admin.Password, s.Agent.ClientSecret, s.Settings.DatabasePassword, s.Settings.JWTSecret, s.aws.SecretAccessKey} {
 		if secret != "" {
 			text = strings.ReplaceAll(text, secret, "[hidden]")
 		}

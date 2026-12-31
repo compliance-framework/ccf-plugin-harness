@@ -10,6 +10,7 @@ What the conformance driver makes its cases from, cases.yaml. The schema is [con
 |---|---|---|---|
 | `apiVersion` | `harness.ccf.dev/v1alpha1` | yes | The version of the format |
 | `kind` | `ConformanceCases` | yes | What the file is |
+| `region` | text |  | For a service of AWS: the region that the requests of this file are signed for. Without it that is us-east-1 |
 | `operations` | by name: object | yes | By the id of an operation: a valid request, and what the answer has to hold |
 | `operations.<name>.params` | object |  | A valid request. It can be left out for an operation that needs none |
 | `operations.<name>.expect` | object |  | The seeded objects that the answer has to hold |

@@ -1,6 +1,6 @@
 apiVersion: harness.ccf.dev/v1alpha1
 kind: Scenario
-metadata: { name: baseline, description: "Three certificates in one region and one in another" }
+metadata: { name: baseline, description: "Four certificates in one region and one in another" }
 clock: "2026-01-15T12:00:00Z"
 state:
   region:
@@ -21,11 +21,18 @@ state:
         DomainValidationOptions:
           - { DomainName: "near-{{n}}.example.com", ValidationMethod: DNS, ValidationStatus: SUCCESS, ResourceRecord: { Name: _a.example.com., Type: CNAME, Value: _b.example.com. } }
         Options: { CertificateTransparencyLoggingPreference: ENABLED }
-        tags: [{ Key: Owner, Value: example }]
+    - parent: us-east-1
+      object:
+        CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/curve"
+        DomainName: curve.example.com
+        Status: ISSUED
+        KeyAlgorithm: EC_prime256v1
     - parent: eu-west-1
       object:
         CertificateArn: "arn:aws:acm:eu-west-1:123456789012:certificate/far"
         DomainName: far.example.com
         Status: EXPIRED
         KeyAlgorithm: EC_prime256v1
-        tags: []
+  tag:
+    - { parent: "us-east-1/arn:aws:acm:us-east-1:123456789012:certificate/near-1", object: { Key: Owner, Value: example } }
+    - { parent: "us-east-1/arn:aws:acm:us-east-1:123456789012:certificate/near-1", object: { Key: Empty, Value: "" } }

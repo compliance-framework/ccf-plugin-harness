@@ -8,7 +8,6 @@ package smithy
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -245,22 +244,6 @@ func (c *Codec) Next(op string, req *codec.Request, resp *codec.Response) []stri
 		return c.Codec.Next(op, c.asked(op, req), good)
 	}
 	return nil
-}
-
-// Build writes the request of a scoped operation, with values in the plain form. It has no Base and no signature.
-func (c *Codec) Build(op string, params map[string]any) (*codec.Request, error) {
-	if _, err := c.Codec.Build(op, params); err != nil {
-		return nil, err
-	}
-	whole, err := json.Marshal(params)
-	if err != nil {
-		return nil, err
-	}
-	body, wrong := c.written(c.model.Operations[op].Input, whole)
-	if wrong != nil {
-		return nil, errors.New(op + ": " + wrong.at + ": " + wrong.rule)
-	}
-	return &codec.Request{Method: http.MethodPost, Path: "/", Header: http.Header{"Content-Type": {c.mediaType}, target: {c.model.Name + "." + op}}, Body: body}, nil
 }
 
 // View implements codec.Viewer. The status is what HTTP has for the error, see Meaning.

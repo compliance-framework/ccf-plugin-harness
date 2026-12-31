@@ -408,14 +408,25 @@
       },
       "type": "enum"
     },
-    "com.example.locker#Tags": {
-      "key": {
-        "target": "smithy.api#String"
+    "com.example.locker#Tag": {
+      "members": {
+        "key": {
+          "target": "smithy.api#String",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "value": {
+          "target": "smithy.api#String"
+        }
       },
-      "type": "map",
-      "value": {
-        "target": "smithy.api#String"
-      }
+      "type": "structure"
+    },
+    "com.example.locker#Tags": {
+      "member": {
+        "target": "com.example.locker#Tag"
+      },
+      "type": "list"
     },
     "com.example.locker#TagsNotFoundException": {
       "members": {

@@ -25,11 +25,13 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/protobuf"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/smithy"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/bench"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/grpcwire"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/sigv4"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
@@ -42,7 +44,8 @@ type driver[C any] struct {
 	codecs   map[string]*openapi.Codec // by specification
 	graphs   map[string]*graphql.Codec // the same for GraphQL
 	protos   map[string]*protobuf.Codec
-	calls    *http.Transport // for calls over gRPC without a client library
+	aws      map[string]*smithy.Codec // whose plain form is described in OpenAPI, so each has its place in codecs too
+	calls    *http.Transport          // for calls over gRPC without a client library
 	watch    watch
 	waits    waits
 	missed   map[tried]string // a client that does not reach the emulator, by the case that found it
@@ -76,7 +79,7 @@ func (f caseFile) path() string {
 }
 
 func newDriver[C any](ctx context.Context, s Suite[C], dir string, level report.Level) (*driver[C], error) {
-	d := &driver[C]{suite: s, dir: dir, level: level, limit: caseTime, codecs: map[string]*openapi.Codec{}, graphs: map[string]*graphql.Codec{}, protos: map[string]*protobuf.Codec{}, auth: map[string]Auth{}, used: map[string]map[string]bool{}, unmapped: map[string][]string{}, undeclared: map[string][]string{}, untriedOps: map[string]bool{}, waits: usualWaits, missed: map[tried]string{}}
+	d := &driver[C]{suite: s, dir: dir, level: level, limit: caseTime, codecs: map[string]*openapi.Codec{}, graphs: map[string]*graphql.Codec{}, protos: map[string]*protobuf.Codec{}, aws: map[string]*smithy.Codec{}, auth: map[string]Auth{}, used: map[string]map[string]bool{}, unmapped: map[string][]string{}, undeclared: map[string][]string{}, untriedOps: map[string]bool{}, waits: usualWaits, missed: map[tried]string{}}
 	var err error
 	if d.folder, err = contract.Open(s.Contract); err != nil {
 		return nil, err
@@ -89,6 +92,10 @@ func newDriver[C any](ctx context.Context, s Suite[C], dir string, level report.
 			d.graphs[id], err = graphql.New(d.folder, id)
 		case contract.FormatProtobuf:
 			d.protos[id], err = protobuf.New(d.folder, id)
+		case contract.FormatSmithy:
+			if d.aws[id], err = smithy.New(d.folder, id); err == nil {
+				d.codecs[id] = d.aws[id].Codec
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -97,7 +104,7 @@ func newDriver[C any](ctx context.Context, s Suite[C], dir string, level report.
 	if d.files, err = readCases(s.Cases); err != nil {
 		return nil, err
 	}
-	if err := errors.Join(d.checkParams(), d.checkAnswers()); err != nil {
+	if err := errors.Join(d.checkRegions(), d.checkParams(), d.checkAnswers()); err != nil {
 		return nil, err
 	}
 	d.spreadAnswers()
@@ -194,6 +201,8 @@ func (d *driver[C]) start(ctx context.Context) error {
 			if d.auth[kind], err = d.jwtAuth(); err != nil {
 				return err
 			}
+		case contract.AuthSigV4:
+			d.auth[kind] = Auth{Kind: kind, AccessKeyID: d.Creds.AWS.AccessKeyID, SecretAccessKey: d.Creds.AWS.SecretAccessKey, Region: contract.DefaultRegion}
 		default:
 			return fmt.Errorf("the driver has no credential of the kind %s", kind)
 		}
@@ -214,7 +223,7 @@ func (d *driver[C]) start(ctx context.Context) error {
 // wayOf is the way to sign in to an operation that a kind of auth belongs to.
 func (d *driver[C]) wayOf(op, kind string) contract.Way {
 	for _, way := range d.folder.SignIn.Ways(op) {
-		if kind == contract.AuthAPIKey && len(way.Keys) > 0 || kind == contract.AuthBasic && way.Basic || kind != contract.AuthAPIKey && kind != contract.AuthBasic && way.Token {
+		if kind == contract.AuthAPIKey && len(way.Keys) > 0 || kind == contract.AuthBasic && way.Basic || kind == contract.AuthSigV4 && way.Signed || kind != contract.AuthAPIKey && kind != contract.AuthBasic && way.Token {
 			return way
 		}
 	}
@@ -275,7 +284,8 @@ type transport struct {
 	op    string
 
 	proto   *protobuf.Codec // of the operation, in the same way
-	before  string          // what the addresses of its specification have before the vendor's path
+	aws     *smithy.Codec
+	before  string // what the addresses of its specification have before the vendor's path
 	rpc     http.RoundTripper
 	slashes bool        // the folder has a protobuf specification, whatever the operation is of
 	lost    atomic.Bool // a call over gRPC did not say which case it is of
@@ -329,7 +339,7 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		t.spoil(r, badToken)
 	}
 	var asked *codec.Request
-	if t.proto != nil || t.graph != nil && r.Method == http.MethodPost && r.Body != nil {
+	if t.proto != nil || t.aws != nil || t.graph != nil && r.Method == http.MethodPost && r.Body != nil {
 		asked = &codec.Request{Method: r.Method, Path: strings.TrimPrefix(r.URL.EscapedPath(), t.before), RawQuery: r.URL.RawQuery, Header: r.Header}
 		if r.Body != nil {
 			sent, err := io.ReadAll(r.Body)
@@ -355,6 +365,8 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	case asked == nil:
 	case t.graph != nil:
 		e.graphQL(t.graph, t.op, asked)
+	case t.aws != nil:
+		e.ofAWS(t.aws, asked, &codec.Response{Status: resp.StatusCode, Header: resp.Header, Body: body})
 	default:
 		e.message(t.proto, t.proto.Identify(asked).Op, asked, &codec.Response{Status: resp.StatusCode, Header: resp.Header, Body: body})
 	}
@@ -364,7 +376,11 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	e.op, e.seq = t.recorded(r, sent, e.status)
+	status := e.status
+	if t.aws != nil {
+		status = resp.StatusCode // which the proxy tells, and not what it means
+	}
+	e.op, e.seq = t.recorded(r, sent, status)
 	t.calls = append(t.calls, e)
 	return resp, nil
 }
@@ -372,6 +388,10 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 // spoil puts another credential in the place of the emulator's. The App's own JWT stays as it is: only the token
 // that it gets for it is spoiled.
 func (t *transport) spoil(r *http.Request, bad string) {
+	if t.aws != nil {
+		spoilSignature(r, bad)
+		return
+	}
 	user, password, isBasic := r.BasicAuth()
 	if _, token, _ := strings.Cut(r.Header.Get("Authorization"), " "); strings.HasPrefix(token, contract.TokenPrefix) || t.signs && jwt.Is(token) {
 		r.Header.Set("Authorization", "Bearer "+bad)
@@ -443,6 +463,9 @@ func (d *driver[C]) built(ctx context.Context, t *transport, auth Auth, op contr
 	}
 	if d.protos[op.Spec] != nil {
 		return d.rpc(ctx, t, auth, op, params)
+	}
+	if d.aws[op.Spec] != nil {
+		return d.signed(ctx, t, auth, op, params)
 	}
 	resp, err := d.send(ctx, t, auth, op, params)
 	if err != nil {
@@ -574,11 +597,14 @@ func (d *driver[C]) deliver(ctx context.Context, t *transport, auth Auth, op con
 		}
 		req.Header.Set(name, d.folder.SignIn.Keys[name]+auth.Keys[name])
 	}
+	if c := d.aws[op.Spec]; c != nil && way.Signed {
+		sigv4.Sign(sigv4.Request{Method: req.Method, Host: req.URL.Host, Path: req.URL.EscapedPath(), RawQuery: req.URL.RawQuery, Header: req.Header, Body: built.Body}, auth.AccessKeyID, auth.SecretAccessKey, auth.Region, c.Signing(), time.Now())
+	}
 	resp, err := t.RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode >= http.StatusBadRequest {
+	if resp.StatusCode >= http.StatusBadRequest && d.aws[op.Spec] == nil { // of which the code says more
 		return nil, statusError(resp.StatusCode)
 	}
 	return resp, nil

@@ -6,4 +6,5 @@ requiredResponseHeaders: []
 undeclaredParams: []
 resources:
   - { name: "region", key: ["name"] }
-  - { name: "certificate_detail", schema: "com.amazonaws.acm#CertificateDetail", key: ["CertificateArn"], parent: "region", own: ["tags"] }
+  - { name: "certificate_detail", schema: "com.amazonaws.acm#CertificateDetail", key: ["CertificateArn"], parent: "region" }
+  - { name: "tag", schema: "com.amazonaws.acm#Tag", key: ["Key"], parent: "certificate_detail" }

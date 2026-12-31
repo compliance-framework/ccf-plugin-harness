@@ -299,8 +299,45 @@ func TestBuild(t *testing.T) {
 	if string(r.Body) != `{"filter":{"sealed":true},"maxResults":5,"since":1768478400}` || c.Identify(r).Op != "ListLockers" {
 		t.Errorf("got %s", r.Body)
 	}
-	if _, err := c.Build("DescribeLocker", nil); err == nil {
-		t.Error("a required member can be left out")
+	if r, err = c.Build("DescribeLocker", map[string]any{"lockerArn": nil}); err != nil || string(r.Body) != "{}" {
+		t.Errorf("a wrong request is there to see what an emulator says to it: %v", err)
+	}
+	if _, err := c.Build("ListLockers", map[string]any{"since": "yesterday"}); err == nil || !strings.HasPrefix(err.Error(), "ListLockers: since ") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := c.Build("Other", nil); err == nil {
+		t.Error("an operation that is not in the scope has a request")
+	}
+}
+
+// What the conformance suite asks of a specification.
+func TestWhatAClientCanTry(t *testing.T) {
+	c := lockers(t)
+	if got := strings.Join(c.Misfit("DescribeLocker", nil), ", "); !strings.HasPrefix(got, "lockerArn: required") {
+		t.Errorf("got %s", got)
+	}
+	if got := c.Misfit("DescribeLocker", map[string]any{"lockerArn": arn}); got != nil {
+		t.Errorf("got %v", got)
+	}
+	if got := strings.Join(c.Misfit("ListLockers", map[string]any{"state": "AJAR"}), ", "); !strings.HasPrefix(got, "state: enum") {
+		t.Errorf("got %s", got)
+	}
+	if !c.Needs("DescribeLocker") || c.Needs("ListLockers") {
+		t.Error("only the first needs a member")
+	}
+	params := c.Params("DescribeLocker")
+	if len(params) != 1 || !params[0].Required || len(params[0].Invalid) == 0 || params[0].Invalid[0] != nil {
+		t.Errorf("got %+v", params)
+	}
+	r, _ := c.Build("ListLockers", map[string]any{"since": "2026-01-15T12:00:00Z"})
+	if v, was := c.Sent("ListLockers", r, "since"); !was || v != "2026-01-15T12:00:00Z" {
+		t.Errorf("got %v", v)
+	}
+	if got := c.Errors("DescribeLocker"); slices.Contains(got, 429) || !slices.Contains(got, 404) {
+		t.Errorf("got %v", got)
+	}
+	if !c.Declares("DescribeLocker", 403) || c.Declares("ListLockers", 404) || c.Declares("ListLockers", 204) {
+		t.Error("every operation can refuse, and only one names a locker")
 	}
 }
 
@@ -326,5 +363,34 @@ func TestObjects(t *testing.T) {
 	names := c.Names("DescribeLocker", 404)
 	if !names["Message"] || !names["__type"] || names["locker"] || !c.Names("DescribeLocker", 0)["lockerArn"] {
 		t.Errorf("got %v", names)
+	}
+}
+
+func TestExample(t *testing.T) {
+	c := lockers(t)
+	got, repairs, ok := c.Example("DescribeLocker")
+	locker, _ := got["locker"].(map[string]any)
+	if !ok || locker["state"] != "CLOSED" || locker["createdAt"] != "2026-01-10T08:00:00Z" || len(repairs) == 0 {
+		t.Fatalf("got %v, %v", got, repairs)
+	}
+	if wrong := c.CheckObject("com.example.locker#Locker", locker, nil); wrong != nil {
+		t.Errorf("it does not fit its shape: %v", wrong)
+	}
+	if got, _, _ := c.Example("ListLockers"); got["nextToken"] != nil || got["lockers"] == nil {
+		t.Errorf("there is no other page: %v", got)
+	}
+	if _, _, ok := c.Example("Other"); ok {
+		t.Error("an operation that is not in the scope has an example")
+	}
+}
+
+func TestATextForAPattern(t *testing.T) {
+	for _, pattern := range []string{"", `^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]{12}:acme-endpoint/[a-zA-Z0-9-]+$`, `^arn:aws(-[a-z]+)*:cloudfront::[0-9]{12}:key-value-store\/[0-9a-fA-F-]{36}$`, `^(role|user)-.$`, `^x?[^a-z]{2,3}$`} {
+		if text, ok := fitting(pattern, 2, 100); !ok {
+			t.Errorf("%s: got %q", pattern, text)
+		}
+	}
+	if _, ok := fitting("^a$", 5, 9); ok {
+		t.Error("nothing fits that")
 	}
 }

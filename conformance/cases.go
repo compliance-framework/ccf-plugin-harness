@@ -28,6 +28,7 @@ const caseTime = 30 * time.Second
 // testCase is one case. It runs first, and is judged when the run has ended and its records are written.
 type testCase struct {
 	id, op    string
+	region    string // that a client of AWS signs for; empty: that of cases.yaml
 	auth      string // the kind of credential; empty: the first of the scope, or none where the scope wants none
 	bad       bool   // with a token that the emulator did not make
 	badSecret bool   // of a client that gets a token for it
@@ -84,8 +85,9 @@ type caller struct {
 	reads   func(op, name string) bool                                                      // whether the binding read a parameter in an earlier case
 	outputs []Output
 
-	as     func(ctx context.Context, kind, op string, params map[string]any) (Output, error) // raw, with the credential of a kind
-	before []got                                                                             // of the cases before
+	as     func(ctx context.Context, kind, op string, params map[string]any) (Output, error)   // raw, with the credential of a kind
+	in     func(ctx context.Context, region, op string, params map[string]any) (Output, error) // raw, signed for a region
+	before []got                                                                               // of the cases before
 	got    []got
 }
 
@@ -240,13 +242,20 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 		return nil, err
 	}
 	kind := d.kindOf(c)
+	signedFor := func(auth Auth, region string) Auth {
+		if auth.Region != "" {
+			auth.Region = cmp.Or(region, d.files[0].region())
+		}
+		return auth
+	}
 	t := &transport{next: d.Network, id: c.id, isPlayed: len(c.faults) > 0, bad: c.bad, badSecret: c.badSecret, tokenURL: d.auth[contract.AuthOAuth2].TokenURL, signs: d.folder.SignIn.JWT != nil && d.folder.SignIn.JWT.Takes(contract.JWTAsToken), keys: d.folder.SignIn.Keys, keyIsUser: d.folder.SignIn.Basic != (contract.BasicAuth{})}
 	scopedOp, _ := d.folder.Scope.Operation(c.op)
 	t.graph, t.op = d.graphs[scopedOp.Spec], c.op
 	t.proto, t.before, t.rpc = d.protos[scopedOp.Spec], d.before(scopedOp.Spec), d.calls
+	t.aws = d.aws[scopedOp.Spec]
 	t.slashes = d.folder.UsesProtobuf()
 	d.watch.begin(t)
-	endpoint := Endpoint{URL: d.Proxy.URL() + "/", GraphQLURL: d.Proxy.URL() + d.folder.GraphQLPath(), Transport: t, Auth: d.auth[kind]}
+	endpoint := Endpoint{URL: d.Proxy.URL() + "/", GraphQLURL: d.Proxy.URL() + d.folder.GraphQLPath(), Transport: t, Auth: signedFor(d.auth[kind], c.region)}
 	if d.folder.UsesProtobuf() {
 		endpoint.GRPC, endpoint.caseID = d.Proxy.Address(), c.id
 	}
@@ -294,7 +303,12 @@ func (d *driver[C]) runCase(ctx context.Context, c testCase) (*outcome, error) {
 	caller.as = func(ctx context.Context, kind, op string, params map[string]any) (Output, error) {
 		scoped, _ := d.folder.Scope.Operation(op)
 		withoutLibrary.Store(true)
-		return d.raw(ctx, t, d.auth[kind], scoped, params)
+		return d.raw(ctx, t, signedFor(d.auth[kind], c.region), scoped, params)
+	}
+	caller.in = func(ctx context.Context, region, op string, params map[string]any) (Output, error) {
+		scoped, _ := d.folder.Scope.Operation(op)
+		withoutLibrary.Store(true)
+		return d.raw(ctx, t, signedFor(d.auth[kind], region), scoped, params)
 	}
 	document := func(ctx context.Context, op, text string, value func(string) (any, bool)) (Output, error) {
 		scoped, _ := d.folder.Scope.Operation(op)
@@ -493,6 +507,7 @@ func (d *driver[C]) casesOf(op contract.ScopeOperation) []testCase {
 	}
 	var out []testCase
 	for _, file := range d.files {
+		from := len(out)
 		written, ok := file.Operations[op.ID]
 		if !ok {
 			if file.name == "" {
@@ -524,6 +539,9 @@ func (d *driver[C]) casesOf(op contract.ScopeOperation) []testCase {
 		if op.Pagination != contract.PaginationNone && (file.name == "" || written.Paginate != nil) {
 			out = append(out, d.paginated(op, name("paginated"), written))
 		}
+		for i := range out[from:] {
+			out[from+i].region = file.region()
+		}
 		if file.name != "" {
 			continue // the rest does not depend on the parameters
 		}
@@ -546,6 +564,7 @@ func (d *driver[C]) casesOf(op contract.ScopeOperation) []testCase {
 		}
 	}
 	out = append(out, d.effectCases(op)...)
+	out = append(out, d.regionCases(op)...)
 	if op.Use == contract.UseRead && d.onlyEmpty(op.ID) {
 		out = append(out, testCase{id: op.ID + "/valid/objects", op: op.ID, fails: "every expect of it is empty, and an emulator that always answers nothing would pass: one case has to have objects"})
 	}

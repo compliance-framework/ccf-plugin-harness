@@ -17,6 +17,15 @@ type client = struct{}
 // ClientID and ClientSecret for a token from TokenURL,{{end}}{{if .Signs}} or
 // CredentialsFile, the file that a client library reads, and without credentialsFile in harness.yaml ClientID, ClientKeyFile,
 // ClientKeyID and TokenURL,{{end}} as e.Auth.Kind says.
+{{- if .AWS}}
+//
+// A client of AWS signs with e.Auth.AccessKeyID and e.Auth.SecretAccessKey for e.Auth.Region, and waits long before it tries
+// again unless it is told not to:
+//
+//	return acm.New(acm.Options{BaseEndpoint: &e.URL, Region: e.Auth.Region, HTTPClient: &http.Client{Transport: e.Transport},
+//		Credentials: credentials.NewStaticCredentialsProvider(e.Auth.AccessKeyID, e.Auth.SecretAccessKey, ""),
+//		Retryer:     retry.NewStandard(func(o *retry.StandardOptions) { o.MaxBackoff = time.Millisecond })}), nil
+{{- end}}
 {{- if .GRPC}}
 //
 // A client of gRPC dials e.GRPC, which is host:port. TLS with the system's roots needs nothing more, because this process

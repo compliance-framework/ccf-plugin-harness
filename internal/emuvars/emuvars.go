@@ -81,13 +81,10 @@ func Of(folder *contract.Folder, creds *contract.Creds, c Client) (map[string]st
 // AWS, would sign in to a real account, so the files are empty ones and nobody asks the server.
 func forAWS(set map[string]string, url string, key *contract.CredsAWS) {
 	maps.Copy(set, map[string]string{
-		"AWS_ENDPOINT_URL": url, "AWS_ACCESS_KEY_ID": key.AccessKeyID, "AWS_SECRET_ACCESS_KEY": key.SecretAccessKey, "AWS_REGION": region, "AWS_DEFAULT_REGION": region,
+		"AWS_ENDPOINT_URL": url, "AWS_ACCESS_KEY_ID": key.AccessKeyID, "AWS_SECRET_ACCESS_KEY": key.SecretAccessKey, "AWS_REGION": contract.DefaultRegion, "AWS_DEFAULT_REGION": contract.DefaultRegion,
 		"AWS_CONFIG_FILE": "/dev/null", "AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true",
 	})
 }
-
-// region is the one of a client of AWS that names none.
-const region = "us-east-1"
 
 // signedJWT adds what a client needs to sign in with a signed JWT.
 func (c Client) signedJWT(call *contract.JWTCall, client *contract.CredsJWT, set map[string]string) error {

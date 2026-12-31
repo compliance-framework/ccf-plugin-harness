@@ -8,6 +8,12 @@
   "properties": {
     "apiVersion": {"description": "The version of the format", "type": "string", "enum": ["harness.ccf.dev/v1alpha1"]},
     "kind": {"description": "What the file is", "type": "string", "enum": ["ConformanceCases"]},
+    "region": {
+      "description": "For a service of AWS: the region that the requests of this file are signed for. Without it that is us-east-1",
+      "type": "string",
+      "pattern": "^[^\\n\\r]+$",
+      "maxLength": 1000
+    },
     "operations": {
       "description": "By the id of an operation: a valid request, and what the answer has to hold",
       "type": "object",

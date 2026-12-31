@@ -234,28 +234,29 @@ func (c *policyCheck) readScenarios(list []string) error {
 	if !c.otherStatuses {
 		return nil
 	}
-	scope, err := readFile(filepath.Join(c.flags.contract, contract.ScopeFile), contract.ParseScope)
+	open, err := contract.Open(folder)
 	if err != nil {
 		return err
 	}
-	c.scenarios = withOtherStatuses(c.scenarios, scope)
+	fails, err := policyrepo.Statuses(open)
+	if err != nil {
+		return err
+	}
+	c.scenarios = withOtherStatuses(c.scenarios, fails)
 	return nil
 }
-
-// refusals are the statuses by which a vendor says that somebody may not read something. Many say 404 for that too.
-var refusals = []int{401, 403, 404}
 
 // withOtherStatuses puts after each unreadable.yaml the same scenario with the other refusals that its operations have. An author
 // writes one of them, and a plugin can take another one for an empty answer. A status that a scenario of the same check has for the
 // operation is left to that one.
-func withOtherStatuses(list []checkScenario, scope *contract.Scope) (out []checkScenario) {
+func withOtherStatuses(list []checkScenario, statuses map[string][]int) (out []checkScenario) {
 	fails := func(f contract.Fault) bool { return f.Kind == "status" || f.Kind == "server-error" }
 	for _, s := range list {
 		out = append(out, s)
 		if path.Base(s.file) != policyrepo.Unreadable {
 			continue
 		}
-		for _, status := range refusals {
+		for _, status := range policyrepo.Refusals() {
 			own := func(f contract.Fault) bool {
 				return slices.ContainsFunc(list, func(o checkScenario) bool {
 					return o.check.ID == s.check.ID && slices.ContainsFunc(o.scenario.Faults, func(g contract.Fault) bool { return fails(g) && g.Op == f.Op && g.Status == status })
@@ -263,8 +264,7 @@ func withOtherStatuses(list []checkScenario, scope *contract.Scope) (out []check
 			}
 			faults, changed := slices.Clone(s.scenario.Faults), false
 			for i, f := range faults {
-				knows := slices.ContainsFunc(scope.Operations, func(o contract.ScopeOperation) bool { return o.ID == f.Op && slices.Contains(o.Errors, status) })
-				if fails(f) && knows && !own(f) {
+				if fails(f) && slices.Contains(statuses[f.Op], status) && !own(f) {
 					faults[i].Kind, faults[i].Status, faults[i].Code, changed = "status", status, "", true // the code is that of the other status
 				}
 			}

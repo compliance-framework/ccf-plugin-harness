@@ -1,6 +1,6 @@
 apiVersion: harness.ccf.dev/v1alpha1
 kind: Scenario
-metadata: { name: baseline, description: "Five lockers in one region and one in another" }
+metadata: { name: baseline, description: "Six lockers in one region and one in another" }
 clock: "2026-01-15T12:00:00Z"
 state:
   region:
@@ -21,9 +21,16 @@ state:
         size: 2
         inside: { text: books }
         history: { moved: "2026-01-12T08:00:00Z" }
-        tags: { owner: example }
+    - parent: us-east-1
+      object:
+        lockerArn: "arn:aws:locker:us-east-1:123456789012:locker/open"
+        state: OPEN
+        createdAt: "2026-01-10T08:00:00Z"
     - parent: eu-west-1
       object:
         lockerArn: "arn:aws:locker:eu-west-1:123456789012:locker/far"
         state: OPEN
         createdAt: "2026-01-10T08:00:00Z"
+  tag:
+    - { parent: "us-east-1/arn:aws:locker:us-east-1:123456789012:locker/l1", object: { key: owner, value: example } }
+    - { parent: "us-east-1/arn:aws:locker:us-east-1:123456789012:locker/l1", object: { key: floor, value: "2" } }

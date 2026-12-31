@@ -11,6 +11,7 @@ import (
 type Cases struct {
 	APIVersion string                    `json:"apiVersion" enum:"harness.ccf.dev/v1alpha1" doc:"The version of the format"`
 	Kind       string                    `json:"kind" enum:"ConformanceCases" doc:"What the file is"`
+	Region     string                    `json:"region,omitempty" rule:"text" doc:"For a service of AWS: the region that the requests of this file are signed for. Without it that is us-east-1"`
 	Operations map[string]OperationCases `json:"operations" keys:"operation" doc:"By the id of an operation: a valid request, and what the answer has to hold"`
 }
 
@@ -25,6 +26,12 @@ type OperationCases struct {
 	// Unchecked is an explicit gap. Every parameter that is not listed here needs a case that shows its effect.
 	Unchecked map[string]string `json:"unchecked,omitempty" rule:"text" doc:"Parameters of which no case shows the effect, each with the reason"`
 }
+
+// DefaultRegion is the one of a client of AWS that nobody tells another one.
+const DefaultRegion = "us-east-1"
+
+// SignedRegion stands under unchecked for the region that a request to AWS is signed for, which is none of its parameters.
+const SignedRegion = "signedRegion"
 
 // Has tells whether one of the right requests has a parameter.
 func (o OperationCases) Has(param string) bool {

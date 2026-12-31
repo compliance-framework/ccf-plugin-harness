@@ -53,7 +53,7 @@ type Endpoint struct {
 
 // Auth is a credential of the emulator.
 type Auth struct {
-	Kind     string // as in the scope: pat, bearer, github-app, basic, api-key, oauth2-client-credentials or jwt-bearer; empty: the vendor wants none
+	Kind     string // as in the scope: pat, bearer, github-app, basic, api-key, oauth2-client-credentials, jwt-bearer or sigv4; empty: the vendor wants none
 	Token    string // for pat and bearer
 	App      App    // for github-app
 	User     string // for basic
@@ -67,6 +67,8 @@ type Auth struct {
 	CredentialsFile, ClientKeyFile, ClientKeyID string
 	Keys                                        map[string]string // for api-key: the key of each header, such as X-Api-Key
 	Params                                      map[string]string // and of each parameter in the query, such as api_key
+	// For sigv4: the key that a client of AWS signs with, and the region that it is for.
+	AccessKeyID, SecretAccessKey, Region string
 	// Where an operation wants a key together with a token or a user, each kind has the fields of the others too, and a
 	// client has to send both.
 }
@@ -173,7 +175,7 @@ type Output struct {
 func Out(value any, next string) Output { return Output{Value: value, Next: next} }
 
 // NextPage reads the next page from the response of a client library: a field called NextPage, a number
-// that is not 0, or NextPageToken, After or Cursor, a text, or the pageInfo of a GraphQL connection, with HasNextPage and
+// that is not 0, or NextPageToken, NextToken, NextMarker, After or Cursor, a text, or the pageInfo of a GraphQL connection, with HasNextPage and
 // EndCursor. From an iterator of Google's libraries it reads the token of its PageInfo, which is there when the items of the
 // page were taken. A library that has something else needs its own code.
 func NextPage(response any) string {
@@ -205,8 +207,12 @@ func NextPage(response any) string {
 		}
 		return end.String()
 	}
-	for _, name := range []string{"NextPageToken", "After", "Cursor"} {
-		if f := v.FieldByName(name); f.IsValid() && f.Kind() == reflect.String && f.String() != "" {
+	for _, name := range []string{"NextPageToken", "NextToken", "NextMarker", "After", "Cursor"} {
+		f := v.FieldByName(name)
+		if f.IsValid() && f.Kind() == reflect.Pointer { // as AWS's library has it
+			f = f.Elem()
+		}
+		if f.IsValid() && f.Kind() == reflect.String && f.String() != "" {
 			return f.String()
 		}
 	}

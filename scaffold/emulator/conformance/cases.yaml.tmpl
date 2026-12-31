@@ -31,6 +31,13 @@
 # For a protobuf specification params are the fields of the request message by their names in JSON, with objects for
 # messages: { parent: depots/north, filter: { state: STORED } }
 {{- end}}
+{{- if .AWS}}
+#
+# For a service of AWS params are the members of the input, and an object has the key of its region before its own:
+# { resource: certificate_detail, key: "us-east-1/arn:aws:acm:..." }. The requests are signed for us-east-1. A file in cases/
+# with region: eu-west-1 at its top has those of another region. The driver also asks for the same thing in another region
+# and wants another answer: a service that is the same in every region has signedRegion under unchecked.
+{{- end}}
 apiVersion: harness.ccf.dev/v1alpha1
 kind: ConformanceCases
 operations: {}

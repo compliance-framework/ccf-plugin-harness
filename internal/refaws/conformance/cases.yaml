@@ -1,0 +1,15 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  ListLockers:
+    expect: { resource: locker, parent: us-east-1 }
+    paginate: { pageSize: 2, repeat: 5, resource: locker }
+    unchecked: { since: no locker of the baseline was there before another }
+  DescribeLocker:
+    params: { lockerArn: "arn:aws:locker:us-east-1:123456789012:locker/l1" }
+    expect: { resource: locker, key: "us-east-1/arn:aws:locker:us-east-1:123456789012:locker/l1" }
+    notFound: { lockerArn: "arn:aws:locker:us-east-1:123456789012:locker/none" }
+  ListTagsForLocker:
+    params: { id: { arn: "arn:aws:locker:us-east-1:123456789012:locker/l1" } }
+    expect: { resource: tag, parent: "us-east-1/arn:aws:locker:us-east-1:123456789012:locker/l1" }
+    notFound: { id: { arn: "arn:aws:locker:us-east-1:123456789012:locker/none" } }

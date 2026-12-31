@@ -35,6 +35,9 @@ func (d *driver[C]) spec(op contract.ScopeOperation) specification {
 	if g := d.graphs[op.Spec]; g != nil {
 		return g
 	}
+	if c := d.aws[op.Spec]; c != nil {
+		return c
+	}
 	if c := d.codecs[op.Spec]; c != nil {
 		return c
 	}

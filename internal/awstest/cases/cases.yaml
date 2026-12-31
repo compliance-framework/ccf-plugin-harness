@@ -1,0 +1,19 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: ConformanceCases
+operations:
+  ListCertificates:
+    params: { Includes: { keyTypes: [RSA_2048] } }
+    expect: { resource: certificate_detail, parent: us-east-1, where: { KeyAlgorithm: RSA_2048 } }
+    unchecked:
+      SortBy: the emulator does not sort
+      SortOrder: the emulator does not sort
+      CertificateStatuses: the plugin does not send it
+    paginate: { pageSize: 2, repeat: 5, resource: certificate_detail }
+  DescribeCertificate:
+    params: { CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/near-1" }
+    expect: { resource: certificate_detail, key: "us-east-1/arn:aws:acm:us-east-1:123456789012:certificate/near-1" }
+    notFound: { CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/none" }
+  ListTagsForCertificate:
+    params: { CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/near-1" }
+    expect: { resource: tag, parent: "us-east-1/arn:aws:acm:us-east-1:123456789012:certificate/near-1" }
+    notFound: { CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/none" }

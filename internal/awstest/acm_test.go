@@ -43,9 +43,19 @@ func register(s *kit.Server) {
 		return nil, kit.NotFound()
 	}
 	s.Handle("ListCertificates", func(r *kit.Request) (*kit.Response, error) {
+		types := []any{"RSA_1024", "RSA_2048"} // as ACM documents it
+		if includes, ok := r.Body["Includes"].(kit.Object); ok && includes["keyTypes"] != nil {
+			types, _ = includes["keyTypes"].([]any)
+		}
 		var out []kit.Object
 		for _, c := range r.Store.List("certificate_detail", r.Region) {
-			out = append(out, kit.Object{"CertificateArn": c["CertificateArn"], "DomainName": c["DomainName"], "Status": c["Status"]})
+			if !slices.Contains(types, c["KeyAlgorithm"]) {
+				continue
+			}
+			for _, name := range []string{"DomainValidationOptions", "InUseBy", "Options"} { // which a summary does not have
+				delete(c, name)
+			}
+			out = append(out, c)
 		}
 		return kit.List(r, "CertificateSummaryList", out)
 	})
@@ -54,15 +64,13 @@ func register(s *kit.Server) {
 		if err != nil {
 			return nil, err
 		}
-		delete(c, "tags")
 		return kit.JSON(200, kit.Object{"Certificate": c}), nil
 	})
 	s.Handle("ListTagsForCertificate", func(r *kit.Request) (*kit.Response, error) {
-		c, err := one(r)
-		if err != nil {
+		if _, err := one(r); err != nil {
 			return nil, err
 		}
-		return kit.JSON(200, kit.Object{"Tags": c["tags"]}), nil
+		return kit.JSON(200, kit.Object{"Tags": r.Store.List("tag", fmt.Sprint(r.Region, "/", r.Body["CertificateArn"]))}), nil
 	})
 }
 
@@ -83,12 +91,12 @@ const near = "arn:aws:acm:us-east-1:123456789012:certificate/near-1"
 func TestCertificatesOfTwoRegions(t *testing.T) {
 	e := kittest.Start(t, files(t), register)
 	for region, want := range map[string][]string{
-		"us-east-1": {"near-1.example.com", "near-2.example.com", "near-3.example.com"},
+		"us-east-1": {"near-1.example.com", "near-2.example.com", "near-3.example.com", "curve.example.com"},
 		"eu-west-1": {"far.example.com"},
 		"eu-west-2": nil,
 	} {
 		var got []string
-		pages := acm.NewListCertificatesPaginator(client(e.URL, region, e.Creds.AWS), &acm.ListCertificatesInput{MaxItems: aws.Int32(2)})
+		pages := acm.NewListCertificatesPaginator(client(e.URL, region, e.Creds.AWS), &acm.ListCertificatesInput{MaxItems: aws.Int32(2), Includes: &types.Filters{KeyTypes: types.KeyAlgorithm("").Values()}})
 		for pages.HasMorePages() {
 			page, err := pages.NextPage(t.Context())
 			if err != nil {
@@ -111,7 +119,7 @@ func TestCertificatesOfTwoRegions(t *testing.T) {
 		t.Errorf("got %+v", one)
 	}
 	tags, err := c.ListTagsForCertificate(t.Context(), &acm.ListTagsForCertificateInput{CertificateArn: aws.String(near)})
-	if err != nil || len(tags.Tags) != 1 || aws.ToString(tags.Tags[0].Key) != "Owner" {
+	if err != nil || len(tags.Tags) != 2 || aws.ToString(tags.Tags[0].Key) != "Owner" {
 		t.Errorf("got %+v, %v", tags, err)
 	}
 	var gone *types.ResourceNotFoundException
