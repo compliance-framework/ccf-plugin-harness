@@ -1,0 +1,415 @@
+{
+  "shapes": {
+    "com.example.locker#Arn": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 2048,
+          "min": 20
+        },
+        "smithy.api#pattern": "^arn:[\\u0021-\\u007E]+$"
+      },
+      "type": "string"
+    },
+    "com.example.locker#DescribeLocker": {
+      "errors": [
+        {
+          "target": "com.example.locker#InvalidParameterException"
+        },
+        {
+          "target": "com.example.locker#LockerNotFoundException"
+        },
+        {
+          "target": "com.example.locker#ServerException"
+        }
+      ],
+      "input": {
+        "target": "com.example.locker#DescribeLockerRequest"
+      },
+      "output": {
+        "target": "com.example.locker#DescribeLockerResponse"
+      },
+      "type": "operation"
+    },
+    "com.example.locker#DescribeLockerRequest": {
+      "members": {
+        "lockerArn": {
+          "target": "com.example.locker#Arn",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#DescribeLockerResponse": {
+      "members": {
+        "locker": {
+          "target": "com.example.locker#Locker"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#Filter": {
+      "members": {
+        "rooms": {
+          "target": "com.example.locker#Rooms"
+        },
+        "sealed": {
+          "target": "smithy.api#Boolean"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#Inside": {
+      "members": {
+        "nothing": {
+          "target": "com.example.locker#Nothing"
+        },
+        "text": {
+          "target": "smithy.api#String"
+        }
+      },
+      "type": "union"
+    },
+    "com.example.locker#InvalidParameterException": {
+      "members": {
+        "message": {
+          "target": "smithy.api#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client"
+      },
+      "type": "structure"
+    },
+    "com.example.locker#ListLockers": {
+      "errors": [
+        {
+          "target": "com.example.locker#InvalidParameterException"
+        }
+      ],
+      "input": {
+        "target": "com.example.locker#ListLockersRequest"
+      },
+      "output": {
+        "target": "com.example.locker#ListLockersResponse"
+      },
+      "traits": {
+        "smithy.api#paginated": {
+          "inputToken": "nextToken",
+          "items": "lockers",
+          "outputToken": "nextToken",
+          "pageSize": "maxResults"
+        }
+      },
+      "type": "operation"
+    },
+    "com.example.locker#ListLockersRequest": {
+      "members": {
+        "filter": {
+          "target": "com.example.locker#Filter"
+        },
+        "maxResults": {
+          "target": "com.example.locker#MaxResults"
+        },
+        "nextToken": {
+          "target": "com.example.locker#Token"
+        },
+        "since": {
+          "target": "smithy.api#Timestamp"
+        },
+        "state": {
+          "target": "com.example.locker#State"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#ListLockersResponse": {
+      "members": {
+        "lockers": {
+          "target": "com.example.locker#LockerList",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "nextToken": {
+          "target": "com.example.locker#Token"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#ListTagsForLocker": {
+      "errors": [
+        {
+          "target": "com.example.locker#LockerNotFoundException"
+        },
+        {
+          "target": "com.example.locker#TagsNotFoundException"
+        }
+      ],
+      "input": {
+        "target": "com.example.locker#ListTagsForLockerRequest"
+      },
+      "output": {
+        "target": "com.example.locker#ListTagsForLockerResponse"
+      },
+      "type": "operation"
+    },
+    "com.example.locker#ListTagsForLockerRequest": {
+      "members": {
+        "id": {
+          "target": "com.example.locker#LockerId",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#ListTagsForLockerResponse": {
+      "members": {
+        "tags": {
+          "target": "com.example.locker#Tags"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#Locker": {
+      "members": {
+        "createdAt": {
+          "target": "smithy.api#Timestamp"
+        },
+        "extra": {
+          "target": "smithy.api#Document"
+        },
+        "history": {
+          "target": "com.example.locker#Moments"
+        },
+        "inside": {
+          "target": "com.example.locker#Inside"
+        },
+        "lockerArn": {
+          "target": "com.example.locker#Arn"
+        },
+        "note": {
+          "target": "com.example.locker#Note"
+        },
+        "openedAt": {
+          "target": "com.example.locker#Moment"
+        },
+        "sealed": {
+          "target": "smithy.api#Boolean"
+        },
+        "secret": {
+          "target": "smithy.api#Blob"
+        },
+        "seenAt": {
+          "target": "smithy.api#Timestamp",
+          "traits": {
+            "smithy.api#timestampFormat": "http-date"
+          }
+        },
+        "size": {
+          "target": "com.example.locker#Size"
+        },
+        "state": {
+          "target": "com.example.locker#State"
+        },
+        "weight": {
+          "target": "smithy.api#Double"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#LockerId": {
+      "members": {
+        "arn": {
+          "target": "com.example.locker#Arn"
+        },
+        "name": {
+          "target": "smithy.api#String"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#LockerList": {
+      "member": {
+        "target": "com.example.locker#LockerSummary"
+      },
+      "type": "list"
+    },
+    "com.example.locker#LockerNotFoundException": {
+      "members": {
+        "Message": {
+          "target": "smithy.api#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client",
+        "smithy.api#httpError": 404
+      },
+      "type": "structure"
+    },
+    "com.example.locker#LockerSummary": {
+      "members": {
+        "lockerArn": {
+          "target": "com.example.locker#Arn"
+        },
+        "state": {
+          "target": "com.example.locker#State"
+        }
+      },
+      "type": "structure"
+    },
+    "com.example.locker#Lockers_V20260101": {
+      "operations": [
+        {
+          "target": "com.example.locker#DescribeLocker"
+        },
+        {
+          "target": "com.example.locker#ListLockers"
+        },
+        {
+          "target": "com.example.locker#ListTagsForLocker"
+        }
+      ],
+      "traits": {
+        "aws.api#service": {
+          "arnNamespace": "locker",
+          "endpointPrefix": "locker",
+          "sdkId": "Locker"
+        },
+        "aws.auth#sigv4": {
+          "name": "locker"
+        },
+        "aws.protocols#awsJson1_1": {}
+      },
+      "type": "service",
+      "version": "2026-01-01"
+    },
+    "com.example.locker#MaxResults": {
+      "traits": {
+        "smithy.api#range": {
+          "max": 100,
+          "min": 1
+        }
+      },
+      "type": "integer"
+    },
+    "com.example.locker#Moment": {
+      "traits": {
+        "smithy.api#timestampFormat": "date-time"
+      },
+      "type": "timestamp"
+    },
+    "com.example.locker#Moments": {
+      "key": {
+        "target": "smithy.api#String"
+      },
+      "type": "map",
+      "value": {
+        "target": "smithy.api#Timestamp"
+      }
+    },
+    "com.example.locker#Note": {
+      "traits": {
+        "smithy.api#pattern": "^(?!secret).*$"
+      },
+      "type": "string"
+    },
+    "com.example.locker#Nothing": {
+      "members": {},
+      "type": "structure"
+    },
+    "com.example.locker#Rooms": {
+      "member": {
+        "target": "smithy.api#String",
+        "traits": {
+          "smithy.api#length": {
+            "min": 1
+          }
+        }
+      },
+      "traits": {
+        "smithy.api#length": {
+          "max": 3
+        }
+      },
+      "type": "list"
+    },
+    "com.example.locker#ServerException": {
+      "members": {
+        "message": {
+          "target": "smithy.api#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "server"
+      },
+      "type": "structure"
+    },
+    "com.example.locker#Size": {
+      "members": {
+        "LARGE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": 2
+          }
+        },
+        "SMALL": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": 1
+          }
+        }
+      },
+      "type": "intEnum"
+    },
+    "com.example.locker#State": {
+      "members": {
+        "CLOSED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CLOSED"
+          }
+        },
+        "OPEN": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "OPEN"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.example.locker#Tags": {
+      "key": {
+        "target": "smithy.api#String"
+      },
+      "type": "map",
+      "value": {
+        "target": "smithy.api#String"
+      }
+    },
+    "com.example.locker#TagsNotFoundException": {
+      "members": {
+        "message": {
+          "target": "smithy.api#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client"
+      },
+      "type": "structure"
+    },
+    "com.example.locker#Token": {
+      "traits": {
+        "smithy.api#length": {
+          "min": 1
+        }
+      },
+      "type": "string"
+    }
+  },
+  "smithy": "2.0"
+}

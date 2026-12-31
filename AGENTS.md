@@ -10,6 +10,7 @@ gofmt -l .        # prints nothing
 HARNESS_TEST_STACK=1 go test -v ./env   # starts both Environments with docker, on their fixed ports; pulls images
 HARNESS_E2E_ROOT=DIR go test -v -run TestLive -timeout 60m ./e2e   # on the stack of `harness env up ccf-e2e --root DIR`, see e2e/live_test.go
 (cd internal/googletest && go vet ./... && go test -race ./...)   # a module of its own, with Google's libraries
+(cd internal/awstest && go vet ./... && go test -race ./...)      # a module of its own, with AWS's library
 (cd policycheck && go vet ./... && go test -race ./...)           # a module of its own, with the policy evaluator of the CCF API
 (cd examples/policy-check/plugin && go vet ./...)                 # a module of its own, with the agent's library
 GOBIN="$PWD/bin" go install github.com/compliance-framework/agent@v0.10.0 && HARNESS_TEST_AGENT="$PWD/bin/agent" go test -race -run WithTheAgent ./cmd/harness   # are skipped without the agent

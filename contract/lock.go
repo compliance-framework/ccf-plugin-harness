@@ -153,7 +153,7 @@ func (l *Lock) check() []Problem {
 			p.add(at+".licence.text.path", "must be %s", want)
 		}
 		for j, pointer := range s.UncheckedPatterns {
-			if !strings.HasPrefix(pointer, "/") || !strings.HasSuffix(pointer, "/pattern") {
+			if !strings.HasPrefix(pointer, "/") || !strings.HasSuffix(pointer, "/pattern") && !strings.HasSuffix(pointer, "#pattern") {
 				p.add(indexed(at+".uncheckedPatterns", j), "must be the pointer of a pattern")
 			}
 		}

@@ -1,0 +1,30 @@
+# Written by harness spec pin. Do not edit.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: SpecLock
+specs:
+  - id: locker
+    format: smithy
+    version: "2026-01-01"
+    source:
+      file: internal/refaws/model/locker.json
+      revision: ""
+      sha256: 314a97f43a59391042d07542464f8e5a39720d7267945c558e1d530273cce27d
+      bytes: 7666
+    licence:
+      spdx: Apache-2.0
+      source: ""
+      attribution: ""
+      text:
+        file: internal/refgrpc/spec/depot.licence.txt
+        path: spec/locker.licence.txt
+        sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+    vendored: true
+    subset:
+      path: spec/locker.json
+      sha256: b2cf17d6393154477086be3f0b35427527385bdd11bc2758c4a33e904aa104a3
+    index:
+      path: spec/locker.index.json
+      sha256: da47e9ff2c85af923cf9ca759062e001fe32d5c1f714f7a94a3267d5b77a3cb4
+    transforms: []
+    uncheckedPatterns:
+      - /shapes/com.example.locker#Note/traits/smithy.api#pattern

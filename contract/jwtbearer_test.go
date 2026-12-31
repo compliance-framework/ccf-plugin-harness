@@ -126,13 +126,13 @@ func TestKeysOfProtobuf(t *testing.T) {
 // Each API has the places of its own key. Those of a protobuf specification are for its methods alone, and those of
 // harness.yaml for the API beside it that says nothing.
 func TestKeysOfProtobufBesideAnotherAPI(t *testing.T) {
-	const google = "[{[X-Goog-Api-Key] false false} {[?key] false false}]"
+	const google = "[{[X-Goog-Api-Key] false false false} {[?key] false false false}]"
 	token := `{"paths": {"/orgs/{org}": {"get": {"operationId": "orgs/get", "security": [{"a": []}]}}}, "components": {"securitySchemes": {"a": {"type": "http", "scheme": "bearer"}}}}`
 	for name, tc := range map[string]struct{ auth, rest, config, ways, messages, fails string }{
 		"nobody says it":              {`["api-key"]`, `{}`, "", "", "", "the specification does not say where the key goes: name its header under apiKeyHeaders"},
-		"harness.yaml says it":        {`["api-key"]`, `{}`, `{ X-Api-Key: "" }`, "[{[X-Api-Key] false false}]", google, ""},
-		"harness.yaml corrects it":    {`["api-key"]`, strings.Replace(token, `"type": "http", "scheme": "bearer"`, `"type": "apiKey", "in": "header", "name": "X-Old"`, 1), `{ X-Api-Key: "" }`, "[{[X-Api-Key] false false}]", google, ""},
-		"a token in its place":        {`["api-key", "bearer"]`, token, "", "[{[] true false}]", "[{[] true false} " + google[1:], ""},
+		"harness.yaml says it":        {`["api-key"]`, `{}`, `{ X-Api-Key: "" }`, "[{[X-Api-Key] false false false}]", google, ""},
+		"harness.yaml corrects it":    {`["api-key"]`, strings.Replace(token, `"type": "http", "scheme": "bearer"`, `"type": "apiKey", "in": "header", "name": "X-Old"`, 1), `{ X-Api-Key: "" }`, "[{[X-Api-Key] false false false}]", google, ""},
+		"a token in its place":        {`["api-key", "bearer"]`, token, "", "[{[] true false false}]", "[{[] true false false} " + google[1:], ""},
 		"a token, and the kind lacks": {`["api-key"]`, token, "", "", "", "the specification does not say where the key goes"},
 	} {
 		m := protobufFolder()

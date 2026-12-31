@@ -1,0 +1,8 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: HarnessConfig
+routes:
+  - { spec: locker, hosts: [locker.us-east-1.amazonaws.example.com], prefix: / }
+requiredResponseHeaders: []
+undeclaredParams: []
+resources:
+  - { name: locker, schema: com.example.locker#Locker, key: [lockerArn], own: [tags] }

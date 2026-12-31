@@ -16,7 +16,7 @@ type Handler func(*Request) (*Response, error)
 
 // Request is a call of an operation. Its parameters fit the specification. In a call of a protobuf specification the
 // request message is Body, without the fields that have their default value, whatever carried it, and Path and Query are
-// empty.
+// empty. In a call to AWS the whole input is Body, with the names of the model, whatever protocol the service speaks.
 type Request struct {
 	Op     string
 	Path   map[string]string
@@ -24,6 +24,7 @@ type Request struct {
 	Header http.Header
 	Body   map[string]any // nil when there is none or it is no JSON object; a number is a json.Number
 	Actor  auth.Actor
+	Region string // of a call to AWS: the one that it was signed for. One address stands for all regions, so nothing else says it
 	Store  *Tx
 	Clock  Clock
 
@@ -33,7 +34,7 @@ type Request struct {
 	base      string // what the client's address has before the path
 	path      string // escaped, without the query
 	split     bool   // Cut gave a page with a Link header that is shorter than was asked for
-	message   *call  // of a protobuf specification, which makes a message of an answer
+	message   *call  // of a specification whose codec makes a message of an answer
 }
 
 // Address is where the client sent the request, as it knows the vendor, without the query. A link in an
@@ -85,7 +86,8 @@ func (e *statusError) Error() string { return e.message }
 func Status(status int, message string) error { return &statusError{status: status, message: message} }
 
 // Coded is an error by the vendor's own code, such as access_denied, for a status that several codes have. The template of
-// errorEnvelope has {{.Code}} for it.
+// errorEnvelope has {{.Code}} for it, and AWS has a code for every error, such as RepositoryNotFoundException. Its status is
+// the one that HTTP has for the error, such as 404, or the one that AWS sends.
 func Coded(status int, code, message string) error {
 	return &statusError{status: status, code: code, message: message}
 }

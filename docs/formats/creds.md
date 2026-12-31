@@ -25,6 +25,9 @@ The credentials of one start of an emulator, creds.json. The schema is [contract
 | `jwtBearer.keyId` | text | yes | The id of the client's key, for the kid of a JWT |
 | `jwtBearer.keyFile` | text |  | The private key alone, as PEM |
 | `jwtBearer.credentialsFile` | text |  | A file with all of them, in the form that the vendor's client libraries read |
+| `aws` | object |  | For the auth sigv4 |
+| `aws.accessKeyId` | text | yes | The id of the key, which every request has |
+| `aws.secretAccessKey` | text | yes | The key itself, which no request has |
 | `keys` | by name: text |  | For the auth api-key: the key of each header |
 | `params` | by name: text |  | For the auth api-key: the key of each parameter in the query |
 | `actors` | by name: text |  | The tokens of a scenario's actors, by name. One can stand in the place of the password or of a key |

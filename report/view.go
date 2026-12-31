@@ -14,7 +14,7 @@ import (
 // alwaysHidden are the headers that hold a credential whatever the plan says.
 func alwaysHidden() map[string]bool {
 	out := map[string]bool{}
-	for _, name := range []string{"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Goog-Api-Key", "X-Goog-Iam-Authorization-Token", "X-Goog-Iap-Jwt-Assertion"} {
+	for _, name := range []string{"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Goog-Api-Key", "X-Amz-Security-Token", "X-Goog-Iam-Authorization-Token", "X-Goog-Iap-Jwt-Assertion"} {
 		out[http.CanonicalHeaderKey(name)] = true
 	}
 	return out

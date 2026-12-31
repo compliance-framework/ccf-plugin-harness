@@ -3,7 +3,6 @@ package specs
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,14 +11,12 @@ import (
 	"strings"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/awsmodel"
 )
-
-// awsProtocols are the forms in which AWS's clients speak to a service, the one that they take first when a service has several.
-var awsProtocols = []string{"smithy.protocols#rpcv2Cbor", "aws.protocols#awsJson1_0", "aws.protocols#awsJson1_1", "aws.protocols#restJson1", "aws.protocols#restXml", "aws.protocols#awsQuery", "aws.protocols#ec2Query"}
 
 // protocol is the form that the clients of the service take; empty for one that nobody here knows.
 func (m *smithy) protocol() string {
-	for _, one := range awsProtocols {
+	for _, one := range awsmodel.Protocols() {
 		if m.service.traits[one] != nil {
 			return one
 		}
@@ -163,9 +160,12 @@ func (m *smithy) derive(scope []contract.ScopeOperation, _ string) (*Derived, er
 	if out.Index, err = contract.JSON(contract.Index{Format: contract.FormatSmithy, Operations: m.index()}); err != nil {
 		return nil, err
 	}
+	if doc, err := tree(out.Subset); err == nil {
+		out.UncheckedPatterns = awsmodel.UncheckedPatterns(doc)
+	}
 	again, err := read(out.Subset)
 	if err == nil {
-		err = again.madeFor(scope, &contract.Spec{SubsetData: out.Subset})
+		err = again.madeFor(scope, &contract.Spec{LockedSpec: contract.LockedSpec{UncheckedPatterns: out.UncheckedPatterns}, SubsetData: out.Subset})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the subset cannot be read by itself: %w", err)
@@ -202,20 +202,8 @@ func (m *smithy) near(id string) string {
 func (m *smithy) declares(id string, status int) bool {
 	op := m.operations[id]
 	return op != nil && slices.ContainsFunc(slices.Concat(targets(m.service.flat["errors"]), targets(op.flat["errors"])), func(id string) bool {
-		return m.statusOf(m.shape(id)) == status
+		return awsmodel.StatusOf(m.shape(id).traits) == status
 	})
-}
-
-func (m *smithy) statusOf(s *smithyShape) int {
-	if code, ok := s.traits[core+"httpError"].(json.Number); ok {
-		if n, err := code.Int64(); err == nil {
-			return int(n)
-		}
-	}
-	if s.traits[core+"error"] == "server" {
-		return http.StatusInternalServerError
-	}
-	return http.StatusBadRequest
 }
 
 // madeFor takes the scope out of the subset, which has to give the subset again.
@@ -226,6 +214,9 @@ func (m *smithy) madeFor(scope []contract.ScopeOperation, spec *contract.Spec) e
 	}
 	if !bytes.Equal(again, spec.SubsetData) {
 		return mismatch("%s: was not made for the scope as it is now; run harness spec pin", spec.Subset.Path)
+	}
+	if doc, err := tree(again); err != nil || !slices.Equal(awsmodel.UncheckedPatterns(doc), spec.UncheckedPatterns) {
+		return mismatch("%s: uncheckedPatterns of %s are not those of its subset", contract.LockFile, spec.ID)
 	}
 	return nil
 }

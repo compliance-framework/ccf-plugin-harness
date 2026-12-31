@@ -11,6 +11,7 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/sigv4"
 )
 
 // schemeName is what can be the name of a scheme and not a credential.
@@ -46,6 +47,9 @@ func HasWord(h http.Header, s contract.SignIn) bool {
 // nothing else belongs there.
 func AuthHeaders(s contract.SignIn) []string {
 	out := append(slices.Clone(s.KeyPlaces()), authorization)
+	if s.Has(contract.AuthSigV4) {
+		out = append(out, sigv4.TokenHeader)
+	}
 	slices.Sort(out)
 	return slices.Compact(out)
 }
@@ -121,6 +125,8 @@ func Presented(s contract.SignIn, header, line string) []string {
 	scheme, value := Authorization(h)
 	user, password, ok := basic(scheme, value)
 	switch {
+	case scheme == sigv4.Scheme && s.Has(contract.AuthSigV4): // the rest is what the secret made of the request
+		return []string{sigv4.KeyID(value)}
 	case !ok:
 		return strings.Fields(value)
 	case s.Has(contract.AuthBasic):
@@ -155,6 +161,9 @@ func CheckAuth(h http.Header, s contract.SignIn, op string, exchange bool) []Fin
 		}
 		if way.Basic {
 			findings = append(findings, checkBasic(h, s.Basic.IsSigned())...)
+		}
+		if way.Signed {
+			findings = append(findings, CheckSignature(h)...)
 		}
 		if len(findings) == 0 {
 			return nil
@@ -264,6 +273,14 @@ func checkToken(h http.Header, exchange bool) []Finding {
 		if _, err := jwt.Parse(value); err != nil {
 			return fail(authorization, err.Error())
 		}
+	}
+	return nil
+}
+
+// CheckSignature judges the form of a signature of AWS. Whether the client's key made it only the emulator can tell.
+func CheckSignature(h http.Header) []Finding {
+	if _, err := sigv4.Parse(h); err != nil {
+		return fail(authorization, err.Error())
 	}
 	return nil
 }

@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [internal/googletest, policycheck, examples/policy-check/plugin]
+        module: [internal/googletest, internal/awstest, policycheck, examples/policy-check/plugin]
     defaults:
       run:
         working-directory: ${{ matrix.module }}

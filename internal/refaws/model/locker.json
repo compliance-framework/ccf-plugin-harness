@@ -1,0 +1,125 @@
+{
+  "smithy": "2.0",
+  "shapes": {
+    "com.example.locker#Lockers_V20260101": {
+      "type": "service",
+      "version": "2026-01-01",
+      "operations": [
+        { "target": "com.example.locker#ListLockers" },
+        { "target": "com.example.locker#DescribeLocker" },
+        { "target": "com.example.locker#ListTagsForLocker" },
+        { "target": "com.example.locker#DeleteLocker" }
+      ],
+      "traits": {
+        "aws.api#service": { "sdkId": "Locker", "arnNamespace": "locker", "endpointPrefix": "locker" },
+        "aws.auth#sigv4": { "name": "locker" },
+        "aws.protocols#awsJson1_1": {}
+      }
+    },
+    "com.example.locker#ListLockers": {
+      "type": "operation",
+      "input": { "target": "com.example.locker#ListLockersRequest" },
+      "output": { "target": "com.example.locker#ListLockersResponse" },
+      "errors": [{ "target": "com.example.locker#InvalidParameterException" }],
+      "traits": { "smithy.api#paginated": { "inputToken": "nextToken", "outputToken": "nextToken", "items": "lockers", "pageSize": "maxResults" } }
+    },
+    "com.example.locker#DescribeLocker": {
+      "type": "operation",
+      "input": { "target": "com.example.locker#DescribeLockerRequest" },
+      "output": { "target": "com.example.locker#DescribeLockerResponse" },
+      "errors": [{ "target": "com.example.locker#InvalidParameterException" }, { "target": "com.example.locker#LockerNotFoundException" }, { "target": "com.example.locker#ServerException" }]
+    },
+    "com.example.locker#ListTagsForLocker": {
+      "type": "operation",
+      "input": { "target": "com.example.locker#ListTagsForLockerRequest" },
+      "output": { "target": "com.example.locker#ListTagsForLockerResponse" },
+      "errors": [{ "target": "com.example.locker#LockerNotFoundException" }, { "target": "com.example.locker#TagsNotFoundException" }]
+    },
+    "com.example.locker#DeleteLocker": {
+      "type": "operation",
+      "input": { "target": "com.example.locker#DescribeLockerRequest" },
+      "output": { "target": "smithy.api#Unit" },
+      "errors": [{ "target": "com.example.locker#LockerNotFoundException" }]
+    },
+    "com.example.locker#ListLockersRequest": {
+      "type": "structure",
+      "members": {
+        "maxResults": { "target": "com.example.locker#MaxResults" },
+        "nextToken": { "target": "com.example.locker#Token" },
+        "state": { "target": "com.example.locker#State" },
+        "since": { "target": "smithy.api#Timestamp" },
+        "filter": { "target": "com.example.locker#Filter" }
+      }
+    },
+    "com.example.locker#ListLockersResponse": {
+      "type": "structure",
+      "members": {
+        "lockers": { "target": "com.example.locker#LockerList", "traits": { "smithy.api#required": {} } },
+        "nextToken": { "target": "com.example.locker#Token" }
+      }
+    },
+    "com.example.locker#DescribeLockerRequest": {
+      "type": "structure",
+      "members": { "lockerArn": { "target": "com.example.locker#Arn", "traits": { "smithy.api#required": {} } } }
+    },
+    "com.example.locker#DescribeLockerResponse": {
+      "type": "structure",
+      "members": { "locker": { "target": "com.example.locker#Locker" } }
+    },
+    "com.example.locker#ListTagsForLockerRequest": {
+      "type": "structure",
+      "members": { "id": { "target": "com.example.locker#LockerId", "traits": { "smithy.api#required": {} } } }
+    },
+    "com.example.locker#ListTagsForLockerResponse": {
+      "type": "structure",
+      "members": { "tags": { "target": "com.example.locker#Tags" } }
+    },
+    "com.example.locker#LockerId": {
+      "type": "structure",
+      "members": { "arn": { "target": "com.example.locker#Arn" }, "name": { "target": "smithy.api#String" } }
+    },
+    "com.example.locker#Filter": {
+      "type": "structure",
+      "members": { "rooms": { "target": "com.example.locker#Rooms" }, "sealed": { "target": "smithy.api#Boolean" } }
+    },
+    "com.example.locker#Rooms": { "type": "list", "member": { "target": "smithy.api#String", "traits": { "smithy.api#length": { "min": 1 } } }, "traits": { "smithy.api#length": { "max": 3 } } },
+    "com.example.locker#LockerList": { "type": "list", "member": { "target": "com.example.locker#LockerSummary" } },
+    "com.example.locker#LockerSummary": {
+      "type": "structure",
+      "members": { "lockerArn": { "target": "com.example.locker#Arn" }, "state": { "target": "com.example.locker#State" } }
+    },
+    "com.example.locker#Locker": {
+      "type": "structure",
+      "members": {
+        "lockerArn": { "target": "com.example.locker#Arn" },
+        "state": { "target": "com.example.locker#State" },
+        "sealed": { "target": "smithy.api#Boolean" },
+        "createdAt": { "target": "smithy.api#Timestamp" },
+        "openedAt": { "target": "com.example.locker#Moment" },
+        "seenAt": { "target": "smithy.api#Timestamp", "traits": { "smithy.api#timestampFormat": "http-date" } },
+        "weight": { "target": "smithy.api#Double" },
+        "secret": { "target": "smithy.api#Blob" },
+        "size": { "target": "com.example.locker#Size" },
+        "inside": { "target": "com.example.locker#Inside" },
+        "history": { "target": "com.example.locker#Moments" },
+        "note": { "target": "com.example.locker#Note" },
+        "extra": { "target": "smithy.api#Document" }
+      }
+    },
+    "com.example.locker#Moment": { "type": "timestamp", "traits": { "smithy.api#timestampFormat": "date-time" } },
+    "com.example.locker#Moments": { "type": "map", "key": { "target": "smithy.api#String" }, "value": { "target": "smithy.api#Timestamp" } },
+    "com.example.locker#Size": { "type": "intEnum", "members": { "SMALL": { "target": "smithy.api#Unit", "traits": { "smithy.api#enumValue": 1 } }, "LARGE": { "target": "smithy.api#Unit", "traits": { "smithy.api#enumValue": 2 } } } },
+    "com.example.locker#Inside": { "type": "union", "members": { "nothing": { "target": "com.example.locker#Nothing" }, "text": { "target": "smithy.api#String" } } },
+    "com.example.locker#Nothing": { "type": "structure", "members": {} },
+    "com.example.locker#Note": { "type": "string", "traits": { "smithy.api#pattern": "^(?!secret).*$" } },
+    "com.example.locker#Arn": { "type": "string", "traits": { "smithy.api#length": { "min": 20, "max": 2048 }, "smithy.api#pattern": "^arn:[\\u0021-\\u007E]+$" } },
+    "com.example.locker#State": { "type": "enum", "members": { "OPEN": { "target": "smithy.api#Unit", "traits": { "smithy.api#enumValue": "OPEN" } }, "CLOSED": { "target": "smithy.api#Unit", "traits": { "smithy.api#enumValue": "CLOSED" } } } },
+    "com.example.locker#Tags": { "type": "map", "key": { "target": "smithy.api#String" }, "value": { "target": "smithy.api#String" } },
+    "com.example.locker#Token": { "type": "string", "traits": { "smithy.api#length": { "min": 1 } } },
+    "com.example.locker#MaxResults": { "type": "integer", "traits": { "smithy.api#range": { "min": 1, "max": 100 } } },
+    "com.example.locker#InvalidParameterException": { "type": "structure", "members": { "message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client" } },
+    "com.example.locker#LockerNotFoundException": { "type": "structure", "members": { "Message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client", "smithy.api#httpError": 404 } },
+    "com.example.locker#TagsNotFoundException": { "type": "structure", "members": { "message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client" } },
+    "com.example.locker#ServerException": { "type": "structure", "members": { "message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "server" } }
+  }
+}

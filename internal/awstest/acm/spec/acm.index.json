@@ -1,0 +1,280 @@
+{
+  "format": "smithy",
+  "operations": [
+    {
+      "id": "AddTagsToCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "CreateAcmeDomainValidation",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "CreateAcmeEndpoint",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "CreateAcmeExternalAccountBinding",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DeleteAcmeDomainValidation",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DeleteAcmeEndpoint",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DeleteAcmeExternalAccountBinding",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DeleteCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DeleteMemberCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DeleteMemberCertificateAuthority",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DescribeAcmeAccount",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DescribeAcmeDomainValidation",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DescribeAcmeEndpoint",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DescribeAcmeExternalAccountBinding",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DescribeCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ExportCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "GetAccountConfiguration",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "GetAcmeExternalAccountBindingCredentials",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "GetCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "GetInventoryConfiguration",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "GetInventoryInsights",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ImportCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListAcmeAccounts",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListAcmeDomainValidations",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListAcmeEndpoints",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListAcmeExternalAccountBindings",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListCertificateDomainValidations",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListCertificates",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListInventoryFindings",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListInventoryRelatedResources",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListInventoryUsages",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListTagsForCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListTagsForResource",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "PutAccountConfiguration",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "PutInventoryConfiguration",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RemoveTagsFromCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RenewCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RenewMemberCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RequestCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ResendValidationEmail",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RestoreMemberCertificateAuthority",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RevokeAcmeAccount",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RevokeAcmeExternalAccountBinding",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RevokeCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RevokeMemberCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "RevokeMemberIssuedCertificate",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "SearchCertificates",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "SearchInventory",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "TagResource",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "UntagResource",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "UpdateAcmeDomainValidation",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "UpdateAcmeEndpoint",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "UpdateCertificateOptions",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "UpdateMemberCertificateAuthority",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "UpdateMemberCertificateOptions",
+      "method": "POST",
+      "path": "/"
+    }
+  ]
+}

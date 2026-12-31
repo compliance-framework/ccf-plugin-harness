@@ -1,0 +1,26 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: "Three certificates in one region and one in another" }
+clock: "2026-01-15T12:00:00Z"
+state:
+  certificate_detail:
+    - repeat: 3
+      object:
+        CertificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/near-{{n}}"
+        DomainName: "near-{{n}}.example.com"
+        Status: ISSUED
+        Type: AMAZON_ISSUED
+        KeyAlgorithm: RSA_2048
+        IssuedAt: "2025-12-01T08:00:00.5Z"
+        NotAfter: "2027-01-01T00:00:00Z"
+        InUseBy: []
+        DomainValidationOptions:
+          - { DomainName: "near-{{n}}.example.com", ValidationMethod: DNS, ValidationStatus: SUCCESS, ResourceRecord: { Name: _a.example.com., Type: CNAME, Value: _b.example.com. } }
+        Options: { CertificateTransparencyLoggingPreference: ENABLED }
+        tags: [{ Key: Owner, Value: example }]
+    - object:
+        CertificateArn: "arn:aws:acm:eu-west-1:123456789012:certificate/far"
+        DomainName: far.example.com
+        Status: EXPIRED
+        KeyAlgorithm: EC_prime256v1
+        tags: []

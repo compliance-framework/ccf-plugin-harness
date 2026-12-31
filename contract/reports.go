@@ -248,6 +248,7 @@ type Creds struct {
 	Basic  *CredsBasic       `json:"basic,omitempty" doc:"For the auth basic"`
 	OAuth2 *CredsOAuth2      `json:"oauth2,omitempty" doc:"For the auth oauth2-client-credentials"`
 	JWT    *CredsJWT         `json:"jwtBearer,omitempty" doc:"For the auth jwt-bearer"`
+	AWS    *CredsAWS         `json:"aws,omitempty" doc:"For the auth sigv4"`
 	Keys   map[string]string `json:"keys,omitempty" keys:"header" rule:"minted" doc:"For the auth api-key: the key of each header"`
 	Params map[string]string `json:"params,omitempty" keys:"text" rule:"minted" doc:"For the auth api-key: the key of each parameter in the query"`
 	Actors map[string]string `json:"actors,omitempty" keys:"label" rule:"minted" doc:"The tokens of a scenario's actors, by name. One can stand in the place of the password or of a key"`
@@ -275,6 +276,9 @@ func (c Creds) As(actor string, s SignIn) Creds {
 			basic.Password = token
 		}
 		c.Basic = &basic
+	}
+	if c.AWS != nil {
+		c.AWS = &CredsAWS{AccessKeyID: token, SecretAccessKey: token}
 	}
 	for _, keys := range []*map[string]string{&c.Keys, &c.Params} {
 		if *keys == nil {
@@ -307,6 +311,12 @@ type CredsBasic struct {
 type CredsOAuth2 struct {
 	ClientID     string `json:"clientId" rule:"minted" doc:"What the client is called at the token address"`
 	ClientSecret string `json:"clientSecret" rule:"minted" doc:"Its secret, which is good at the token address only"`
+}
+
+// CredsAWS is what a client of AWS signs its requests with. An actor's token is both its id and its secret.
+type CredsAWS struct {
+	AccessKeyID     string `json:"accessKeyId" rule:"minted" doc:"The id of the key, which every request has"`
+	SecretAccessKey string `json:"secretAccessKey" rule:"minted" doc:"The key itself, which no request has"`
 }
 
 // CredsApp is a GitHub App.

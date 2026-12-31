@@ -92,6 +92,26 @@
         }
       }
     },
+    "aws": {
+      "description": "For the auth sigv4",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accessKeyId", "secretAccessKey"],
+      "properties": {
+        "accessKeyId": {
+          "description": "The id of the key, which every request has",
+          "type": "string",
+          "pattern": "^emu_[A-Za-z0-9_]{16,}$",
+          "maxLength": 200
+        },
+        "secretAccessKey": {
+          "description": "The key itself, which no request has",
+          "type": "string",
+          "pattern": "^emu_[A-Za-z0-9_]{16,}$",
+          "maxLength": 200
+        }
+      }
+    },
     "keys": {
       "description": "For the auth api-key: the key of each header",
       "type": "object",

@@ -659,7 +659,7 @@ func TestStatusOf(t *testing.T) {
 		"another media type":  {"application/json", 200, http.Header{"Grpc-Status": {"3"}}, nil, 200, ""},
 		"REST with an answer": {"", 404, nil, nil, 404, ""},
 	} {
-		if got := statusOf(&codec.Request{Header: http.Header{"Content-Type": {tc.media}}}, &codec.Response{Status: tc.status, Header: tc.header, Trailer: tc.trailer, Body: []byte(tc.body)}); got != tc.want {
+		if got := statusOf(&report.Exchange{Request: &codec.Request{Header: http.Header{"Content-Type": {tc.media}}}}, &codec.Response{Status: tc.status, Header: tc.header, Trailer: tc.trailer, Body: []byte(tc.body)}); got != tc.want {
 			t.Errorf("%s: got %d, want %d", name, got, tc.want)
 		}
 	}

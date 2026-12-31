@@ -36,10 +36,9 @@ A `.proto` file comes with all that it imports, from the same commit of the same
 
 Of a schema the subset has the root fields of the scope, the fields that an operation lists under `fields`, every leaf beside them, what leads through the pages of a connection, and what an interface or a union stands for. When that is more than 50 types, as with an interface for everything that has an id, the scope has to name what it reads of each. `@deprecated` is left out, because vendors put it where GraphQL forbids it.
 
-A Smithy model (version 2, as JSON) is the form in which AWS publishes the API of each service, in `aws/api-models-aws`. The id of an operation is its name in the model, such as `ListCertificates`. The subset is a model again: the service, the operations of the scope and the shapes that they lead to, without documentation, tests and the rules that find the host. The auth of such a plan is `sigv4`, and `harness.yaml` has no error envelope and no `rateLimit` for it, because the protocol says how errors look.
+A Smithy model (version 2, as JSON) is the form in which AWS publishes the API of each service, in `aws/api-models-aws`. The id of an operation is its name in the model, such as `ListCertificates`. The subset is a model again: the service, the operations of the scope and the shapes that they lead to, without documentation, tests and the rules that find the host. The auth of such a plan is `sigv4`, and `harness.yaml` has no error envelope and no `rateLimit` for it, because the protocol says how errors look. [aws.md](aws.md) has the rest.
 
 - So far a service can be pinned that speaks `awsJson1_0` or `awsJson1_1`, and any other is refused with the name of its protocol. Of several protocols the one counts that AWS's client for Go takes. An operation that streams is refused too.
-- Nothing serves or judges such a specification yet, so an emulator that has one does not start.
 - `scope check --manifest` finds a field of the plan by its name in the model or as a plugin writes it: `key_algorithm` is `KeyAlgorithm`. It may leave out what the answer is wrapped in, such as `Certificate`. When the plugin's input is flat, the path has one step, and a note names each that the answer does not have.
 
 ## Licences

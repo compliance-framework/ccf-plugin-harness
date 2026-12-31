@@ -300,12 +300,15 @@ func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, spec string, stat
 		return
 	}
 	var body []byte
-	if s := p.options.Folder.Specs[spec]; s != nil && s.Format == contract.FormatProtobuf { // harness.yaml has no form for it
+	mediaType := "application/json; charset=utf-8"
+	if aws := p.aws(spec); aws != nil {
+		mediaType, body = aws.Refusal(status, message)
+	} else if s := p.options.Folder.Specs[spec]; s != nil && s.Format == contract.FormatProtobuf { // harness.yaml has no form for it
 		body, _ = json.Marshal(restError(status, message)) // numbers and texts
 	} else {
 		body, _ = p.options.Folder.Config.ErrorBody(spec, status, "", message, "") // the loader has tried the template
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Type", mediaType)
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }
@@ -488,7 +491,7 @@ func (p *Proxy) judge(ctx context.Context, e *report.Exchange, route *hostmap.Ro
 			return http.StatusBadGateway, "harness: no answer from the emulator: " + e.Error
 		}
 		for _, f := range levels(found) {
-			if f.Kind != contract.ResStatusUndeclared || !refuses(route.Codec, e, statusOf(e.Request, resp)) {
+			if f.Kind != contract.ResStatusUndeclared || !refuses(route.Codec, e, statusOf(e, resp)) {
 				e.Findings = append(e.Findings, f)
 			}
 		}

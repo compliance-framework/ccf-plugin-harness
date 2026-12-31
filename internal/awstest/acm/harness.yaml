@@ -1,0 +1,8 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: HarnessConfig
+routes:
+  - { spec: "acm", hosts: ["acm.us-east-1.amazonaws.com"], prefix: "/" }
+requiredResponseHeaders: []
+undeclaredParams: []
+resources:
+  - { name: "certificate_detail", schema: "com.amazonaws.acm#CertificateDetail", key: ["CertificateArn"], own: ["tags"] }

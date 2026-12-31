@@ -1,0 +1,30 @@
+# Written by harness spec pin. Do not edit.
+apiVersion: harness.ccf.dev/v1alpha1
+kind: SpecLock
+specs:
+  - id: acm
+    format: smithy
+    version: "2015-12-08"
+    source:
+      url: https://raw.githubusercontent.com/aws/api-models-aws/88ab1a994561feb7bb5b19a15c159646b392e552/models/acm/service/2015-12-08/acm-2015-12-08.json
+      upstream: https://raw.githubusercontent.com/aws/api-models-aws/HEAD/models/acm/service/2015-12-08/acm-2015-12-08.json
+      revision: 88ab1a994561feb7bb5b19a15c159646b392e552
+      sha256: 17e9f1c318246318e021b3cbef7e21d3572d0fb36dff90d8b29ae788798f5289
+      bytes: 601385
+    licence:
+      spdx: Apache-2.0
+      source: ""
+      attribution: 'A part of https://raw.githubusercontent.com/aws/api-models-aws/88ab1a994561feb7bb5b19a15c159646b392e552/models/acm/service/2015-12-08/acm-2015-12-08.json, version 2015-12-08, under Apache-2.0, whose text is in spec/acm.licence.txt. It was changed: only what the emulator needs was taken. Its own NOTICE says: Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.'
+      text:
+        url: https://raw.githubusercontent.com/aws/api-models-aws/88ab1a994561feb7bb5b19a15c159646b392e552/LICENSE
+        path: spec/acm.licence.txt
+        sha256: 09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b
+    vendored: true
+    subset:
+      path: spec/acm.json
+      sha256: e061c7f29d91c6ace4826c5f43118087c7f90bfc37c54427f892b2b94a9355c2
+    index:
+      path: spec/acm.index.json
+      sha256: 2dd244a5bb2142310a713153aa853530107400ec6f88e924a398a423a3dbc873
+    transforms: []
+    uncheckedPatterns: []
