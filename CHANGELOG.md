@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Features
+
+* let an error have the vendor's own code ([#32](https://github.com/compliance-framework/ccf-plugin-harness/issues/32)) ([cadfa22](https://github.com/compliance-framework/ccf-plugin-harness/commit/cadfa22381e8736f7732134c6bb453815c7cbb67))
+* pin a Smithy model of AWS ([#33](https://github.com/compliance-framework/ccf-plugin-harness/issues/33)) ([e700ead](https://github.com/compliance-framework/ccf-plugin-harness/commit/e700eadbb0de2ec0b5437664ac1b34bc64ec8896))
+* serve and judge services of AWS that speak awsJson ([#34](https://github.com/compliance-framework/ccf-plugin-harness/issues/34)) ([1f90f8a](https://github.com/compliance-framework/ccf-plugin-harness/commit/1f90f8ad89ca8788836a58d46b1f2b34b6f7a0d4))
+
+
+### Bug Fixes
+
+* give the registry of the stack a port that no outgoing connection gets ([#36](https://github.com/compliance-framework/ccf-plugin-harness/issues/36)) ([8d80859](https://github.com/compliance-framework/ccf-plugin-harness/commit/8d80859507d63e56dc9ecf50bf0e35837bfe7612))
+
 ## [0.5.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 
