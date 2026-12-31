@@ -128,6 +128,16 @@ func read[T any](fsys fs.FS, name string, parse func(string, []byte) (*T, error)
 	return v, Sum(data), err
 }
 
+// isOpenAPI tells whether an OpenAPI specification has an operation, in the scope or not.
+func (f *Folder) isOpenAPI(op string) bool {
+	for _, spec := range f.Specs {
+		if _, ok := spec.Index.Operation(op); ok && spec.Format == FormatOpenAPI {
+			return true
+		}
+	}
+	return false
+}
+
 // LeadsTo tells whether a route takes a path of its specification.
 func (r Route) LeadsTo(path string) bool {
 	if r.Path != "" {
@@ -205,6 +215,11 @@ func (f *Folder) check() error {
 		}
 		if spec.Format == FormatProtobuf {
 			f.checkCall(op, func(why string) { add("%s: %s %s", at, op.ID, why) })
+		}
+	}
+	for i, slash := range f.Config.OptionalSlashes {
+		if !f.isOpenAPI(slash.Op) {
+			add("%s: optionalSlashes[%d]: no OpenAPI specification has %s", ConfigFile, i, slash.Op)
 		}
 	}
 	f.checkRESTPaths(add)

@@ -12,6 +12,13 @@ The addresses that the harness gives out, `EMU_URL` and `Endpoint.URL`, stand fo
 
 A slash at the end of a path makes another path: a call that has one where the specification has none, or the other way round, is that operation with a violation that names the declared path.
 
+Some vendors answer both, and their own client library sends what the specification does not have. `optionalSlashes` names such operations, each with a link that shows it. The calls of all others are judged as before:
+
+```yaml
+optionalSlashes:
+  - { op: getCoreV1APIResources, docs: "https://vendor.example.com/docs/discovery" }
+```
+
 ## Errors: errorEnvelope
 
 The form of an error is there under `errorEnvelope`: a schema of the specification, and a `template` for the errors that the kit writes and for what every error has to have. The template is any JSON, such as `{ errors: ["{{.Message}}"] }` or `{ error: { code: "{{.Status}}", message: "{{.Message}}" } }`. In its texts `{{.Message}}`, `{{.DocsURL}}` and `{{.Status}}` are filled in, and a text that is `{{.Status}}` alone becomes a number where the schema wants one. `errorEnvelopes` has one for each specification that differs, or `none: true`. `harness init emulator` proposes a template that fits the schema, and says what to check.

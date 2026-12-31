@@ -79,3 +79,6 @@ What the specifications leave out, emulator/harness.yaml. The schema is [contrac
 | `pages.<name>.size` | text |  | Holds how many items a page has |
 | `pages.<name>.first` | integer, 0 to 1 |  | The number of the first page, where the specification does not show it: 0 or 1 (default: 1) |
 | `pages.<name>.next` | text |  | Where an answer has what leads to the next page, as a JSON pointer such as /meta/page/after: the value for the parameter, or an address with it. The conformance suite follows it when it has no client library |
+| `optionalSlashes` | list: object |  | Operations that the vendor answers with and without a slash at the end of the path, whichever of the two its specification has |
+| `optionalSlashes[].op` | text | yes | The operation, of an OpenAPI specification |
+| `optionalSlashes[].docs` | text | yes | Where the vendor documents it, or where its client library calls it so |

@@ -450,6 +450,29 @@
           }
         }
       }
+    },
+    "optionalSlashes": {
+      "description": "Operations that the vendor answers with and without a slash at the end of the path, whichever of the two its specification has",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "docs"],
+        "properties": {
+          "op": {
+            "description": "The operation, of an OpenAPI specification",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$",
+            "maxLength": 300
+          },
+          "docs": {
+            "description": "Where the vendor documents it, or where its client library calls it so",
+            "type": "string",
+            "pattern": "^https://[^\\s|<>@]+$",
+            "maxLength": 500
+          }
+        }
+      }
     }
   }
 }
