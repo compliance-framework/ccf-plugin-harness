@@ -1,0 +1,2 @@
+lisa-addressed:
+Review of the PR: a code is refused when the operation's own form for the status has no place for it, not only when the template has none.
