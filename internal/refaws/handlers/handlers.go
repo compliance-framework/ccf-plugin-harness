@@ -2,11 +2,11 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
-	"github.com/compliance-framework/ccf-plugin-harness/kit/aws"
 )
 
 // Register adds every handler.
@@ -18,7 +18,7 @@ func Register(s *kit.Server) {
 
 func listLockers(r *kit.Request) (*kit.Response, error) {
 	filter, _ := r.Body["filter"].(kit.Object)
-	found := slices.DeleteFunc(aws.InRegion(r, "lockerArn", r.Store.List("locker", "")), func(one kit.Object) bool {
+	found := slices.DeleteFunc(r.Store.List("locker", r.Region), func(one kit.Object) bool {
 		return r.Body["state"] != nil && one["state"] != r.Body["state"] || filter["sealed"] != nil && filter["sealed"] != (one["sealed"] == true)
 	})
 	for i, one := range found {
@@ -27,11 +27,10 @@ func listLockers(r *kit.Request) (*kit.Response, error) {
 	return kit.List(r, "lockers", found)
 }
 
+// locker finds one in the region that the request was signed for: another region does not have it.
 func locker(r *kit.Request, arn any) (kit.Object, error) {
-	for _, one := range aws.InRegion(r, "lockerArn", r.Store.List("locker", "")) {
-		if one["lockerArn"] == arn {
-			return one, nil
-		}
+	if one, there := r.Store.Get("locker", fmt.Sprint(r.Region, "/", arn)); there {
+		return one, nil
 	}
 	return nil, kit.Coded(http.StatusNotFound, "LockerNotFoundException", "There is no such locker")
 }

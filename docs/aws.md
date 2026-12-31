@@ -14,25 +14,32 @@ A client that has the host of the vendor fixed in its code needs `--mode forward
 
 The emulator checks the signature of every request, as AWS does: the key, the time, which may be five minutes off, and what was signed. A request that is signed for another service breaks the form, `req.auth-shape`. A key that the emulator did not make is a foreign credential. A temporary key, with a session token, is not there yet.
 
-One address stands for all regions. Which one a client means is in its signature, and a handler finds it in `r.Region`:
+One address stands for all regions. Which one a client means is in its signature, and a handler finds it in `r.Region`. The region is the parent of what a service keeps there, as `harness init emulator` proposes it:
+
+```yaml
+resources:   # in harness.yaml
+  - { name: region, key: [name] }
+  - { name: certificate_detail, schema: com.amazonaws.acm#CertificateDetail, key: [CertificateArn], parent: region }
+```
+
+```yaml
+state:       # in scenarios/baseline.yaml
+  region: [{ object: { name: us-east-1 } }, { object: { name: eu-west-1 } }]
+  certificate_detail:
+    - { parent: eu-west-1, object: { CertificateArn: "arn:aws:acm:eu-west-1:123456789012:certificate/a", DomainName: a.example.com } }
+```
 
 ```go
 s.Handle("ListCertificates", func(r *kit.Request) (*kit.Response, error) {
-	here := aws.InRegion(r, "CertificateArn", r.Store.List("certificate_detail", "")) // of kit/aws: those with the region in their ARN
-	return kit.List(r, "CertificateSummaryList", here)
+	return kit.List(r, "CertificateSummaryList", summaries(r.Store.List("certificate_detail", r.Region)))
 })
 ```
 
-So a scenario puts objects into several regions by their ARNs. A plugin that reads one region only, or the same one twice, is then seen in what it sends.
+One object is `r.Store.Get("certificate_detail", r.Region+"/"+arn)`, so a client that asks another region for it gets a 404. With objects in two regions a plugin that reads one only, or the same one twice, is seen in what it sends. What a global service keeps, such as a role of IAM, needs no parent.
 
 ## Objects
 
-Handlers and scenarios have the members by their names in the model, times as `2026-01-15T12:00:00Z`, and blobs in base64. The kit sends a time in the form that the member wants, which is a number of seconds for most, and refuses to send what the model does not have. `schema` in `harness.yaml` is the id of a shape:
-
-```yaml
-resources:
-  - { name: certificate_detail, schema: com.amazonaws.acm#CertificateDetail, key: [CertificateArn], own: [tags] }
-```
+Handlers and scenarios have the members by their names in the model, times as `2026-01-15T12:00:00Z`, and blobs in base64. The kit sends a time in the form that the member wants, which is a number of seconds for most, and refuses to send what the model does not have. `schema` in `harness.yaml` is the id of a shape. What a service gives by another operation, such as the tags of a certificate, can stand beside it under `own`.
 
 Which members lead through the pages of a list is in the model, so `kit.List` needs nothing for it.
 

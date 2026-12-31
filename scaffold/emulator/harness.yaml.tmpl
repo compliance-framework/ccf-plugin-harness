@@ -94,7 +94,7 @@ undeclaredParams: []
 {{- end}}
 resources:{{if not .Resources}} []{{end}}
 {{- range .Resources}}
-  - { name: {{yaml .Name}}, schema: {{yaml .Schema}}, key: {{yaml .Key}} }
+  - { name: {{yaml .Name}}, {{if .Schema}}schema: {{yaml .Schema}}, {{end}}key: {{yaml .Key}}{{if .Parent}}, parent: {{yaml .Parent}}{{end}} }
 {{- end}}
 
 # What leads to the next page of a list, by operation, where the name of its parameter does not tell what it holds:

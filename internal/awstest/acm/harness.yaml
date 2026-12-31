@@ -5,4 +5,5 @@ routes:
 requiredResponseHeaders: []
 undeclaredParams: []
 resources:
-  - { name: "certificate_detail", schema: "com.amazonaws.acm#CertificateDetail", key: ["CertificateArn"], own: ["tags"] }
+  - { name: "region", key: ["name"] }
+  - { name: "certificate_detail", schema: "com.amazonaws.acm#CertificateDetail", key: ["CertificateArn"], parent: "region", own: ["tags"] }

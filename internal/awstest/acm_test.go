@@ -3,6 +3,7 @@ package awstest
 import (
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http/httptest"
 	"slices"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
-	kitaws "github.com/compliance-framework/ccf-plugin-harness/kit/aws"
 	"github.com/compliance-framework/ccf-plugin-harness/kit/kittest"
 )
 
@@ -36,20 +36,15 @@ func files(t *testing.T) fs.FS {
 }
 
 func register(s *kit.Server) {
-	certificates := func(r *kit.Request) []kit.Object {
-		return kitaws.InRegion(r, "CertificateArn", r.Store.List("certificate_detail", ""))
-	}
 	one := func(r *kit.Request) (kit.Object, error) {
-		for _, c := range certificates(r) {
-			if c["CertificateArn"] == r.Body["CertificateArn"] {
-				return c, nil
-			}
+		if c, there := r.Store.Get("certificate_detail", fmt.Sprint(r.Region, "/", r.Body["CertificateArn"])); there {
+			return c, nil
 		}
 		return nil, kit.NotFound()
 	}
 	s.Handle("ListCertificates", func(r *kit.Request) (*kit.Response, error) {
 		var out []kit.Object
-		for _, c := range certificates(r) {
+		for _, c := range r.Store.List("certificate_detail", r.Region) {
 			out = append(out, kit.Object{"CertificateArn": c["CertificateArn"], "DomainName": c["DomainName"], "Status": c["Status"]})
 		}
 		return kit.List(r, "CertificateSummaryList", out)

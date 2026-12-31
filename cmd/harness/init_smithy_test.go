@@ -34,7 +34,7 @@ func TestInitEmulatorOfAWS(t *testing.T) {
 	}
 	dir := filepath.Join(root, "emulator")
 	config := contents(t, dir)["harness.yaml"]
-	for _, want := range []string{`{ spec: "ecr", hosts: ["api.ecr.us-east-1.amazonaws.com"], prefix: "/" }`, `{ name: "repository", schema: "com.amazonaws.ecr#Repository", key: ["repositoryArn"] }`} {
+	for _, want := range []string{`{ spec: "ecr", hosts: ["api.ecr.us-east-1.amazonaws.com"], prefix: "/" }`, `{ name: "repository", schema: "com.amazonaws.ecr#Repository", key: ["repositoryArn"], parent: "region" }`, `{ name: "region", key: ["name"] }`} {
 		if !strings.Contains(config, want) {
 			t.Errorf("%q is not in %s", want, config)
 		}
