@@ -50,9 +50,17 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 	if spec == nil || spec.Format != contract.FormatOpenAPI {
 		return nil, fmt.Errorf("the contract has no OpenAPI specification %s", id)
 	}
-	doc, err := oas.Load(spec.SubsetData, spec.UncheckedPatterns)
+	subset, err := describe(spec.SubsetData, folder.Config.Answers, folder.Scope, id)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", spec.Subset.Path, err)
+		return nil, err
+	}
+	doc, err := oas.Load(subset, spec.UncheckedPatterns)
+	if err != nil {
+		with := ""
+		if len(folder.Config.Answers) > 0 {
+			with = " with the answers of " + contract.ConfigFile
+		}
+		return nil, fmt.Errorf("%s%s: %w", spec.Subset.Path, with, err)
 	}
 	c := &Codec{operations: map[string]*operation{}, schemas: newSchemas(doc), components: doc.Components.Schemas, paths: map[string]string{}, config: folder.Config, signIn: folder.SignIn, faults: map[string]bool{}}
 	for _, fault := range folder.Scope.Faults {

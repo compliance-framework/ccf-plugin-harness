@@ -46,6 +46,7 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 		}
 	}
 	operations := map[string]contract.ManifestOperation{}
+	silent := map[string]bool{}
 	var refuses []string // operations of which nobody says that they answer 401
 	for _, op := range plan.Emulator.Operations {
 		operations[op.ID] = op
@@ -69,6 +70,10 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 				add("operation %s: %v", op.ID, err)
 				continue
 			}
+		}
+		if d, ok := doc.(*openAPI); ok && d.saysNoBody(op.ID) {
+			silent[op.ID] = true
+			note(fmt.Sprintf("%s: the specification does not say what it answers with. When the vendor documents a body, describe it under answers in %s, or no answer of the emulator may have one", op.ID, contract.ConfigFile))
 		}
 		if op.Use != contract.UseAuth && !slices.Contains(op.Errors, http.StatusUnauthorized) && !doc.declares(op.ID, http.StatusUnauthorized) {
 			refuses = append(refuses, op.ID)
@@ -126,6 +131,9 @@ func (d *Downloader) CheckPlan(ctx context.Context, plan Plan, note func(string)
 			if !ok {
 				continue // reported above
 			}
+			if silent[op.ID] {
+				continue // harness.yaml describes it, and there is none yet
+			}
 			if err := doc.answers(op, first, rest); err != nil {
 				add("subject %s: %s: %v", subject.Type, field.Path, err)
 			}
@@ -148,6 +156,23 @@ func (d *openAPI) declares(id string, status int) bool {
 	responses := object(d.operations[id].object["responses"])
 	code := strconv.Itoa(status)
 	return responses[code] != nil || responses[code[:1]+"XX"] != nil || responses["default"] != nil
+}
+
+// saysNoBody tells whether a GET answers well with a status that has a body as a rule, and none is declared.
+func (d *openAPI) saysNoBody(id string) bool {
+	op := d.operations[id]
+	silent := false
+	for status, v := range object(op.object["responses"]) {
+		if !strings.HasPrefix(status, "2") || status == "204" || status == "205" {
+			continue
+		}
+		response, err := d.object(v)
+		if err != nil || len(object(response["content"])) > 0 {
+			return false
+		}
+		silent = true
+	}
+	return silent && op.Method == http.MethodGet
 }
 
 // answers looks for a field of the input in what an operation answers. The first step of the path is the

@@ -363,6 +363,33 @@ func TestCheckPlanWithoutAWordOn401(t *testing.T) {
 	}
 }
 
+// harness.yaml describes a body that the specification leaves out, so the plan can be right about its fields.
+func TestCheckPlanOfAnAnswerWithoutABody(t *testing.T) {
+	whole := string(testdata(t, "orgs.yaml"))
+	text := strings.Replace(whole, `200: { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/org" } } } }, 404`, "200: { description: ok }, 404", 1)
+	if text == whole {
+		t.Fatal("the specification has another form")
+	}
+	for name, tc := range map[string]struct {
+		text   string
+		silent bool
+	}{"with a body": {whole, false}, "without one": {text, true}} {
+		p := checkable(t)
+		p.Vendor.Specs[0].SHA256 = contract.Sum([]byte(tc.text))
+		p.Subjects[0].Fields = append(p.Subjects[0].Fields, contract.InputField{Path: "settings.nobody_has_it", From: []string{"orgs/get"}})
+		d, notes := &Downloader{Transport: web{orgsURL: tc.text}}, []string{}
+		err := d.CheckPlan(context.Background(), p, func(text string) { notes = append(notes, text) })
+		want := "settings.nobody_has_it"
+		if tc.silent {
+			want = ""
+		}
+		isMismatch(t, name, err, want)
+		if got := strings.Contains(strings.Join(notes, "\n"), "orgs/get: the specification does not say what it answers with"); got != tc.silent {
+			t.Errorf("%s: %q", name, notes)
+		}
+	}
+}
+
 // A server that has the file can fail once. Nothing else that is looked for is asked for twice.
 func TestASpecificationIsAskedForTwice(t *testing.T) {
 	for name, tc := range map[string]struct {

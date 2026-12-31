@@ -2,7 +2,9 @@ package contract
 
 import (
 	"errors"
+	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,7 @@ type Config struct {
 	RateLimit               *RateLimit              `json:"rateLimit,omitempty" doc:"Needed when the scope lists the fault rate-limit"`
 	RequiredResponseHeaders []string                `json:"requiredResponseHeaders" list:"unique" rule:"header" doc:"Headers that every answer of the vendor has"`
 	UndeclaredParams        []UndeclaredParam       `json:"undeclaredParams" doc:"Query parameters that the vendor documents outside its specification"`
+	Answers                 []DescribedAnswer       `json:"answers,omitempty" doc:"Good answers whose body an OpenAPI specification leaves out, or has wrong"`
 	APIKeyHeaders           map[string]string       `json:"apiKeyHeaders,omitempty" keys:"header" doc:"For the auth api-key, where the specification does not say it: each header that carries a key, with what stands before the key, which is mostly nothing"`
 	APIKeyParams            []string                `json:"apiKeyParams,omitempty" list:"nonempty unique" rule:"text" doc:"The same for a key in the query: the names of its parameters"`
 	BasicAuth               BasicAuth               `json:"basicAuth,omitzero" doc:"For the auth basic, where the vendor takes a key in the place of the user, or a signature in the place of the password"`
@@ -117,6 +120,40 @@ type BasicAuth struct {
 // IsSigned tells whether the password is a signature of the request.
 func (b BasicAuth) IsSigned() bool { return b.User == "key" }
 
+// DescribedAnswer is the body of a good answer that the specification leaves out, or has wrong.
+type DescribedAnswer struct {
+	Op     string `json:"op" rule:"operation" doc:"The operation that answers so"`
+	Status int    `json:"status" min:"200" max:"299" doc:"The status of the answer. The specification has it"`
+	Name   string `json:"name" rule:"text" doc:"The name of the schema, which none of the specification has: letters, digits, . - and _. A resource can have it as #/components/schemas/<name>"`
+	Schema any    `json:"schema" doc:"What the body is, as a schema of OpenAPI. It can refer to those of the specification that the subset has"`
+	Docs   string `json:"docs" rule:"url" doc:"Where the vendor documents the answer"`
+	// Instead is no switch, so that nobody replaces what a specification says without a word.
+	Instead string `json:"instead,omitempty" rule:"text" doc:"Only where the specification has a body for it: what is wrong there, such as: has one rule, and the vendor sends a list of them. The schema then stands in its place"`
+}
+
+var schemaName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func (c *Config) checkAnswers(p *problems) {
+	answers, names := map[string]bool{}, map[string]bool{}
+	for i, a := range c.Answers {
+		at := indexed("answers", i)
+		if !schemaName.MatchString(a.Name) {
+			p.add(at+".name", "must be letters, digits, . - and _")
+		}
+		if schema, ok := a.Schema.(map[string]any); !ok || len(schema) == 0 {
+			p.add(at+".schema", "must be an object, and not empty")
+		}
+		answer := fmt.Sprintf("%s with the status %d", a.Op, a.Status)
+		if answers[answer] {
+			p.add(at, "%s is there twice", answer)
+		}
+		if names[a.Name] {
+			p.add(at+".name", "%s is there twice", a.Name)
+		}
+		answers[answer], names[a.Name] = true, true
+	}
+}
+
 // UndeclaredParam is a query parameter that is accepted although the specification lacks it.
 type UndeclaredParam struct {
 	Op   string `json:"op" rule:"operation" doc:"The operation that takes it"`
@@ -204,6 +241,7 @@ func (c *Config) checkFor(format FormatOf) []Problem {
 	}
 	c.OAuth2.check(&p)
 	c.JWTBearer.check(&p)
+	c.checkAnswers(&p)
 	for i, r := range c.Routes {
 		at := indexed("routes", i)
 		switch f := format(r.Spec); {
