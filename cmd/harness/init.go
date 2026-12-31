@@ -317,6 +317,7 @@ func (e env) propose(ctx context.Context, values *scaffold.Emulator, plan specs.
 			values.Routes[i].Host, values.Routes[i].Others = r.Others[0], r.Others[1:]
 		}
 	}
+	e.proposeOwnPrefixes(values, indexes)
 	e.proposePrefixes(values, indexes)
 	slices.Sort(tokenURLs)
 	e.proposeJWT(values, slices.Compact(slices.Clone(tokenURLs)))
@@ -394,6 +395,75 @@ func (e env) proposeMessages(ctx context.Context, values *scaffold.Emulator, spe
 		fmt.Fprintf(e.stderr, "harness: note: %s: %s\n", spec.ID, note)
 	}
 	return proposal, nil
+}
+
+// proposeOwnPrefixes tells the routes of a vendor apart that publishes several files for one address, such as one for each
+// group of its API: each gets what all paths of its file begin with. When that does not tell them apart they stay as they are,
+// and the check of harness.yaml says so.
+func (e env) proposeOwnPrefixes(values *scaffold.Emulator, specs map[string]*contract.Spec) {
+	same := map[string][]int{}
+	for i, r := range values.Routes {
+		if specs[r.Spec].Format == contract.FormatOpenAPI {
+			same[r.BasePath+" "+r.Prefix] = append(same[r.BasePath+" "+r.Prefix], i)
+		}
+	}
+	for _, address := range slices.Sorted(maps.Keys(same)) {
+		routes := same[address]
+		if len(routes) < 2 {
+			continue
+		}
+		own := map[string]contract.Route{} // by specification
+		for _, i := range routes {
+			id := values.Routes[i].Spec
+			own[id] = contract.Route{Spec: id, Prefix: commonPath(specs[id].Index.Operations)}
+		}
+		if !toldApart(own, values.Scope, specs) {
+			continue
+		}
+		for _, i := range routes {
+			r := &values.Routes[i]
+			r.Prefix = own[r.Spec].Prefix
+			fmt.Fprintf(e.stderr, "harness: note: %s: other specifications have the same address, so its route in %s has the prefix %s, with which all its paths begin\n", r.Spec, contract.ConfigFile, r.Prefix)
+		}
+	}
+}
+
+// toldApart tells whether each operation of the scope comes to its own specification by these routes: of several that lead
+// to a path the one with the longest prefix is taken.
+func toldApart(routes map[string]contract.Route, scope *contract.Scope, specs map[string]*contract.Spec) bool {
+	for _, op := range scope.Operations {
+		own, ok := routes[op.Spec]
+		entry, known := specs[op.Spec].Index.Operation(op.ID)
+		if !ok || !known {
+			continue
+		}
+		for id, other := range routes {
+			if id != op.Spec && len(other.Prefix) >= len(own.Prefix) && other.LeadsTo(entry.Path) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// commonPath is what all paths begin with, by whole parts that a route can have, so without a parameter.
+func commonPath(operations []contract.IndexOperation) string {
+	var common []string
+	for i, op := range operations {
+		parts := strings.Split(strings.Trim(op.Path, "/"), "/")
+		if at := slices.IndexFunc(parts, func(part string) bool { return !shape.Accepts("path", "/"+part) }); at >= 0 {
+			parts = parts[:at]
+		}
+		if i == 0 {
+			common = parts
+		}
+		n := 0
+		for n < min(len(common), len(parts)) && common[n] == parts[n] {
+			n++
+		}
+		common = common[:n]
+	}
+	return "/" + strings.Join(common, "/")
 }
 
 // proposePrefixes gives a route an endpointPrefix when its specification has a REST path that another one has too. Without it

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"errors"
+	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/scaffold"
 )
 
 const vendorRepo = "https://raw.githubusercontent.com/example/api/2222222222222222222222222222222222222222/"
@@ -306,6 +310,93 @@ func TestVendorAddress(t *testing.T) {
 			t.Errorf("%s: %s", address, stderr)
 		} else if config := contents(t, root)["emulator/harness.yaml"]; noted != strings.Contains(config, `prefix: "/", basePath: "/v2"`) {
 			t.Errorf("%s: %s", address, config)
+		}
+	}
+}
+
+// A vendor can publish a file for each group of its API, all for one address.
+func TestInitEmulatorOfSeveralFilesForOneAddress(t *testing.T) {
+	const operation = `{ id: orgs/list-members, spec: rest,`
+	head := "openapi: 3.0.3\ninfo: { title: Members, version: \"1\" }\npaths:\n"
+	members := func(path, id string) string {
+		return "  " + path + ": { get: { operationId: " + id + ", parameters: [{ name: page, in: query, schema: { type: integer } }], responses: { 200: { description: ok, content: { application/json: { schema: { type: array, items: { type: object } } } } } } } }\n"
+	}
+	for name, tc := range map[string]struct {
+		paths string
+		want  string // of harness.yaml; empty: refused as before
+	}{
+		"a path of its own":     {members("/groups/v1/", "orgs/list-members") + members("/groups/v1/{id}", "other"), `{ spec: "members", hosts: ["api.github.com"], prefix: "/groups/v1" }`},
+		"nothing in common":     {members("/groups/v1", "orgs/list-members") + members("/people", "other"), ""},
+		"below that of another": {members("/orgs", "orgs/list-members"), ""},
+	} {
+		plan, online := vendorPlan(t)
+		data, err := os.ReadFile(plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		online[vendorRepo+"members.yaml"] = head + tc.paths
+		file := "    - { id: members, format: openapi, url: \"" + vendorRepo + "members.yaml\", version: \"1\", sha256: " + contract.Sum([]byte(head+tc.paths)) + ", licence: MIT, vendored: true }\n"
+		text := strings.Replace(strings.Replace(string(data), operation, `{ id: orgs/list-members, spec: members,`, 1), "    - id: graphql\n", file+"    - id: graphql\n", 1)
+		if err := os.WriteFile(plan, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		root, stderr := t.TempDir(), new(output)
+		e := env{ctx: t.Context(), tidy: tidyOffline, environ: offline(), stdout: stderr, stderr: stderr, transport: online}
+		err = run([]string{"init", "emulator", "--root", root, "--plugin", "plugin-github-settings", "--manifest", plan, "--commit", strings.Repeat("1", 40), "--operations", "orgs/get,orgs/list-members", "--harness", "../.."}, e)
+		if tc.want == "" {
+			if err == nil || !strings.Contains(err.Error(), "has the address of routes[0]: give each an endpointPrefix of its own") || strings.Contains(stderr.String(), "has the prefix") {
+				t.Errorf("%s: got %v, %s", name, err, stderr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v, %s", name, err, stderr)
+			continue
+		}
+		config := contents(t, root)["emulator/harness.yaml"]
+		for _, want := range []string{tc.want, `{ spec: "rest", hosts: ["api.github.com"], prefix: "/" }`} {
+			if !strings.Contains(config, want) {
+				t.Errorf("%s: %s is not in %s", name, want, config)
+			}
+		}
+		if !strings.Contains(stderr.String(), "members: other specifications have the same address, so its route in harness.yaml has the prefix /groups/v1") {
+			t.Errorf("%s: %s", name, stderr)
+		}
+	}
+}
+
+func TestToldApart(t *testing.T) {
+	file := func(paths ...string) *contract.Spec {
+		s := &contract.Spec{LockedSpec: contract.LockedSpec{Format: contract.FormatOpenAPI}, Index: &contract.Index{}}
+		for _, p := range paths {
+			s.Index.Operations = append(s.Index.Operations, contract.IndexOperation{ID: p, Method: "GET", Path: p})
+		}
+		return s
+	}
+	for name, tc := range map[string]struct {
+		files map[string]*contract.Spec
+		want  map[string]string // the prefixes; empty: they are not told apart
+	}{
+		"a file for each group": {map[string]*contract.Spec{"api": file("/api/"), "core": file("/api/v1/", "/api/v1/nodes", "/api/v1/namespaces/{name}/pods"), "groups": file("/apis/"), "apps": file("/apis/apps/v1/", "/apis/apps/v1/deployments")},
+			map[string]string{"api": "/api", "core": "/api/v1", "groups": "/apis", "apps": "/apis/apps/v1"}},
+		"one around the other": {map[string]*contract.Spec{"platform": file("/rest/api/3/field", "/rest/forge/1"), "desk": file("/rest/desk/request/{id}/sla", "/rest/desk/info")},
+			map[string]string{"platform": "/rest", "desk": "/rest/desk"}},
+		"a call of one below the other": {map[string]*contract.Spec{"platform": file("/rest/api", "/rest/desk/old"), "desk": file("/rest/desk/request", "/rest/desk/info")}, nil},
+		"the same paths":                {map[string]*contract.Spec{"a": file("/{org}/x"), "b": file("/{org}/y")}, nil},
+	} {
+		values, scope := &scaffold.Emulator{}, &contract.Scope{}
+		for _, id := range slices.Sorted(maps.Keys(tc.files)) {
+			values.Routes = append(values.Routes, scaffold.Route{Spec: id, Prefix: "/"})
+			for _, op := range tc.files[id].Index.Operations {
+				scope.Operations = append(scope.Operations, contract.ScopeOperation{ID: op.ID, Spec: id})
+			}
+		}
+		values.Scope = scope
+		env{stderr: io.Discard}.proposeOwnPrefixes(values, tc.files)
+		for _, r := range values.Routes {
+			if want := cmp.Or(tc.want[r.Spec], "/"); r.Prefix != want {
+				t.Errorf("%s: %s has %s, want %s", name, r.Spec, r.Prefix, want)
+			}
 		}
 	}
 }
