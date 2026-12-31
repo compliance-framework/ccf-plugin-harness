@@ -1,0 +1,2 @@
+lisa-addressed:
+Review of the PR: an error of AWS leaves the message out when the model has none, kit.Coded takes the other members, and a required one that nobody gave is made up. A 403 fault where the model has no 400 is fixed by the PR above (Declares).
