@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	cloud.google.com/go/asset v1.31.0
-	cloud.google.com/go/auth v0.24.7
+	cloud.google.com/go/auth v0.24.8
 	github.com/compliance-framework/ccf-plugin-harness v0.0.0-00010101000000-000000000000
 	github.com/googleapis/gax-go/v2 v2.27.1
 	golang.org/x/oauth2 v0.38.0
@@ -54,7 +54,7 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5 // indirect
 )
 
 replace github.com/compliance-framework/ccf-plugin-harness => ../..
