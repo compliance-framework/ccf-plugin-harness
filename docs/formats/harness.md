@@ -47,6 +47,12 @@ What the specifications leave out, emulator/harness.yaml. The schema is [contrac
 | `answers[].schema` | any | yes | What the body is, as a schema of OpenAPI. It can refer to those of the specification that the subset has |
 | `answers[].docs` | text | yes | Where the vendor documents the answer |
 | `answers[].instead` | text |  | Only where the specification has a body for it: what is wrong there, such as: has one rule, and the vendor sends a list of them. The schema then stands in its place |
+| `corrections` | list: object |  | Single schemas that an OpenAPI specification has wrong, such as that of one field |
+| `corrections[].spec` | text | yes | The id of the specification in spec.lock |
+| `corrections[].at` | text | yes | Where the wrong schema is, as a JSON pointer below the schemas of the specification, such as #/components/schemas/&lt;name>/properties/&lt;field>, and with /items at its end for the items of a list. It goes for all that uses the schema |
+| `corrections[].schema` | any | yes | What is right, as a schema of OpenAPI. It can refer to those of the specification that the subset has |
+| `corrections[].instead` | text | yes | What is wrong, such as: is a text, and the vendor sends a number |
+| `corrections[].docs` | text | yes | Where the vendor documents it |
 | `apiKeyHeaders` | by name: text |  | For the auth api-key, where the specification does not say it: each header that carries a key, with what stands before the key, which is mostly nothing |
 | `apiKeyParams` | list: text |  | The same for a key in the query: the names of its parameters |
 | `basicAuth` | object |  | For the auth basic, where the vendor takes a key in the place of the user, or a signature in the place of the password |

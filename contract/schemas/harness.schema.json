@@ -245,6 +245,44 @@
         }
       }
     },
+    "corrections": {
+      "description": "Single schemas that an OpenAPI specification has wrong, such as that of one field",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["spec", "at", "schema", "instead", "docs"],
+        "properties": {
+          "spec": {
+            "description": "The id of the specification in spec.lock",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 63
+          },
+          "at": {
+            "description": "Where the wrong schema is, as a JSON pointer below the schemas of the specification, such as #/components/schemas/<name>/properties/<field>, and with /items at its end for the items of a list. It goes for all that uses the schema",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
+          "schema": {
+            "description": "What is right, as a schema of OpenAPI. It can refer to those of the specification that the subset has"
+          },
+          "instead": {
+            "description": "What is wrong, such as: is a text, and the vendor sends a number",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
+          "docs": {
+            "description": "Where the vendor documents it",
+            "type": "string",
+            "pattern": "^https://[^\\s|<>@]+$",
+            "maxLength": 500
+          }
+        }
+      }
+    },
     "apiKeyHeaders": {
       "description": "For the auth api-key, where the specification does not say it: each header that carries a key, with what stands before the key, which is mostly nothing",
       "type": "object",
