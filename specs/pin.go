@@ -169,6 +169,9 @@ func (t *Tool) pin(ctx context.Context, id string, old contract.LockedSpec, sour
 		return spec, nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.Source.Address()), err)
 	}
 	spec.Format, spec.Transforms, spec.UncheckedPatterns = derived.Format, derived.Transforms, derived.UncheckedPatterns
+	if n := len(derived.ListsOfAnything); n > 0 {
+		t.Note(fmt.Sprintf("%s: lists of the specification that do not say what is in them: %d, such as %s. Anything is taken there", id, n, derived.ListsOfAnything[0]))
+	}
 	spec.Subset = contract.LockedFile{Path: contract.SubsetPath(id, derived.Format), SHA256: contract.Sum(derived.Subset)}
 	spec.Index = contract.LockedFile{Path: contract.IndexPath(id), SHA256: contract.Sum(derived.Index)}
 	if source != nil {

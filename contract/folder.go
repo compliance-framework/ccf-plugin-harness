@@ -128,6 +128,16 @@ func read[T any](fsys fs.FS, name string, parse func(string, []byte) (*T, error)
 	return v, Sum(data), err
 }
 
+// isOpenAPI tells whether an OpenAPI specification has an operation, in the scope or not.
+func (f *Folder) isOpenAPI(op string) bool {
+	for _, spec := range f.Specs {
+		if _, ok := spec.Index.Operation(op); ok && spec.Format == FormatOpenAPI {
+			return true
+		}
+	}
+	return false
+}
+
 // LeadsTo tells whether a route takes a path of its specification.
 func (r Route) LeadsTo(path string) bool {
 	if r.Path != "" {
@@ -135,6 +145,18 @@ func (r Route) LeadsTo(path string) bool {
 	}
 	prefix := strings.TrimSuffix(r.Prefix, "/")
 	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+// checkAnswers wants the operation of every answer that harness.yaml describes in a specification that can lack one.
+func (f *Folder) checkAnswers(add func(format string, args ...any)) {
+	for i, a := range f.Config.Answers {
+		if !slices.ContainsFunc(slices.Collect(maps.Values(f.Specs)), func(s *Spec) bool {
+			_, ok := s.Index.Operation(a.Op)
+			return ok && s.Format == FormatOpenAPI
+		}) {
+			add("%s: answers[%d]: no OpenAPI specification has %s", ConfigFile, i, a.Op)
+		}
+	}
 }
 
 // MismatchError is a folder whose files are each valid and do not agree with each other.
@@ -172,6 +194,7 @@ func (f *Folder) check() error {
 			add("%s: errorEnvelopes.%s: %v", ConfigFile, id, err)
 		}
 	}
+	f.checkAnswers(add)
 	for i, op := range f.Scope.Operations {
 		at := ScopeFile + ": " + indexed("operations", i)
 		spec := f.Specs[op.Spec]
@@ -192,6 +215,11 @@ func (f *Folder) check() error {
 		}
 		if spec.Format == FormatProtobuf {
 			f.checkCall(op, func(why string) { add("%s: %s %s", at, op.ID, why) })
+		}
+	}
+	for i, slash := range f.Config.OptionalSlashes {
+		if !f.isOpenAPI(slash.Op) {
+			add("%s: optionalSlashes[%d]: no OpenAPI specification has %s", ConfigFile, i, slash.Op)
 		}
 	}
 	f.checkRESTPaths(add)

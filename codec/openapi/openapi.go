@@ -40,6 +40,7 @@ type operation struct {
 	params     []*openapi3.Parameter
 	undeclared map[string]bool // query parameters that the vendor documents outside its specification
 	path       string          // the template with what servers has before it
+	anySlash   bool            // the vendor answers it with and without a slash at the end of its path
 	exchange   string          // the kind of auth whose credential it turns into a token
 	multi      []string        // path parameters that can hold a slash
 }
@@ -50,9 +51,17 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 	if spec == nil || spec.Format != contract.FormatOpenAPI {
 		return nil, fmt.Errorf("the contract has no OpenAPI specification %s", id)
 	}
-	doc, err := oas.Load(spec.SubsetData, spec.UncheckedPatterns)
+	subset, err := describe(spec.SubsetData, folder.Config.Answers, folder.Scope, id)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", spec.Subset.Path, err)
+		return nil, err
+	}
+	doc, err := oas.Load(subset, spec.UncheckedPatterns)
+	if err != nil {
+		with := ""
+		if len(folder.Config.Answers) > 0 {
+			with = " with the answers of " + contract.ConfigFile
+		}
+		return nil, fmt.Errorf("%s%s: %w", spec.Subset.Path, with, err)
 	}
 	c := &Codec{operations: map[string]*operation{}, schemas: newSchemas(doc), components: doc.Components.Schemas, paths: map[string]string{}, config: folder.Config, signIn: folder.SignIn, faults: map[string]bool{}}
 	for _, fault := range folder.Scope.Faults {
@@ -99,6 +108,7 @@ func New(folder *contract.Folder, id string) (*Codec, error) {
 		if entry, ok := spec.Index.Operation(s.ID); ok {
 			op.multi, op.path = entry.MultiSegment, entry.Path
 		}
+		op.anySlash = slices.ContainsFunc(folder.Config.OptionalSlashes, func(o contract.OptionalSlash) bool { return o.Op == s.ID })
 		for _, p := range folder.Config.UndeclaredParams {
 			if p.Op == s.ID {
 				op.undeclared[p.Name] = true

@@ -61,6 +61,10 @@ message: "{{ .Message }}"
 , docs: "https://docs.github.com/rest"
 =>
 ? undeclaredParams[0].docs: is missing
+-- a slash that may be left out without its documentation
+, docs: "https://docs.github.com/slash"
+=>
+? optionalSlashes[0].docs: is missing
 -- a specification without a word about its errors
 errorEnvelope:
   schema: "#/components/schemas/basic-error"
@@ -136,3 +140,32 @@ page: p, size: p
 =>
 "https://auth.example.com/_emu/token"
 ? oauth2.tokenUrl: /_emu is the harness's own
+-- an answer without a schema
+schema: { type: object }
+=>
+schema: {}
+? answers[0].schema: must be an object, and not empty
+-- an answer with a name that no schema can have
+name: Blob
+=>
+name: a/b
+? answers[0].name: must be letters, digits, . - and _
+-- an answer that is an error
+status: 200, name: Blob
+=>
+status: 404, name: Blob
+? answers[0].status
+-- an answer twice
+answers: [{
+=>
+answers: [{ op: orgs/get, status: 200, name: Blob, schema: { type: string }, docs: "https://docs.github.com/x" }, {
+? answers[1]: orgs/get with the status 200 is there twice
+-- two answers with one name
+answers: [{
+=>
+answers: [{ op: orgs/get, status: 201, name: Blob, schema: { type: string }, docs: "https://docs.github.com/x" }, {
+? answers[1].name: Blob is there twice
+-- an answer without its documentation
+, docs: "https://docs.github.com/blob"
+=>
+? answers[0].docs: is missing

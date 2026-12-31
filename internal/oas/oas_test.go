@@ -69,6 +69,29 @@ func TestLoadLeavesOutUncheckedPatterns(t *testing.T) {
 	}
 }
 
+func TestAListThatDoesNotSayOfWhat(t *testing.T) {
+	const text = `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {}, "components": {
+		"parameters": {"p": {"name": "p", "in": "query", "schema": {"oneOf": [{"type": "string"}, {"type": "array"}]}}},
+		"schemas": {"a": {"type": "array"}, "b": {"type": "array", "items": {"type": "string"}}, "c": {"type": "object", "properties": {"in": {"type": "array"}}}}}}`
+	want := []string{"/components/parameters/p/schema/oneOf/1", "/components/schemas/a", "/components/schemas/c/properties/in"}
+	if got := ListsOfAnything(parse(t, text)); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	doc, err := Load([]byte(text), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := []any{1.0, "a", map[string]any{"b": nil}}
+	for name, takes := range map[string]bool{"a": true, "b": false} {
+		if err := doc.Components.Schemas[name].Value.VisitJSON(mixed); (err == nil) != takes {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := doc.Components.Schemas["a"].Value.VisitJSON("no list"); err == nil {
+		t.Error("what is no list is taken for one")
+	}
+}
+
 func TestLoadRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		text      string

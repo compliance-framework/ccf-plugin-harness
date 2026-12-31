@@ -19,7 +19,8 @@ type Derived struct {
 	Index             []byte
 	Transforms        []string
 	UncheckedPatterns []string
-	Licence           []byte // its text; nil for a specification that is not vendored
+	ListsOfAnything   []string // JSON pointers in the subset of the lists that do not say of what
+	Licence           []byte   // its text; nil for a specification that is not vendored
 }
 
 var openAPIKey = regexp.MustCompile(`(?m)^["']?(?:openapi|swagger)["']?[ \t]*:`)
@@ -139,7 +140,7 @@ func (d *openAPI) derive(scope []contract.ScopeOperation, envelope string) (*Der
 	if err != nil {
 		return nil, err
 	}
-	out := &Derived{Format: contract.FormatOpenAPI, Transforms: []string{}, UncheckedPatterns: oas.UncheckedPatterns(subset)}
+	out := &Derived{Format: contract.FormatOpenAPI, Transforms: []string{}, UncheckedPatterns: oas.UncheckedPatterns(subset), ListsOfAnything: oas.ListsOfAnything(subset)}
 	if out.Subset, err = contract.JSON(subset); err != nil {
 		return nil, err
 	}

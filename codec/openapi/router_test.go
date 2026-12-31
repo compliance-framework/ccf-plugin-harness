@@ -150,7 +150,10 @@ func TestASlashAtTheEnd(t *testing.T) {
 		"/{id}/":       {"/a/": "", "/a": "has no slash at its end, and the declared path is /things/{id}/"},
 		"/{id}/files/": {"/a/files/?x=1": "", "/a/files": "has no slash at its end, and the declared path is /things/{id}/files/"},
 	} {
-		c := newCodec(t, folder(t, "/things/{id}:", "/things"+declared+":"))
+		f := folder(t, "/things/{id}:", "/things"+declared+":")
+		c := newCodec(t, f)
+		f.Config.OptionalSlashes = []contract.OptionalSlash{{Op: "things/get"}}
+		either := newCodec(t, f)
 		for path, want := range calls {
 			path, _, _ = strings.Cut(path, "?")
 			req := request("GET /things"+path, "")
@@ -163,12 +166,22 @@ func TestASlashAtTheEnd(t *testing.T) {
 			if got != want {
 				t.Errorf("%s for %s: got %q, want %q", path, declared, got, want)
 			}
+			if found := either.CheckRequest(req, either.Identify(req)); len(found) > 0 {
+				t.Errorf("%s for %s, where both are right: got %v", path, declared, found)
+			}
 		}
 	}
-	f := &findings{}
-	f.checkSlash(&operation{path: "/contents/{path}", multi: []string{"path"}}, "/contents/a/")
-	f.checkSlash(&operation{path: "/"}, "")
-	if len(f.list) != 0 {
-		t.Errorf("got %v", f.list)
+	// Another operation is judged as before.
+	f := folder(t)
+	f.Config.OptionalSlashes = []contract.OptionalSlash{{Op: "things/get"}}
+	c, req := newCodec(t, f), request("GET /things/", "")
+	if found := text(c.CheckRequest(req, c.Identify(req))); !strings.Contains(found, "has a slash at its end, and the declared path is /things") {
+		t.Errorf("the slash of an operation that is not named: %q", found)
+	}
+	none := &findings{}
+	none.checkSlash(&operation{path: "/contents/{path}", multi: []string{"path"}}, "/contents/a/")
+	none.checkSlash(&operation{path: "/"}, "")
+	if len(none.list) != 0 {
+		t.Errorf("got %v", none.list)
 	}
 }

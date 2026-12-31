@@ -40,6 +40,13 @@ What the specifications leave out, emulator/harness.yaml. The schema is [contrac
 | `undeclaredParams[].op` | text | yes | The operation that takes it |
 | `undeclaredParams[].name` | text | yes | The name of the parameter |
 | `undeclaredParams[].docs` | text | yes | Where the vendor documents it |
+| `answers` | list: object |  | Good answers whose body an OpenAPI specification leaves out, or has wrong |
+| `answers[].op` | text | yes | The operation that answers so |
+| `answers[].status` | integer, 200 to 299 | yes | The status of the answer. The specification has it |
+| `answers[].name` | text | yes | The name of the schema, which none of the specification has: letters, digits, . - and _. A resource can have it as #/components/schemas/&lt;name> |
+| `answers[].schema` | any | yes | What the body is, as a schema of OpenAPI. It can refer to those of the specification that the subset has |
+| `answers[].docs` | text | yes | Where the vendor documents the answer |
+| `answers[].instead` | text |  | Only where the specification has a body for it: what is wrong there, such as: has one rule, and the vendor sends a list of them. The schema then stands in its place |
 | `apiKeyHeaders` | by name: text |  | For the auth api-key, where the specification does not say it: each header that carries a key, with what stands before the key, which is mostly nothing |
 | `apiKeyParams` | list: text |  | The same for a key in the query: the names of its parameters |
 | `basicAuth` | object |  | For the auth basic, where the vendor takes a key in the place of the user, or a signature in the place of the password |
@@ -72,3 +79,6 @@ What the specifications leave out, emulator/harness.yaml. The schema is [contrac
 | `pages.<name>.size` | text |  | Holds how many items a page has |
 | `pages.<name>.first` | integer, 0 to 1 |  | The number of the first page, where the specification does not show it: 0 or 1 (default: 1) |
 | `pages.<name>.next` | text |  | Where an answer has what leads to the next page, as a JSON pointer such as /meta/page/after: the value for the parameter, or an address with it. The conformance suite follows it when it has no client library |
+| `optionalSlashes` | list: object |  | Operations that the vendor answers with and without a slash at the end of the path, whichever of the two its specification has |
+| `optionalSlashes[].op` | text | yes | The operation, of an OpenAPI specification |
+| `optionalSlashes[].docs` | text | yes | Where the vendor documents it, or where its client library calls it so |

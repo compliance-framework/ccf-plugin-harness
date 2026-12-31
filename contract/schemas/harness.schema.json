@@ -201,6 +201,50 @@
         }
       }
     },
+    "answers": {
+      "description": "Good answers whose body an OpenAPI specification leaves out, or has wrong",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "status", "name", "schema", "docs"],
+        "properties": {
+          "op": {
+            "description": "The operation that answers so",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$",
+            "maxLength": 300
+          },
+          "status": {
+            "description": "The status of the answer. The specification has it",
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 299
+          },
+          "name": {
+            "description": "The name of the schema, which none of the specification has: letters, digits, . - and _. A resource can have it as #/components/schemas/<name>",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          },
+          "schema": {
+            "description": "What the body is, as a schema of OpenAPI. It can refer to those of the specification that the subset has"
+          },
+          "docs": {
+            "description": "Where the vendor documents the answer",
+            "type": "string",
+            "pattern": "^https://[^\\s|<>@]+$",
+            "maxLength": 500
+          },
+          "instead": {
+            "description": "Only where the specification has a body for it: what is wrong there, such as: has one rule, and the vendor sends a list of them. The schema then stands in its place",
+            "type": "string",
+            "pattern": "^[^\\n\\r]+$",
+            "maxLength": 1000
+          }
+        }
+      }
+    },
     "apiKeyHeaders": {
       "description": "For the auth api-key, where the specification does not say it: each header that carries a key, with what stands before the key, which is mostly nothing",
       "type": "object",
@@ -403,6 +447,29 @@
             "type": "string",
             "pattern": "^(/[^/]+)+$",
             "maxLength": 300
+          }
+        }
+      }
+    },
+    "optionalSlashes": {
+      "description": "Operations that the vendor answers with and without a slash at the end of the path, whichever of the two its specification has",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["op", "docs"],
+        "properties": {
+          "op": {
+            "description": "The operation, of an OpenAPI specification",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_./:{} -]*$",
+            "maxLength": 300
+          },
+          "docs": {
+            "description": "Where the vendor documents it, or where its client library calls it so",
+            "type": "string",
+            "pattern": "^https://[^\\s|<>@]+$",
+            "maxLength": 500
           }
         }
       }
