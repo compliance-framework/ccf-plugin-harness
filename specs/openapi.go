@@ -22,6 +22,7 @@ type openAPI struct {
 	doc        map[string]any
 	operations map[string]operation // by id
 	others     map[string]operation // those of the kinds that came with OpenAPI 3.2, which can only be compared
+	shared     map[string][]string  // the ids that several operations have, with what each of these is called here
 	outlines   map[string]*outline  // what was read of the schemas already
 }
 
@@ -35,6 +36,10 @@ type operation struct {
 func parseOpenAPI(doc map[string]any) (*openAPI, error) {
 	d := &openAPI{doc: doc, operations: map[string]operation{}, others: map[string]operation{}, outlines: map[string]*outline{}}
 	paths, _ := doc["paths"].(map[string]any)
+	var err error
+	if d.shared, err = d.sharedIDs(paths); err != nil {
+		return nil, err
+	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		if !strings.HasPrefix(path, "/") {
 			continue // an extension
@@ -50,7 +55,7 @@ func parseOpenAPI(doc map[string]any) (*openAPI, error) {
 				return nil, fmt.Errorf("%s %s: %w", method, path, err)
 			}
 			id, _ := op["operationId"].(string)
-			if id == "" {
+			if id == "" || d.shared[id] != nil {
 				id = strings.ToUpper(method) + " " + path
 			}
 			if other := d.find(id); other.ID != "" {
@@ -74,6 +79,32 @@ func parseOpenAPI(doc map[string]any) (*openAPI, error) {
 		return nil, fmt.Errorf("the specification has no operation")
 	}
 	return d, nil
+}
+
+// sharedIDs lists the ids that more than one operation has. OpenAPI does not allow it, and vendors publish such files all the same.
+// Nobody can say which of the operations is meant by the id, so each of them goes by its method and path, as one without an id does.
+func (d *openAPI) sharedIDs(paths map[string]any) (map[string][]string, error) {
+	all := map[string][]string{}
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		if !strings.HasPrefix(path, "/") {
+			continue
+		}
+		item, err := d.object(paths[path])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		for _, m := range d.methods(item) {
+			op, err := d.object(m.operation)
+			if err != nil {
+				return nil, fmt.Errorf("%s %s: %w", m.name, path, err)
+			}
+			if id, _ := op["operationId"].(string); id != "" {
+				all[id] = append(all[id], strings.ToUpper(m.name)+" "+path)
+			}
+		}
+	}
+	maps.DeleteFunc(all, func(_ string, list []string) bool { return len(list) < 2 })
+	return all, nil
 }
 
 type method struct {
@@ -288,7 +319,12 @@ func (d *openAPI) subset(scope []contract.ScopeOperation, envelope string) (map[
 			}
 			paths[op.key] = item
 		}
-		item[strings.ToLower(op.Method)] = op.object
+		object := op.object
+		if id, _ := object["operationId"].(string); d.shared[id] != nil {
+			object = maps.Clone(object) // who reads the subset has to find it by the same name
+			delete(object, "operationId")
+		}
+		item[strings.ToLower(op.Method)] = object
 	}
 	c := collector{from: d, components: map[string]any{}}
 	if envelope != "" {
@@ -323,6 +359,9 @@ func likely(near []string) string {
 // near finds the ids that somebody can have meant by one that is not there: with the same words, or nearly the same
 // letters.
 func (d *openAPI) near(id string) []string {
+	if several := d.shared[id]; several != nil {
+		return several
+	}
 	const most = 3
 	plain := func(s string) string {
 		return strings.Map(func(r rune) rune {

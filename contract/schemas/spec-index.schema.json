@@ -20,7 +20,7 @@
         "required": ["id", "method", "path"],
         "properties": {
           "id": {
-            "description": "The operationId, or the method and the path when it has none; for protobuf <package>.<Service>/<Method>",
+            "description": "The operationId, or the method and the path when it has none or shares it with another operation; for protobuf <package>.<Service>/<Method>",
             "type": "string",
             "pattern": "^[^\\n\\r]+$",
             "maxLength": 1000

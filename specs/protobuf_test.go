@@ -369,6 +369,7 @@ func TestCheckPlanOfProtobuf(t *testing.T) {
 		"a field further down":        {ids: []string{listCrates}, field: "crates[].size.width"},
 		"the key of a map":            {ids: []string{listCrates}, field: "crates[].labels.owner"},
 		"the answer itself":           {ids: []string{getCrate}, field: "crate.sealed"},
+		"put deeper by the plugin":    {ids: []string{listCrates}, field: "depots[].crates[].size.width"},
 		"beside the list":             {ids: []string{listCrates}, field: "crates.next_page_token"},
 		"below a time":                {ids: []string{getCrate}, field: "crate.create_time.seconds"},
 		"nothing below a time":        {ids: []string{getCrate}, field: "crate.create_time.year", want: "crate.create_time.year: the answer of"},

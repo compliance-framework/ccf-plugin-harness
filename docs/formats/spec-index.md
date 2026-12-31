@@ -10,7 +10,7 @@ Every operation of a specification, emulator/spec/<id>.index.json. The schema is
 |---|---|---|---|
 | `format` | `openapi`, `graphql`, `protobuf` | yes | The format of the specification, which says which of the other fields there are |
 | `operations` | list: object |  | openapi and protobuf: every operation, sorted by id |
-| `operations[].id` | text | yes | The operationId, or the method and the path when it has none; for protobuf &lt;package>.&lt;Service>/&lt;Method> |
+| `operations[].id` | text | yes | The operationId, or the method and the path when it has none or shares it with another operation; for protobuf &lt;package>.&lt;Service>/&lt;Method> |
 | `operations[].method` | `GET`, `PUT`, `POST`, `DELETE`, `OPTIONS`, `HEAD`, `PATCH`, `TRACE` | yes | The HTTP method; for protobuf it is POST |
 | `operations[].path` | text | yes | The path's template |
 | `operations[].multiSegment` | list: text |  | The path parameters that can hold a / |
