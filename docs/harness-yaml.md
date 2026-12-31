@@ -6,6 +6,8 @@ What the vendor documents and its specifications leave out. A person writes it, 
 
 `routes` says which specification answers for which address. The paths are those of the specification, with what its `servers` has before them. When the vendor's addresses begin with something that the specification does not say, such as `/v2`, a route has it as `basePath: /v2`. `harness init emulator` writes it when the plan's endpoint has such a path.
 
+A vendor can publish several files for one address, such as one for each group of its API. Each route then has as `prefix` what all paths of its file begin with, and a call goes to the longest prefix that fits. `harness init emulator` writes that, and stops when it does not tell the files apart.
+
 GraphQL has one `path` instead of a prefix, which no schema says: `harness init emulator` guesses it from the endpoint, and says so. A call without it, or with it twice, is an `unknown-operation`, and the gate and `gap-report.json` name the operation that it is likely to be.
 
 The addresses that the harness gives out, `EMU_URL` and `Endpoint.URL`, stand for the vendor's host: the client puts the base path behind them, as its own configuration has it.
