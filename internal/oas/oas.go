@@ -105,25 +105,41 @@ func UncheckedPatterns(doc any) []string {
 	return out
 }
 
-// Load reads an OpenAPI document and validates it, without the patterns that nothing can check. It opens
-// no other file and makes no call.
+// ListsOfAnything lists the schemas of a document that are a list and do not say of what, by JSON pointer. OpenAPI 3.0 wants
+// items there, and some vendors leave them out.
+func ListsOfAnything(doc any) []string {
+	out := []string{}
+	_ = Walk(doc, "", func(pointer string, object map[string]any) error {
+		if isListOfAnything(object) {
+			out = append(out, pointer)
+		}
+		return nil
+	})
+	return out
+}
+
+func isListOfAnything(object map[string]any) bool {
+	return object["type"] == "array" && object["items"] == nil
+}
+
+// Load reads an OpenAPI document and validates it, without the patterns that nothing can check. A list that does not say
+// of what is one of anything. It opens no other file and makes no call.
 func Load(data []byte, uncheckedPatterns []string) (*openapi3.T, error) {
-	if len(uncheckedPatterns) > 0 {
-		var doc any
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.UseNumber()
-		if err := dec.Decode(&doc); err != nil {
+	var raw any
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&raw); err != nil {
+		return nil, err
+	}
+	for _, pointer := range uncheckedPatterns {
+		if err := remove(raw, pointer); err != nil {
 			return nil, err
 		}
-		for _, pointer := range uncheckedPatterns {
-			if err := remove(doc, pointer); err != nil {
-				return nil, err
-			}
-		}
-		var err error
-		if data, err = json.Marshal(doc); err != nil {
-			return nil, err
-		}
+	}
+	sayWhatIsIn(raw)
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return nil, err
 	}
 	doc, err := openapi3.NewLoader().LoadFromData(data)
 	if err != nil {
@@ -134,6 +150,26 @@ func Load(data []byte, uncheckedPatterns []string) (*openapi3.T, error) {
 		return nil, err
 	}
 	return doc, nil
+}
+
+// sayWhatIsIn gives items to the lists of anything. What a parameter holds is text, and the library cannot read one of a
+// list whose items have no type.
+func sayWhatIsIn(doc any) {
+	give := func(part any, items func() map[string]any) {
+		_ = Walk(part, "", func(_ string, object map[string]any) error {
+			if isListOfAnything(object) {
+				object["items"] = items()
+			}
+			return nil
+		})
+	}
+	_ = Walk(doc, "", func(_ string, object map[string]any) error {
+		if _, isParameter := object["in"].(string); isParameter {
+			give(object["schema"], func() map[string]any { return map[string]any{"type": "string"} })
+		}
+		return nil
+	})
+	give(doc, func() map[string]any { return map[string]any{} })
 }
 
 func remove(doc any, pointer string) error {

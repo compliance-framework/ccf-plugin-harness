@@ -30,6 +30,8 @@ A specification can also be a file: one that somebody wrote because the vendor h
 
 A specification is OpenAPI 3, as JSON or YAML, a GraphQL schema or a `.proto` file, and `spec pin` tells which from what is in it.
 
+OpenAPI 3.0 wants every list to say what is in it, and some vendors leave that out. Such a list is one of anything, and in a parameter one of any texts. The subset stays as the vendor wrote it, and `spec pin` and `scope check` tell how many there are, because nothing checks what is in them.
+
 A `.proto` file comes with all that it imports, from the same commit of the same repo, as one text with one hash. So its newest version, for `spec latest`, is the newest commit of the repo, and the subset has what the methods of the scope reach.
 
 Of a schema the subset has the root fields of the scope, the fields that an operation lists under `fields`, every leaf beside them, what leads through the pages of a connection, and what an interface or a union stands for. When that is more than 50 types, as with an interface for everything that has an id, the scope has to name what it reads of each. `@deprecated` is left out, because vendors put it where GraphQL forbids it.

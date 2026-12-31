@@ -13,6 +13,9 @@ paths:
         - { name: state, in: query, schema: { type: string, enum: [open, closed] } }
         - { name: since, in: query, schema: { type: string, format: date-time } }
         - { name: tags, in: query, schema: { type: array, items: { type: string } } }
+        - { name: reviewers, in: query, schema: { oneOf: [{ type: string, enum: [None, Any] }, { type: array }] } }
+        - { name: teams, in: query, schema: { type: array } }
+        - { name: approvers, in: query, schema: { oneOf: [{ type: string, nullable: true }, { type: array, nullable: true }] } }
       responses:
         200:
           description: ok
@@ -75,6 +78,7 @@ components:
             parent: { $ref: "#/components/schemas/thing" }
             labels: { type: object, additionalProperties: { $ref: "#/components/schemas/person" } }
             free: { type: object }
+            things: { type: array }
             open: { type: object, additionalProperties: true, properties: { x: { type: integer } } }
             closed: { type: object, additionalProperties: false, properties: { y: { type: integer } } }
             closed_part: { allOf: [{ type: object, additionalProperties: false, properties: { a: { type: integer } } }, { type: object, properties: { b: { type: integer } } }] }
