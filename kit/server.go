@@ -23,6 +23,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/said"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/sigv4"
 	"github.com/compliance-framework/ccf-plugin-harness/kit/auth"
 	"github.com/compliance-framework/ccf-plugin-harness/kit/page"
 	"github.com/compliance-framework/ccf-plugin-harness/kit/ratelimit"
@@ -171,6 +172,9 @@ func (s *Server) exchangeToken(r *Request) (*Response, error) {
 // authenticate finds who a request comes from.
 func (s *Server) authenticate(c *call) error {
 	var err error
+	if aws := c.aws(); aws != nil && s.world.folder.SignIn.Has(contract.AuthSigV4) {
+		return s.authenticateSigned(c, aws)
+	}
 	if c.Op != "" && c.Op == s.exchange {
 		err = s.issuer.AuthenticateApp(c.Header, s.now())
 	} else {
@@ -187,7 +191,10 @@ func (s *Server) authenticate(c *call) error {
 
 // credential is what a client's budget goes by: the value in Authorization, and every key.
 func (s *Server) credential(h http.Header) string {
-	_, out := codec.Authorization(h)
+	scheme, out := codec.Authorization(h)
+	if scheme == sigv4.Scheme { // the rest of it is another one in each request
+		out = sigv4.KeyID(out)
+	}
 	for _, name := range s.world.folder.SignIn.KeyNames() {
 		out += "\n" + h.Get(name)
 	}
@@ -240,7 +247,7 @@ type call struct {
 	spec     specification    // nil when no specification answers for the address
 	specID   string           // of the route
 	raw      *codec.Request
-	messages messenger      // nil when the specification is none of protobuf
+	messages messenger      // nil for a specification whose messages are what is sent
 	graph    *graphql.Codec // nil when the address is none of GraphQL
 	selector codec.Selector // nil when no specification answers for the address
 	due      []*planted     // the faults that can hit it
@@ -428,11 +435,14 @@ func (s *Server) tried(h Handler, r *Request) (*Response, error) {
 	case err == nil && resp == nil:
 		s.log(fmt.Sprintf("the handler of %s, at %s, gives no answer", r.Op, placeOf(h)))
 		return nil, errBroken("no-answer")
+	case err != nil && e.members != nil && (r.message == nil || r.message.aws() == nil):
+		s.log(fmt.Sprintf("the handler of %s, at %s, gives an error with members, which only AWS has", r.Op, placeOf(h)))
+		return nil, errBroken("members")
 	case err != nil && e.code != "" && r.message == nil && s.world.hides(r.operation, e.status, e.code) != "":
 		s.log(fmt.Sprintf("the handler of %s, at %s, gives an error with a code that no client would see: %s", r.Op, placeOf(h), s.world.hides(r.operation, e.status, e.code)))
 		return nil, errBroken("code")
 	case err != nil && isFinal(e.status):
-		if r.message == nil || len(e.details) == 0 {
+		if r.message == nil || len(e.details) == 0 && r.message.aws() == nil {
 			return nil, err
 		}
 		_, wrong := r.message.sealError(e)

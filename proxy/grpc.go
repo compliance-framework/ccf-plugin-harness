@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/smithy"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/grpcwire"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/hostmap"
@@ -134,9 +135,13 @@ func forwardCall(out, in http.Header) {
 	out.Del("Grpc-Accept-Encoding")
 }
 
-// statusOf is the status of an answer as HTTP has it. One of gRPC has its own beside HTTP's.
-func statusOf(req *codec.Request, resp *codec.Response) int {
-	if !isCall(req.Header) || resp.Status != http.StatusOK {
+// statusOf is the status of an answer as HTTP has it. One of gRPC has its own beside HTTP's, and one of AWS has a code that
+// says more than its status.
+func statusOf(e *report.Exchange, resp *codec.Response) int {
+	if aws, ok := e.Viewer.(*smithy.Codec); ok {
+		return aws.Meaning(resp)
+	}
+	if !isCall(e.Request.Header) || resp.Status != http.StatusOK {
 		return resp.Status
 	}
 	code, _ := grpcwire.CodeOfEnding(grpcwire.Ending(resp.Header, resp.Trailer, resp.Body)) // what is no code is like UNKNOWN
@@ -163,4 +168,14 @@ func refuseCall(w http.ResponseWriter, status int, message string) {
 // restError is an error of a protobuf specification for a client that speaks REST.
 func restError(status int, message string) map[string]any {
 	return map[string]any{"error": map[string]any{"code": status, "message": message, "status": grpcwire.CodeOf(status).String()}}
+}
+
+// aws gives the codec of a service of AWS; nil for any other specification.
+func (p *Proxy) aws(spec string) *smithy.Codec {
+	for _, r := range p.routes {
+		if c, ok := r.Codec.(*smithy.Codec); ok && r.Spec == spec {
+			return c
+		}
+	}
+	return nil
 }

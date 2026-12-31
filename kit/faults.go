@@ -119,7 +119,7 @@ const longestDelay = 90 * time.Second
 // checkFaults refuses a fault whose status the operation neither declares nor lists, so that a fault can
 // never be the reason for a response violation. A kind that the scope lists counts as documented.
 func (w *world) checkFaults(list []contract.Fault) error {
-	limits, isMessages := w.folder.Config.RateLimit, w.isMessages
+	limits, isMessages := w.folder.Config.RateLimit, func(op contract.ScopeOperation) bool { return w.isMessages(op) || w.aws(op) != nil }
 	for i, f := range list {
 		at := "faults[" + strconv.Itoa(i) + "]"
 		var operations []contract.ScopeOperation
@@ -157,7 +157,7 @@ func (w *world) checkFaults(list []contract.Fault) error {
 			}
 		case "secondary-rate-limit":
 			if slices.ContainsFunc(operations, isMessages) {
-				return &InvalidObjectError{At: at + ".kind", Rule: "does not go with a protobuf specification: gRPC has one form for a client that calls too often, which rate-limit plays"}
+				return &InvalidObjectError{At: at + ".kind", Rule: "does not go with a protobuf specification or a Smithy model: gRPC and AWS have one form for a client that calls too often, which rate-limit plays"}
 			}
 			if limits == nil || limits.Secondary == nil {
 				return &InvalidObjectError{At: at + ".kind", Rule: contract.ConfigFile + " has no secondary rateLimit"}
@@ -166,7 +166,14 @@ func (w *world) checkFaults(list []contract.Fault) error {
 		}
 		for _, op := range operations {
 			status := status
-			if isMessages(op) {
+			if aws := w.aws(op); aws != nil {
+				e := faultOfAWS(&f)
+				sent, err := aws.Seal(op.ID, nil, e.status, nil, map[string]any{"message": e.message, "code": e.code})
+				if err != nil {
+					return &InvalidObjectError{At: at + map[bool]string{true: ".status", false: ".code"}[f.Code == ""], Rule: err.Error()}
+				}
+				status = sent.Status
+			} else if isMessages(op) {
 				status = faultOf(&f).status
 			}
 			if !listed && !w.declares(op, status) {
@@ -186,6 +193,7 @@ func (w *world) checkCode(at string, f contract.Fault, operations []contract.Sco
 			if code, ok := grpcwire.CodeNamed(f.Code); !ok || code == grpcwire.OK || code.HTTP() != f.Status {
 				return &InvalidObjectError{At: at + ".code", Rule: fmt.Sprintf("is no code of gRPC with the status %d", f.Status)}
 			}
+		case w.aws(op) != nil: // checkFaults asks the model
 		default:
 			if why := w.hides(op, f.Status, f.Code); why != "" {
 				return &InvalidObjectError{At: at + ".code", Rule: why}
@@ -289,6 +297,9 @@ func (s *Server) early(ctx context.Context, c *call) *Response {
 		// connection that ends without a word is an emulator that died.
 		return s.played(c, f.Kind, Status(http.StatusBadGateway, "Disconnected"))
 	}
+	if c.aws() != nil {
+		return s.played(c, f.Kind, faultOfAWS(f))
+	}
 	if c.messages != nil {
 		return s.played(c, f.Kind, faultOf(f))
 	}
@@ -300,6 +311,9 @@ func (s *Server) late(c *call) *Response {
 	f := s.faults.play(c.due, contract.FaultRateLimit, "secondary-rate-limit", "status", contract.FaultQueryError)
 	if f == nil {
 		return nil
+	}
+	if c.aws() != nil {
+		return s.played(c, f.Kind, faultOfAWS(f))
 	}
 	if c.messages != nil {
 		return s.played(c, f.Kind, faultOf(f))

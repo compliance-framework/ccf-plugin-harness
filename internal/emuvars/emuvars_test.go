@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/refaws"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refemu"
 )
 
@@ -50,5 +51,18 @@ func TestAClientThatSignsAJWT(t *testing.T) {
 	c.CredentialsFile = func() (string, error) { return "", errors.New("no") }
 	if err := c.signedJWT(call, &contract.CredsJWT{CredentialsFile: "a.json"}, map[string]string{}); err == nil {
 		t.Error("a file that cannot be written is no error")
+	}
+}
+
+func TestAClientOfAWS(t *testing.T) {
+	folder, err := contract.Open(refaws.Contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Of(folder, &contract.Creds{AWS: &contract.CredsAWS{AccessKeyID: "id", SecretAccessKey: "secret"}}, Client{URL: "http://proxy:18080"})
+	want := map[string]string{"EMU_URL": "http://proxy:18080/", "EMU_GRAPHQL_URL": "http://proxy:18080/graphql", "AWS_ENDPOINT_URL": "http://proxy:18080", "AWS_ACCESS_KEY_ID": "id", "AWS_SECRET_ACCESS_KEY": "secret",
+		"AWS_REGION": "us-east-1", "AWS_DEFAULT_REGION": "us-east-1", "AWS_CONFIG_FILE": "/dev/null", "AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("got %v, %v", got, err)
 	}
 }

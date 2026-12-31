@@ -2,7 +2,7 @@
 
 Which ways to sign in the emulator takes, and what a person writes into `harness.yaml` for them.
 
-The emulator takes the kinds of auth that the plan lists, and only those: a token (`pat`, `bearer`), a GitHub App (`github-app`), a user with a password (`basic`), keys in headers of the vendor's own or in the query (`api-key`), an id with a secret for which a client gets a token (`oauth2-client-credentials`), and a private key with which a client signs a JWT (`jwt-bearer`).
+The emulator takes the kinds of auth that the plan lists, and only those: a token (`pat`, `bearer`), a GitHub App (`github-app`), a user with a password (`basic`), keys in headers of the vendor's own or in the query (`api-key`), an id with a secret for which a client gets a token (`oauth2-client-credentials`), a private key with which a client signs a JWT (`jwt-bearer`), and a key with which a client of AWS [signs every request](aws.md#signatures-and-regions) (`sigv4`).
 
 ## API keys, and other words than Bearer
 

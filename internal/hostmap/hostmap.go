@@ -12,6 +12,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/codec/graphql"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/openapi"
 	"github.com/compliance-framework/ccf-plugin-harness/codec/protobuf"
+	"github.com/compliance-framework/ccf-plugin-harness/codec/smithy"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 )
 
@@ -59,6 +60,8 @@ func newCodec(folder *contract.Folder, id string) (codec.Codec, error) {
 		return graphql.New(folder, id)
 	case contract.FormatProtobuf:
 		return protobuf.New(folder, id)
+	case contract.FormatSmithy:
+		return smithy.New(folder, id)
 	default:
 		return nil, fmt.Errorf("the specification %s: %w", id, contract.NotBuilt("a codec for the format "+format))
 	}

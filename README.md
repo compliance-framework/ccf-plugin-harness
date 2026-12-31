@@ -153,9 +153,10 @@ A green `harness run` without a green conformance suite shows that the client an
 | [report-gate](docs/report-gate.md) | Judge the reports of a run again |
 | **Subjects** | |
 | [plugin-tests](docs/plugin-tests.md) | An emulator inside a plugin's own Go tests |
-| [auth](docs/auth.md) | Every way to sign in: tokens, API keys, OAuth 2.0 client credentials, signed JWTs, none |
+| [auth](docs/auth.md) | Every way to sign in: tokens, API keys, OAuth 2.0 client credentials, signed JWTs, signatures of AWS, none |
 | [graphql](docs/graphql.md) | A GraphQL API: plan, resolvers, suite |
 | [grpc](docs/grpc.md) | A gRPC API, Google's for example: plan, handlers, suite |
+| [aws](docs/aws.md) | An API of AWS: signatures, regions, objects, errors |
 | [log-levels](docs/log-levels.md) | What is written down of a request and of an answer, and what never is |
 | **Files** | |
 | [files](docs/files.md) | The files of an emulator's folder and the reports of a run |

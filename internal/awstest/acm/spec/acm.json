@@ -1,0 +1,1505 @@
+{
+  "shapes": {
+    "com.amazonaws.acm#AcmeAccountId": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 36,
+          "min": 36
+        }
+      },
+      "type": "string"
+    },
+    "com.amazonaws.acm#Arn": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 2048,
+          "min": 20
+        },
+        "smithy.api#pattern": "^arn:[\\w+=/,.@-]+:acm:[\\w+=/,.@-]*:[0-9]+:[\\w+=,.@-]+(/[\\w+=,.@-]+)*$"
+      },
+      "type": "string"
+    },
+    "com.amazonaws.acm#CertificateDetail": {
+      "members": {
+        "AcmeAccountId": {
+          "target": "com.amazonaws.acm#AcmeAccountId"
+        },
+        "AcmeEndpointArn": {
+          "target": "com.amazonaws.acm#Arn"
+        },
+        "CertificateArn": {
+          "target": "com.amazonaws.acm#Arn"
+        },
+        "CertificateAuthorityArn": {
+          "target": "com.amazonaws.acm#Arn"
+        },
+        "CertificateKeyPairOrigin": {
+          "target": "com.amazonaws.acm#CertificateKeyPairOrigin"
+        },
+        "CertificateUsage": {
+          "target": "com.amazonaws.acm#CertificateUsage"
+        },
+        "CreatedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "DomainName": {
+          "target": "com.amazonaws.acm#DomainNameString"
+        },
+        "DomainValidationOptions": {
+          "target": "com.amazonaws.acm#DomainValidationList"
+        },
+        "ExtendedKeyUsages": {
+          "target": "com.amazonaws.acm#ExtendedKeyUsageList"
+        },
+        "FailureReason": {
+          "target": "com.amazonaws.acm#FailureReason"
+        },
+        "ImportedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "InUseBy": {
+          "target": "com.amazonaws.acm#InUseList"
+        },
+        "IssuedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "Issuer": {
+          "target": "com.amazonaws.acm#String"
+        },
+        "KeyAlgorithm": {
+          "target": "com.amazonaws.acm#KeyAlgorithm"
+        },
+        "KeyUsages": {
+          "target": "com.amazonaws.acm#KeyUsageList"
+        },
+        "ManagedBy": {
+          "target": "com.amazonaws.acm#CertificateManagedBy"
+        },
+        "NotAfter": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "NotBefore": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "Options": {
+          "target": "com.amazonaws.acm#CertificateOptions"
+        },
+        "RenewalEligibility": {
+          "target": "com.amazonaws.acm#RenewalEligibility"
+        },
+        "RenewalSummary": {
+          "target": "com.amazonaws.acm#RenewalSummary"
+        },
+        "RevocationReason": {
+          "target": "com.amazonaws.acm#RevocationReason"
+        },
+        "RevokedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "RootHierarchyType": {
+          "target": "com.amazonaws.acm#RootHierarchyType"
+        },
+        "Serial": {
+          "target": "com.amazonaws.acm#String"
+        },
+        "SignatureAlgorithm": {
+          "target": "com.amazonaws.acm#String"
+        },
+        "Status": {
+          "target": "com.amazonaws.acm#CertificateStatus"
+        },
+        "Subject": {
+          "target": "com.amazonaws.acm#String"
+        },
+        "SubjectAlternativeNames": {
+          "target": "com.amazonaws.acm#DomainList"
+        },
+        "Type": {
+          "target": "com.amazonaws.acm#CertificateType"
+        },
+        "UpdateSummary": {
+          "target": "com.amazonaws.acm#UpdateSummary"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#CertificateExport": {
+      "members": {
+        "DISABLED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DISABLED"
+          }
+        },
+        "ENABLED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ENABLED"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#CertificateKeyPairOrigin": {
+      "members": {
+        "ACME": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ACME"
+          }
+        },
+        "AWS_MANAGED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "AWS_MANAGED"
+          }
+        },
+        "CUSTOMER_PROVIDED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CUSTOMER_PROVIDED"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#CertificateKeyPairOrigins": {
+      "member": {
+        "target": "com.amazonaws.acm#CertificateKeyPairOrigin"
+      },
+      "traits": {
+        "smithy.api#length": {
+          "max": 3,
+          "min": 1
+        }
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#CertificateManagedBy": {
+      "members": {
+        "CLOUDFRONT": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CLOUDFRONT"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#CertificateManager": {
+      "operations": [
+        {
+          "target": "com.amazonaws.acm#DescribeCertificate"
+        },
+        {
+          "target": "com.amazonaws.acm#ListCertificates"
+        },
+        {
+          "target": "com.amazonaws.acm#ListTagsForCertificate"
+        }
+      ],
+      "traits": {
+        "aws.api#service": {
+          "arnNamespace": "acm",
+          "cloudFormationName": "CertificateManager",
+          "cloudTrailEventSource": "acm.amazonaws.com",
+          "endpointPrefix": "acm",
+          "sdkId": "ACM"
+        },
+        "aws.auth#sigv4": {
+          "name": "acm"
+        },
+        "aws.protocols#awsJson1_1": {}
+      },
+      "type": "service",
+      "version": "2015-12-08"
+    },
+    "com.amazonaws.acm#CertificateOptions": {
+      "members": {
+        "CertificateTransparencyLoggingPreference": {
+          "target": "com.amazonaws.acm#CertificateTransparencyLoggingPreference"
+        },
+        "Export": {
+          "target": "com.amazonaws.acm#CertificateExport"
+        },
+        "ValidationMethod": {
+          "target": "com.amazonaws.acm#ValidationMethod"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#CertificateStatus": {
+      "members": {
+        "EXPIRED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "EXPIRED"
+          }
+        },
+        "FAILED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "FAILED"
+          }
+        },
+        "INACTIVE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "INACTIVE"
+          }
+        },
+        "ISSUED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ISSUED"
+          }
+        },
+        "PENDING_VALIDATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PENDING_VALIDATION"
+          }
+        },
+        "REVOKED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "REVOKED"
+          }
+        },
+        "VALIDATION_TIMED_OUT": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "VALIDATION_TIMED_OUT"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#CertificateStatuses": {
+      "member": {
+        "target": "com.amazonaws.acm#CertificateStatus"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#CertificateSummary": {
+      "members": {
+        "CertificateArn": {
+          "target": "com.amazonaws.acm#Arn"
+        },
+        "CertificateKeyPairOrigin": {
+          "target": "com.amazonaws.acm#CertificateKeyPairOrigin"
+        },
+        "CertificateUsage": {
+          "target": "com.amazonaws.acm#CertificateUsage"
+        },
+        "CreatedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "DomainName": {
+          "target": "com.amazonaws.acm#DomainNameString"
+        },
+        "ExportOption": {
+          "target": "com.amazonaws.acm#CertificateExport"
+        },
+        "Exported": {
+          "target": "com.amazonaws.acm#NullableBoolean"
+        },
+        "ExtendedKeyUsages": {
+          "target": "com.amazonaws.acm#ExtendedKeyUsageNames"
+        },
+        "HasAdditionalSubjectAlternativeNames": {
+          "target": "com.amazonaws.acm#NullableBoolean"
+        },
+        "ImportedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "InUse": {
+          "target": "com.amazonaws.acm#NullableBoolean"
+        },
+        "IssuedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "KeyAlgorithm": {
+          "target": "com.amazonaws.acm#KeyAlgorithm"
+        },
+        "KeyUsages": {
+          "target": "com.amazonaws.acm#KeyUsageNames"
+        },
+        "ManagedBy": {
+          "target": "com.amazonaws.acm#CertificateManagedBy"
+        },
+        "NotAfter": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "NotBefore": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "RenewalEligibility": {
+          "target": "com.amazonaws.acm#RenewalEligibility"
+        },
+        "RevokedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "RootHierarchyType": {
+          "target": "com.amazonaws.acm#RootHierarchyType"
+        },
+        "Status": {
+          "target": "com.amazonaws.acm#CertificateStatus"
+        },
+        "SubjectAlternativeNameSummaries": {
+          "target": "com.amazonaws.acm#DomainList"
+        },
+        "Type": {
+          "target": "com.amazonaws.acm#CertificateType"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#CertificateSummaryList": {
+      "member": {
+        "target": "com.amazonaws.acm#CertificateSummary"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#CertificateTransparencyLoggingPreference": {
+      "members": {
+        "DISABLED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DISABLED"
+          }
+        },
+        "ENABLED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ENABLED"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#CertificateType": {
+      "members": {
+        "AMAZON_ISSUED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "AMAZON_ISSUED"
+          }
+        },
+        "IMPORTED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "IMPORTED"
+          }
+        },
+        "PRIVATE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PRIVATE"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#CertificateUsage": {
+      "members": {
+        "CLIENT_AND_SERVER_AUTH": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CLIENT_AND_SERVER_AUTH"
+          }
+        },
+        "CLIENT_AUTH_ONLY": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CLIENT_AUTH_ONLY"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#DescribeCertificate": {
+      "errors": [
+        {
+          "target": "com.amazonaws.acm#InvalidArnException"
+        },
+        {
+          "target": "com.amazonaws.acm#ResourceNotFoundException"
+        },
+        {
+          "target": "com.amazonaws.acm#ValidationException"
+        }
+      ],
+      "input": {
+        "target": "com.amazonaws.acm#DescribeCertificateRequest"
+      },
+      "output": {
+        "target": "com.amazonaws.acm#DescribeCertificateResponse"
+      },
+      "type": "operation"
+    },
+    "com.amazonaws.acm#DescribeCertificateRequest": {
+      "members": {
+        "CertificateArn": {
+          "target": "com.amazonaws.acm#Arn",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#DescribeCertificateResponse": {
+      "members": {
+        "Certificate": {
+          "target": "com.amazonaws.acm#CertificateDetail"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#DomainList": {
+      "member": {
+        "target": "com.amazonaws.acm#DomainNameString"
+      },
+      "traits": {
+        "smithy.api#length": {
+          "max": 100,
+          "min": 1
+        }
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#DomainNameString": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 253,
+          "min": 1
+        },
+        "smithy.api#pattern": "^(\\*\\.)?(((?!-)[A-Za-z0-9-]{0,62}[A-Za-z0-9])\\.)+((?!-)[A-Za-z0-9-]{1,62}[A-Za-z0-9])$"
+      },
+      "type": "string"
+    },
+    "com.amazonaws.acm#DomainStatus": {
+      "members": {
+        "FAILED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "FAILED"
+          }
+        },
+        "PENDING_VALIDATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PENDING_VALIDATION"
+          }
+        },
+        "SUCCESS": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "SUCCESS"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#DomainValidation": {
+      "members": {
+        "DomainName": {
+          "target": "com.amazonaws.acm#DomainNameString",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "HttpRedirect": {
+          "target": "com.amazonaws.acm#HttpRedirect"
+        },
+        "ResourceRecord": {
+          "target": "com.amazonaws.acm#ResourceRecord"
+        },
+        "ValidationDomain": {
+          "target": "com.amazonaws.acm#DomainNameString"
+        },
+        "ValidationEmails": {
+          "target": "com.amazonaws.acm#ValidationEmailList"
+        },
+        "ValidationMethod": {
+          "target": "com.amazonaws.acm#ValidationMethod"
+        },
+        "ValidationStatus": {
+          "target": "com.amazonaws.acm#DomainStatus"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#DomainValidationList": {
+      "member": {
+        "target": "com.amazonaws.acm#DomainValidation"
+      },
+      "traits": {
+        "smithy.api#length": {
+          "max": 1000,
+          "min": 1
+        }
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#DomainValidationMethodUpdateSummary": {
+      "members": {
+        "From": {
+          "target": "com.amazonaws.acm#ValidationMethod"
+        },
+        "To": {
+          "target": "com.amazonaws.acm#ValidationMethod"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ExtendedKeyUsage": {
+      "members": {
+        "Name": {
+          "target": "com.amazonaws.acm#ExtendedKeyUsageName"
+        },
+        "OID": {
+          "target": "com.amazonaws.acm#String"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ExtendedKeyUsageFilterList": {
+      "member": {
+        "target": "com.amazonaws.acm#ExtendedKeyUsageName"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#ExtendedKeyUsageList": {
+      "member": {
+        "target": "com.amazonaws.acm#ExtendedKeyUsage"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#ExtendedKeyUsageName": {
+      "members": {
+        "ANY": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ANY"
+          }
+        },
+        "CODE_SIGNING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CODE_SIGNING"
+          }
+        },
+        "CUSTOM": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CUSTOM"
+          }
+        },
+        "EMAIL_PROTECTION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "EMAIL_PROTECTION"
+          }
+        },
+        "IPSEC_END_SYSTEM": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "IPSEC_END_SYSTEM"
+          }
+        },
+        "IPSEC_TUNNEL": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "IPSEC_TUNNEL"
+          }
+        },
+        "IPSEC_USER": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "IPSEC_USER"
+          }
+        },
+        "NONE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "NONE"
+          }
+        },
+        "OCSP_SIGNING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "OCSP_SIGNING"
+          }
+        },
+        "TIME_STAMPING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "TIME_STAMPING"
+          }
+        },
+        "TLS_WEB_CLIENT_AUTHENTICATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "TLS_WEB_CLIENT_AUTHENTICATION"
+          }
+        },
+        "TLS_WEB_SERVER_AUTHENTICATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "TLS_WEB_SERVER_AUTHENTICATION"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#ExtendedKeyUsageNames": {
+      "member": {
+        "target": "com.amazonaws.acm#ExtendedKeyUsageName"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#FailureReason": {
+      "members": {
+        "ADDITIONAL_VERIFICATION_REQUIRED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ADDITIONAL_VERIFICATION_REQUIRED"
+          }
+        },
+        "CAA_ERROR": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CAA_ERROR"
+          }
+        },
+        "DOMAIN_NOT_ALLOWED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DOMAIN_NOT_ALLOWED"
+          }
+        },
+        "DOMAIN_VALIDATION_DENIED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DOMAIN_VALIDATION_DENIED"
+          }
+        },
+        "INVALID_PUBLIC_DOMAIN": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "INVALID_PUBLIC_DOMAIN"
+          }
+        },
+        "NO_AVAILABLE_CONTACTS": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "NO_AVAILABLE_CONTACTS"
+          }
+        },
+        "OTHER": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "OTHER"
+          }
+        },
+        "PCA_ACCESS_DENIED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_ACCESS_DENIED"
+          }
+        },
+        "PCA_INVALID_ARGS": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_INVALID_ARGS"
+          }
+        },
+        "PCA_INVALID_ARN": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_INVALID_ARN"
+          }
+        },
+        "PCA_INVALID_DURATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_INVALID_DURATION"
+          }
+        },
+        "PCA_INVALID_STATE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_INVALID_STATE"
+          }
+        },
+        "PCA_LIMIT_EXCEEDED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_LIMIT_EXCEEDED"
+          }
+        },
+        "PCA_NAME_CONSTRAINTS_VALIDATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_NAME_CONSTRAINTS_VALIDATION"
+          }
+        },
+        "PCA_REQUEST_FAILED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_REQUEST_FAILED"
+          }
+        },
+        "PCA_RESOURCE_NOT_FOUND": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PCA_RESOURCE_NOT_FOUND"
+          }
+        },
+        "SLR_NOT_FOUND": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "SLR_NOT_FOUND"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#Filters": {
+      "members": {
+        "exportOption": {
+          "target": "com.amazonaws.acm#CertificateExport"
+        },
+        "extendedKeyUsage": {
+          "target": "com.amazonaws.acm#ExtendedKeyUsageFilterList"
+        },
+        "keyTypes": {
+          "target": "com.amazonaws.acm#KeyAlgorithmList"
+        },
+        "keyUsage": {
+          "target": "com.amazonaws.acm#KeyUsageFilterList"
+        },
+        "managedBy": {
+          "target": "com.amazonaws.acm#CertificateManagedBy"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#HttpRedirect": {
+      "members": {
+        "RedirectFrom": {
+          "target": "com.amazonaws.acm#String"
+        },
+        "RedirectTo": {
+          "target": "com.amazonaws.acm#String"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#InUseList": {
+      "member": {
+        "target": "com.amazonaws.acm#String"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#InvalidArgsException": {
+      "members": {
+        "message": {
+          "target": "com.amazonaws.acm#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client"
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#InvalidArnException": {
+      "members": {
+        "message": {
+          "target": "com.amazonaws.acm#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client"
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#KeyAlgorithm": {
+      "members": {
+        "EC_prime256v1": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "EC_prime256v1"
+          }
+        },
+        "EC_secp384r1": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "EC_secp384r1"
+          }
+        },
+        "EC_secp521r1": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "EC_secp521r1"
+          }
+        },
+        "RSA_1024": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "RSA_1024"
+          }
+        },
+        "RSA_2048": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "RSA_2048"
+          }
+        },
+        "RSA_3072": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "RSA_3072"
+          }
+        },
+        "RSA_4096": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "RSA_4096"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#KeyAlgorithmList": {
+      "member": {
+        "target": "com.amazonaws.acm#KeyAlgorithm"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#KeyUsage": {
+      "members": {
+        "Name": {
+          "target": "com.amazonaws.acm#KeyUsageName"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#KeyUsageFilterList": {
+      "member": {
+        "target": "com.amazonaws.acm#KeyUsageName"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#KeyUsageList": {
+      "member": {
+        "target": "com.amazonaws.acm#KeyUsage"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#KeyUsageName": {
+      "members": {
+        "ANY": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ANY"
+          }
+        },
+        "CERTIFICATE_SIGNING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CERTIFICATE_SIGNING"
+          }
+        },
+        "CRL_SIGNING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CRL_SIGNING"
+          }
+        },
+        "CUSTOM": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CUSTOM"
+          }
+        },
+        "DATA_ENCIPHERMENT": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DATA_ENCIPHERMENT"
+          }
+        },
+        "DECIPHER_ONLY": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DECIPHER_ONLY"
+          }
+        },
+        "DIGITAL_SIGNATURE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DIGITAL_SIGNATURE"
+          }
+        },
+        "ENCHIPER_ONLY": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ENCIPHER_ONLY"
+          }
+        },
+        "KEY_AGREEMENT": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "KEY_AGREEMENT"
+          }
+        },
+        "KEY_ENCIPHERMENT": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "KEY_ENCIPHERMENT"
+          }
+        },
+        "NON_REPUDATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "NON_REPUDIATION"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#KeyUsageNames": {
+      "member": {
+        "target": "com.amazonaws.acm#KeyUsageName"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#ListCertificates": {
+      "errors": [
+        {
+          "target": "com.amazonaws.acm#InvalidArgsException"
+        },
+        {
+          "target": "com.amazonaws.acm#ValidationException"
+        }
+      ],
+      "input": {
+        "target": "com.amazonaws.acm#ListCertificatesRequest"
+      },
+      "output": {
+        "target": "com.amazonaws.acm#ListCertificatesResponse"
+      },
+      "traits": {
+        "smithy.api#paginated": {
+          "inputToken": "NextToken",
+          "items": "CertificateSummaryList",
+          "outputToken": "NextToken",
+          "pageSize": "MaxItems"
+        }
+      },
+      "type": "operation"
+    },
+    "com.amazonaws.acm#ListCertificatesRequest": {
+      "members": {
+        "CertificateKeyPairOrigins": {
+          "target": "com.amazonaws.acm#CertificateKeyPairOrigins"
+        },
+        "CertificateStatuses": {
+          "target": "com.amazonaws.acm#CertificateStatuses"
+        },
+        "Includes": {
+          "target": "com.amazonaws.acm#Filters"
+        },
+        "MaxItems": {
+          "target": "com.amazonaws.acm#MaxItems"
+        },
+        "NextToken": {
+          "target": "com.amazonaws.acm#NextToken"
+        },
+        "RootHierarchyTypes": {
+          "target": "com.amazonaws.acm#RootHierarchyTypes"
+        },
+        "SortBy": {
+          "target": "com.amazonaws.acm#SortBy"
+        },
+        "SortOrder": {
+          "target": "com.amazonaws.acm#SortOrder"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ListCertificatesResponse": {
+      "members": {
+        "CertificateSummaryList": {
+          "target": "com.amazonaws.acm#CertificateSummaryList"
+        },
+        "NextToken": {
+          "target": "com.amazonaws.acm#NextToken"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ListTagsForCertificate": {
+      "errors": [
+        {
+          "target": "com.amazonaws.acm#InvalidArnException"
+        },
+        {
+          "target": "com.amazonaws.acm#ResourceNotFoundException"
+        },
+        {
+          "target": "com.amazonaws.acm#ValidationException"
+        }
+      ],
+      "input": {
+        "target": "com.amazonaws.acm#ListTagsForCertificateRequest"
+      },
+      "output": {
+        "target": "com.amazonaws.acm#ListTagsForCertificateResponse"
+      },
+      "type": "operation"
+    },
+    "com.amazonaws.acm#ListTagsForCertificateRequest": {
+      "members": {
+        "CertificateArn": {
+          "target": "com.amazonaws.acm#Arn",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ListTagsForCertificateResponse": {
+      "members": {
+        "Tags": {
+          "target": "com.amazonaws.acm#TagList"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#MaxItems": {
+      "traits": {
+        "smithy.api#range": {
+          "max": 1000,
+          "min": 1
+        }
+      },
+      "type": "integer"
+    },
+    "com.amazonaws.acm#NextToken": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 10000,
+          "min": 1
+        },
+        "smithy.api#pattern": "^[\\u0009\\u000A\\u000D\\u0020-\\u00FF]*$"
+      },
+      "type": "string"
+    },
+    "com.amazonaws.acm#NullableBoolean": {
+      "type": "boolean"
+    },
+    "com.amazonaws.acm#RecordType": {
+      "members": {
+        "CNAME": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CNAME"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#RenewalEligibility": {
+      "members": {
+        "ELIGIBLE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ELIGIBLE"
+          }
+        },
+        "INELIGIBLE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "INELIGIBLE"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#RenewalStatus": {
+      "members": {
+        "FAILED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "FAILED"
+          }
+        },
+        "PENDING_AUTO_RENEWAL": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PENDING_AUTO_RENEWAL"
+          }
+        },
+        "PENDING_VALIDATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PENDING_VALIDATION"
+          }
+        },
+        "SUCCESS": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "SUCCESS"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#RenewalSummary": {
+      "members": {
+        "DomainValidationOptions": {
+          "target": "com.amazonaws.acm#DomainValidationList",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "RenewalStatus": {
+          "target": "com.amazonaws.acm#RenewalStatus",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "RenewalStatusReason": {
+          "target": "com.amazonaws.acm#FailureReason"
+        },
+        "UpdatedAt": {
+          "target": "com.amazonaws.acm#TStamp",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ResourceNotFoundException": {
+      "members": {
+        "message": {
+          "target": "com.amazonaws.acm#String"
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client"
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ResourceRecord": {
+      "members": {
+        "Name": {
+          "target": "com.amazonaws.acm#String",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "Type": {
+          "target": "com.amazonaws.acm#RecordType",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "Value": {
+          "target": "com.amazonaws.acm#String",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#RevocationReason": {
+      "members": {
+        "AFFILIATION_CHANGED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "AFFILIATION_CHANGED"
+          }
+        },
+        "A_A_COMPROMISE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "A_A_COMPROMISE"
+          }
+        },
+        "CA_COMPROMISE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CA_COMPROMISE"
+          }
+        },
+        "CERTIFICATE_HOLD": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CERTIFICATE_HOLD"
+          }
+        },
+        "CESSATION_OF_OPERATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CESSATION_OF_OPERATION"
+          }
+        },
+        "KEY_COMPROMISE": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "KEY_COMPROMISE"
+          }
+        },
+        "PRIVILEGE_WITHDRAWN": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PRIVILEGE_WITHDRAWN"
+          }
+        },
+        "REMOVE_FROM_CRL": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "REMOVE_FROM_CRL"
+          }
+        },
+        "SUPERCEDED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "SUPERCEDED"
+          }
+        },
+        "SUPERSEDED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "SUPERSEDED"
+          }
+        },
+        "UNSPECIFIED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "UNSPECIFIED"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#RootHierarchyType": {
+      "members": {
+        "N2_AMAZON_MANAGED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "N2_AMAZON_MANAGED"
+          }
+        },
+        "N2_SFG2_AMAZON_MANAGED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "N2_SFG2_AMAZON_MANAGED"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#RootHierarchyTypes": {
+      "member": {
+        "target": "com.amazonaws.acm#RootHierarchyType"
+      },
+      "traits": {
+        "smithy.api#length": {
+          "max": 5,
+          "min": 1
+        }
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#SortBy": {
+      "members": {
+        "CREATED_AT": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "CREATED_AT"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#SortOrder": {
+      "members": {
+        "ASCENDING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "ASCENDING"
+          }
+        },
+        "DESCENDING": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DESCENDING"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#String": {
+      "type": "string"
+    },
+    "com.amazonaws.acm#TStamp": {
+      "type": "timestamp"
+    },
+    "com.amazonaws.acm#Tag": {
+      "members": {
+        "Key": {
+          "target": "com.amazonaws.acm#TagKey",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "Value": {
+          "target": "com.amazonaws.acm#TagValue"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#TagKey": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 128,
+          "min": 1
+        },
+        "smithy.api#pattern": "^([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)$"
+      },
+      "type": "string"
+    },
+    "com.amazonaws.acm#TagList": {
+      "member": {
+        "target": "com.amazonaws.acm#Tag"
+      },
+      "traits": {
+        "smithy.api#length": {
+          "max": 50,
+          "min": 1
+        }
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#TagValue": {
+      "traits": {
+        "smithy.api#length": {
+          "max": 256
+        },
+        "smithy.api#pattern": "^([\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*)$"
+      },
+      "type": "string"
+    },
+    "com.amazonaws.acm#UpdateStatus": {
+      "members": {
+        "FAILED": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "FAILED"
+          }
+        },
+        "PENDING_DOMAIN_VALIDATION": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "PENDING_DOMAIN_VALIDATION"
+          }
+        },
+        "SUCCESS": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "SUCCESS"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#UpdateSummary": {
+      "members": {
+        "DomainValidationMethodUpdateSummary": {
+          "target": "com.amazonaws.acm#DomainValidationMethodUpdateSummary"
+        },
+        "RequestedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        },
+        "Status": {
+          "target": "com.amazonaws.acm#UpdateStatus"
+        },
+        "Type": {
+          "target": "com.amazonaws.acm#UpdateType"
+        },
+        "UpdatedAt": {
+          "target": "com.amazonaws.acm#TStamp"
+        }
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#UpdateType": {
+      "members": {
+        "DOMAIN_VALIDATION_METHOD": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DOMAIN_VALIDATION_METHOD"
+          }
+        }
+      },
+      "type": "enum"
+    },
+    "com.amazonaws.acm#ValidationEmailList": {
+      "member": {
+        "target": "com.amazonaws.acm#String"
+      },
+      "type": "list"
+    },
+    "com.amazonaws.acm#ValidationException": {
+      "members": {
+        "message": {
+          "target": "com.amazonaws.acm#ValidationExceptionMessage"
+        }
+      },
+      "traits": {
+        "aws.protocols#awsQueryError": {
+          "code": "ValidationError",
+          "httpResponseCode": 400
+        },
+        "smithy.api#error": "client",
+        "smithy.api#httpError": 400
+      },
+      "type": "structure"
+    },
+    "com.amazonaws.acm#ValidationExceptionMessage": {
+      "type": "string"
+    },
+    "com.amazonaws.acm#ValidationMethod": {
+      "members": {
+        "DNS": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "DNS"
+          }
+        },
+        "EMAIL": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "EMAIL"
+          }
+        },
+        "HTTP": {
+          "target": "smithy.api#Unit",
+          "traits": {
+            "smithy.api#enumValue": "HTTP"
+          }
+        }
+      },
+      "type": "enum"
+    }
+  },
+  "smithy": "2.0"
+}

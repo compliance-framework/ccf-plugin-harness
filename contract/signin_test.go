@@ -17,15 +17,15 @@ const securedDocument = `{"openapi": "3.0.3", "security": %s,
 
 func TestWays(t *testing.T) {
 	for name, tc := range map[string]struct{ all, own, want string }{
-		"for every operation":        {`[{"api": []}]`, ``, "map[GET /b:[{[Dd-Api-Key] false false}] a:[{[Dd-Api-Key] false false}]]"},
-		"several at once":            {`[]`, `, "security": [{"app": [], "api": []}, {"oauth": []}]`, "map[a:[{[Dd-Api-Key Dd-Application-Key] false false} {[] true false}]]"},
-		"a key and a token at once":  {`[]`, `, "security": [{"api": [], "bearer": []}, {"app": []}]`, "map[a:[{[Dd-Api-Key] true false} {[Dd-Application-Key] false false}]]"},
-		"a key and a user at once":   {`[]`, `, "security": [{"api": [], "user": []}]`, "map[a:[{[Dd-Api-Key] false true}]]"},
-		"an operation's own":         {`[{"api": []}]`, `, "security": [{"api": [], "app": []}]`, "map[GET /b:[{[Dd-Api-Key] false false}] a:[{[Dd-Api-Key Dd-Application-Key] false false}]]"},
-		"one that needs none":        {`[{"api": []}]`, `, "security": []`, "map[GET /b:[{[Dd-Api-Key] false false}]]"},
-		"in the query":               {`[]`, `, "security": [{"query": []}]`, "map[a:[{[?api_key] false false}]]"},
-		"in a cookie":                {`[]`, `, "security": [{"cookie": []}]`, "map[a:[{[=sid] false false}]]"},
-		"in the query or a header":   {`[]`, `, "security": [{"query": []}, {"api": []}]`, "map[a:[{[?api_key] false false} {[Dd-Api-Key] false false}]]"},
+		"for every operation":        {`[{"api": []}]`, ``, "map[GET /b:[{[Dd-Api-Key] false false false}] a:[{[Dd-Api-Key] false false false}]]"},
+		"several at once":            {`[]`, `, "security": [{"app": [], "api": []}, {"oauth": []}]`, "map[a:[{[Dd-Api-Key Dd-Application-Key] false false false} {[] true false false}]]"},
+		"a key and a token at once":  {`[]`, `, "security": [{"api": [], "bearer": []}, {"app": []}]`, "map[a:[{[Dd-Api-Key] true false false} {[Dd-Application-Key] false false false}]]"},
+		"a key and a user at once":   {`[]`, `, "security": [{"api": [], "user": []}]`, "map[a:[{[Dd-Api-Key] false true false}]]"},
+		"an operation's own":         {`[{"api": []}]`, `, "security": [{"api": [], "app": []}]`, "map[GET /b:[{[Dd-Api-Key] false false false}] a:[{[Dd-Api-Key Dd-Application-Key] false false false}]]"},
+		"one that needs none":        {`[{"api": []}]`, `, "security": []`, "map[GET /b:[{[Dd-Api-Key] false false false}]]"},
+		"in the query":               {`[]`, `, "security": [{"query": []}]`, "map[a:[{[?api_key] false false false}]]"},
+		"in a cookie":                {`[]`, `, "security": [{"cookie": []}]`, "map[a:[{[=sid] false false false}]]"},
+		"in the query or a header":   {`[]`, `, "security": [{"query": []}, {"api": []}]`, "map[a:[{[?api_key] false false false} {[Dd-Api-Key] false false false}]]"},
 		"a scheme that is not there": {`[{"gone": []}]`, ``, "map[]"},
 	} {
 		got, err := Ways([]byte(fmt.Sprintf(securedDocument, tc.all, tc.own)))
@@ -40,7 +40,7 @@ func TestWays(t *testing.T) {
 
 // What an operation needs together is wanted together, as far as the scope has the kinds.
 func TestWaysOfAnOperation(t *testing.T) {
-	const alone, both = "{[A] false false}", "{[A] true false}"
+	const alone, both = "{[A] false false false}", "{[A] true false false}"
 	key, token, mix, user := Way{Keys: []string{"A"}}, Way{Token: true}, Way{Keys: []string{"A"}, Token: true}, Way{Keys: []string{"A"}, Basic: true}
 	for name, tc := range map[string]struct {
 		kinds []string
@@ -48,19 +48,19 @@ func TestWaysOfAnOperation(t *testing.T) {
 		want  string
 		note  string
 	}{
-		"nobody says it":              {[]string{AuthAPIKey, AuthBearer}, nil, "[{[] true false} {[A B] false false}]", ""},
+		"nobody says it":              {[]string{AuthAPIKey, AuthBearer}, nil, "[{[] true false false} {[A B] false false false}]", ""},
 		"together":                    {[]string{AuthAPIKey, AuthBearer}, []Way{mix}, "[" + both + "]", ""},
 		"together or the key":         {[]string{AuthAPIKey, AuthBearer}, []Way{mix, key}, "[" + both + " " + alone + "]", ""},
-		"together or the token":       {[]string{AuthAPIKey, AuthPAT}, []Way{mix, token}, "[{[] true false} " + both + "]", ""},
-		"the key, and the plan says":  {[]string{AuthAPIKey, AuthBearer}, []Way{key}, "[{[] true false} " + alone + "]", ""},
+		"together or the token":       {[]string{AuthAPIKey, AuthPAT}, []Way{mix, token}, "[{[] true false false} " + both + "]", ""},
+		"the key, and the plan says":  {[]string{AuthAPIKey, AuthBearer}, []Way{key}, "[{[] true false false} " + alone + "]", ""},
 		"together, and no token":      {[]string{AuthAPIKey}, []Way{mix}, "[" + alone + "]", "wants a token in Authorization beside the key"},
 		"together, and no user":       {[]string{AuthAPIKey}, []Way{user}, "[" + alone + "]", "wants a user in Authorization beside the key"},
-		"together, and no key":        {[]string{AuthBearer}, []Way{mix}, "[{[] true false}]", "wants a key in A beside the credential in Authorization"},
+		"together, and no key":        {[]string{AuthBearer}, []Way{mix}, "[{[] true false false}]", "wants a key in A beside the credential in Authorization"},
 		"one that the scope has":      {[]string{AuthAPIKey}, []Way{mix, key}, "[" + alone + "]", ""},
-		"nothing that the scope has":  {[]string{AuthAPIKey}, []Way{token}, "[{[A B] false false}]", ""},
-		"a user, or a key and a user": {[]string{AuthAPIKey, AuthBasic}, []Way{user, {Basic: true}}, "[{[] false true} {[A] false true}]", ""},
+		"nothing that the scope has":  {[]string{AuthAPIKey}, []Way{token}, "[{[A B] false false false}]", ""},
+		"a user, or a key and a user": {[]string{AuthAPIKey, AuthBasic}, []Way{user, {Basic: true}}, "[{[] false true false} {[A] false true false}]", ""},
 		"a key, and one in a cookie":  {[]string{AuthAPIKey}, []Way{{Keys: []string{"=sid", "A"}}}, "[" + alone + "]", "wants a key in the cookie sid beside the key, and the harness does not look there: a client that leaves it out is not found"},
-		"a token, and a cookie":       {[]string{AuthBearer}, []Way{{Keys: []string{"=sid"}, Token: true}}, "[{[] true false}]", "wants a key in the cookie sid beside the credential"},
+		"a token, and a cookie":       {[]string{AuthBearer}, []Way{{Keys: []string{"=sid"}, Token: true}}, "[{[] true false false}]", "wants a key in the cookie sid beside the credential"},
 		"a key, or one in a cookie":   {[]string{AuthAPIKey}, []Way{{Keys: []string{"=sid"}}, key}, "[" + alone + "]", ""},
 	} {
 		s := SignIn{Kinds: tc.kinds, Keys: map[string]string{"A": "", "B": ""}, byOp: map[string][]Way{}}
@@ -115,14 +115,14 @@ func TestSignInOfAFolder(t *testing.T) {
 // harness.yaml says where a key goes and what stands before it. What a request needs beside the key stays.
 func TestKeysOfHarnessYAMLKeepTheRequirements(t *testing.T) {
 	for name, tc := range map[string]struct{ auth, security, headers, want, note string }{
-		"the header that both have":  {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `DD-API-KEY: "Key "`, "[{[Dd-Api-Key] true false}] map[Dd-Api-Key:Key ]", ""},
-		"one header of two":          {`["api-key"]`, `[{"api": [], "app": []}]`, `DD-API-KEY: ""`, "[{[Dd-Api-Key Dd-Application-Key] false false}] map[Dd-Api-Key: Dd-Application-Key:]", ""},
-		"another header":             {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `X-Other: ""`, "[{[X-Other] true false}] map[X-Other:]", ""},
-		"another header for two":     {`["api-key"]`, `[{"api": [], "app": []}]`, `X-Other: ""`, "[{[X-Other] false false}] map[X-Other:]", "wants keys in Dd-Api-Key and in Dd-Application-Key, and harness.yaml has them in X-Other"},
-		"one of two, and another":    {`["api-key"]`, `[{"api": [], "app": []}]`, `DD-API-KEY: "", X-Other: ""`, "[{[Dd-Api-Key X-Other] false false}] map[Dd-Api-Key: X-Other:]", ""},
-		"a header for a cookie":      {`["api-key", "basic"]`, `[{"cookie": [], "user": []}]`, `X-Other: ""`, "[{[X-Other] false true}] map[X-Other:]", ""},
-		"in the header of the token": {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `Authorization: "SSWS "`, "[{[] true false} {[Authorization] false false}] map[Authorization:SSWS ]", ""},
-		"no key in it":               {`["api-key", "bearer"]`, `[{"bearer": []}]`, `X-Other: ""`, "[{[] true false} {[X-Other] false false}] map[X-Other:]", ""},
+		"the header that both have":  {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `DD-API-KEY: "Key "`, "[{[Dd-Api-Key] true false false}] map[Dd-Api-Key:Key ]", ""},
+		"one header of two":          {`["api-key"]`, `[{"api": [], "app": []}]`, `DD-API-KEY: ""`, "[{[Dd-Api-Key Dd-Application-Key] false false false}] map[Dd-Api-Key: Dd-Application-Key:]", ""},
+		"another header":             {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `X-Other: ""`, "[{[X-Other] true false false}] map[X-Other:]", ""},
+		"another header for two":     {`["api-key"]`, `[{"api": [], "app": []}]`, `X-Other: ""`, "[{[X-Other] false false false}] map[X-Other:]", "wants keys in Dd-Api-Key and in Dd-Application-Key, and harness.yaml has them in X-Other"},
+		"one of two, and another":    {`["api-key"]`, `[{"api": [], "app": []}]`, `DD-API-KEY: "", X-Other: ""`, "[{[Dd-Api-Key X-Other] false false false}] map[Dd-Api-Key: X-Other:]", ""},
+		"a header for a cookie":      {`["api-key", "basic"]`, `[{"cookie": [], "user": []}]`, `X-Other: ""`, "[{[X-Other] false true false}] map[X-Other:]", ""},
+		"in the header of the token": {`["api-key", "bearer"]`, `[{"api": [], "bearer": []}]`, `Authorization: "SSWS "`, "[{[] true false false} {[Authorization] false false false}] map[Authorization:SSWS ]", ""},
+		"no key in it":               {`["api-key", "bearer"]`, `[{"bearer": []}]`, `X-Other: ""`, "[{[] true false false} {[X-Other] false false false}] map[X-Other:]", ""},
 		"a token or a cookie":        {`["api-key", "bearer"]`, `[{"bearer": []}, {"cookie": []}]`, "", "the specification wants the API key in the cookie sid, which the harness does not support", ""},
 	} {
 		m := folder()

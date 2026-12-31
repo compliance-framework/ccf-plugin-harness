@@ -423,6 +423,13 @@ func (e env) proposeModel(ctx context.Context, values *scaffold.Emulator, spec c
 		return nil, fmt.Errorf("%s: %w", contract.ShowAddress(spec.URL), err)
 	}
 	values.Routes = append(values.Routes, scaffold.Route{Spec: spec.ID, Host: proposal.Host, Prefix: "/", OwnErrors: true})
+	const region = "region" // what a service keeps is in one: the emulator has one address for all
+	if len(proposal.Resources) > 0 && !slices.ContainsFunc(values.Resources, func(r contract.Resource) bool { return r.Name == region }) {
+		values.Resources = append(values.Resources, contract.Resource{Name: region, Key: []string{"name"}})
+	}
+	for i := range proposal.Resources {
+		proposal.Resources[i].Parent = region
+	}
 	for _, note := range append(proposal.Notes, addResources(values, proposal.Resources)...) {
 		fmt.Fprintf(e.stderr, "harness: note: %s: %s\n", spec.ID, note)
 	}

@@ -19,8 +19,8 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/internal/said"
 )
 
-// messenger is the codec of a protobuf specification: handlers read and write objects, and it makes messages of them, for
-// gRPC and for the REST calls of the same methods.
+// messenger is the codec of a protobuf specification or of a service of AWS: handlers read and write objects, and it makes
+// messages of them, for gRPC and for the REST calls of the same methods, or for the protocol of the service.
 type messenger interface {
 	codec.Codec
 	codec.Sealer
@@ -50,7 +50,7 @@ func (c *call) open() []byte {
 	return c.messages.Unseal(c.Op, c.raw)
 }
 
-// isMessage tells whether an answer has to be in the form of a protobuf specification.
+// isMessage tells whether the codec writes the answers, or they have the form of gRPC.
 func (c *call) isMessage() bool {
 	return c.messages != nil || grpcwire.IsCall(c.Header.Get("Content-Type"))
 }
@@ -104,7 +104,7 @@ func (c *call) sealed(resp *Response) (*Response, error) {
 	var objects []any
 	switch body := resp.Body.(type) {
 	case raw:
-		return nil, misfit("raw-body", "Raw does not go with a protobuf specification, whose answers are messages")
+		return nil, misfit("raw-body", "Raw does not go with a specification whose answers are messages")
 	case stream:
 		if c.match.Stream != contract.StreamServer {
 			return nil, misfit("stream", "the method gives one message, and Stream is for one that gives any number")
@@ -183,6 +183,9 @@ const detailType = "type.googleapis.com/google.rpc."
 
 // sealError is an error as it is sent.
 func (c *call) sealError(e *statusError) (*Response, error) {
+	if aws := c.aws(); aws != nil {
+		return c.sealAWS(aws, e)
+	}
 	out, err := c.messages.Seal(c.Op, c.raw, e.grpc().HTTP(), nil, e.told())
 	if err != nil {
 		return nil, misfit("details", err.Error())
@@ -190,11 +193,14 @@ func (c *call) sealError(e *statusError) (*Response, error) {
 	return carried(out, nil), nil
 }
 
-// messageError writes an error in the form of a protobuf specification.
+// messageError writes an error in the form of a specification whose codec makes the messages.
 func (s *Server) messageError(c *call, err error) *Response {
 	e, why := asStatus(err), ""
 	if word, ok := errors.AsType[errBroken](err); ok || e == nil {
 		why, e = string(word), &statusError{status: http.StatusInternalServerError, message: "Server Error"}
+	}
+	if aws := c.aws(); aws != nil {
+		return s.errorOfAWS(c, aws, e, why)
 	}
 	if c.match.Status == codec.Unknown && e.status == http.StatusNotFound { // gRPC has a code of its own for it
 		e = &statusError{status: http.StatusNotImplemented, message: "unknown method"}

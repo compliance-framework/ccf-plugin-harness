@@ -1,0 +1,25 @@
+{
+  "format": "smithy",
+  "operations": [
+    {
+      "id": "DeleteLocker",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "DescribeLocker",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListLockers",
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "id": "ListTagsForLocker",
+      "method": "POST",
+      "path": "/"
+    }
+  ]
+}

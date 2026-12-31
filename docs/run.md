@@ -30,6 +30,8 @@ The command gets its environment with these changes:
 | `GOOGLE_APPLICATION_CREDENTIALS`, `EMU_CREDENTIALS_FILE` | The same for the auth `jwt-bearer` with `credentialsFile: google-service-account`: the path of a service account file for this run, which is gone when the command has ended |
 | `EMU_CLIENT_ID`, `EMU_CLIENT_KEY_FILE`, `EMU_CLIENT_KEY_ID`, `EMU_TOKEN_URL` | The same for the auth `jwt-bearer` without `credentialsFile`: the client, its private key as PEM, the id of the key, and the address to use as the vendor's token address, when there is one |
 | `EMU_KEY_<NAME>`, `EMU_API_KEY` | The same for the auth `api-key`: the key of each header, such as `EMU_KEY_X_API_KEY`, or of each parameter in the query, such as `EMU_KEY_API_KEY` for `api_key`, and the one key when there is only one. Google's API key has two places, `EMU_KEY_X_GOOG_API_KEY` over gRPC and `EMU_KEY_KEY` over REST, and is one key |
+| `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_DEFAULT_REGION` | The same for the auth `sigv4`: the address, the key, and `us-east-1` for a client that names no region |
+| `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_EC2_METADATA_DISABLED` | For the auth `sigv4`: `/dev/null`, `/dev/null` and `true`, so that no profile and no machine in AWS gives the client a real key |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | The second listener: a trap, or the way in with `--mode forward` |
 | `NO_PROXY` | This machine |
 | `SSL_CERT_FILE`, `GODEBUG` | What a client has to trust in forward mode, and for TLS to the endpoint |
@@ -37,7 +39,7 @@ The command gets its environment with these changes:
 | `GOOGLE_API_USE_CLIENT_CERTIFICATE`, `GOOGLE_API_USE_MTLS_ENDPOINT`, `GOOGLE_CLOUD_DISABLE_DIRECT_PATH` | `false`, `never`, `true`: they close other ways to Google |
 | `*_EMULATOR_HOST` | Removed: an emulator of somebody else would answer |
 | `GOPROXY` | `off`. For a `go` command the modules are downloaded first |
-| `AWS_*`, and every name that speaks of a credential: with a word such as `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PASS`, `PAT`, `AUTH`, `SESSION`, `BEARER`, `COOKIE`, `OTP` or `CREDENTIALS`, as in `GH_TOKEN` and `DD_APP_KEY` | Removed, unless `--keep-env` names them |
+| Every other `AWS_*`, and every name that speaks of a credential: with a word such as `TOKEN`, `KEY`, `SECRET`, `PASSWORD`, `PASS`, `PAT`, `AUTH`, `SESSION`, `BEARER`, `COOKIE`, `OTP` or `CREDENTIALS`, as in `GH_TOKEN` and `DD_APP_KEY` | Removed, unless `--keep-env` names them |
 
 The command must read these, because the port is another one in every run. The trap works for clients that honour the proxy variables, as Go's default transport does.
 

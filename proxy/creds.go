@@ -23,6 +23,7 @@ import (
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/jwt"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/secret"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/sigv4"
 	"github.com/compliance-framework/ccf-plugin-harness/report"
 )
 
@@ -108,7 +109,7 @@ func (c *Credentials) see(e *report.Exchange, signIn contract.SignIn) {
 		if token := tokenOf(e, signIn); token != "" {
 			c.issued[token] = name
 		}
-		status := statusOf(e.Request, e.Response)
+		status := statusOf(e, e.Response)
 		isRefusal := status == http.StatusUnauthorized || status == http.StatusForbidden || e.Verdict == contract.OK && e.Shown != nil && e.Shown.Errors > 0
 		if isRefusal && e.Response.Header.Get(contract.FaultHeader) == "" {
 			c.refused[name] = true
@@ -314,6 +315,8 @@ func (c *Credentials) kind(req *codec.Request, op string, folder *contract.Folde
 		return contract.AuthAPIKey
 	case c != nil && c.Basic != nil && scheme == "basic" && user == c.Basic.User && (password == c.Basic.Password || folder.SignIn.Basic.IsSigned()):
 		return contract.AuthBasic
+	case folder.SignIn.Has(contract.AuthSigV4) && scheme == sigv4.Scheme && c != nil && c.AWS != nil:
+		return contract.AuthSigV4 // whose key id is the emulator's, or an actor's
 	case c.isClient(op, folder.SignIn, req):
 		return contract.AuthOAuth2
 	case folder.SignIn.JWT != nil && c.isJWTClient(req, op, folder.SignIn):

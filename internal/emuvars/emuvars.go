@@ -3,6 +3,7 @@ package emuvars
 
 import (
 	"errors"
+	"maps"
 	"path"
 	"strconv"
 
@@ -59,6 +60,9 @@ func Of(folder *contract.Folder, creds *contract.Creds, c Client) (map[string]st
 	if basic := creds.Basic; basic != nil {
 		set["EMU_USER"], set["EMU_PASSWORD"] = basic.User, basic.Password
 	}
+	if creds.AWS != nil {
+		forAWS(set, c.URL, creds.AWS)
+	}
 	different := map[string]bool{}
 	for _, keys := range []map[string]string{creds.Keys, creds.Params} {
 		for name, key := range keys {
@@ -72,6 +76,18 @@ func Of(folder *contract.Folder, creds *contract.Creds, c Client) (map[string]st
 	}
 	return set, nil
 }
+
+// forAWS adds what the libraries of AWS read. The profiles of whoever runs the client, and the metadata server of a machine in
+// AWS, would sign in to a real account, so the files are empty ones and nobody asks the server.
+func forAWS(set map[string]string, url string, key *contract.CredsAWS) {
+	maps.Copy(set, map[string]string{
+		"AWS_ENDPOINT_URL": url, "AWS_ACCESS_KEY_ID": key.AccessKeyID, "AWS_SECRET_ACCESS_KEY": key.SecretAccessKey, "AWS_REGION": region, "AWS_DEFAULT_REGION": region,
+		"AWS_CONFIG_FILE": "/dev/null", "AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true",
+	})
+}
+
+// region is the one of a client of AWS that names none.
+const region = "us-east-1"
 
 // signedJWT adds what a client needs to sign in with a signed JWT.
 func (c Client) signedJWT(call *contract.JWTCall, client *contract.CredsJWT, set map[string]string) error {

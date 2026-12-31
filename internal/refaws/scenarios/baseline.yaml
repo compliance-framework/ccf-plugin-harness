@@ -1,0 +1,29 @@
+apiVersion: harness.ccf.dev/v1alpha1
+kind: Scenario
+metadata: { name: baseline, description: "Five lockers in one region and one in another" }
+clock: "2026-01-15T12:00:00Z"
+state:
+  region:
+    - object: { name: us-east-1 }
+    - object: { name: eu-west-1 }
+  locker:
+    - parent: us-east-1
+      repeat: 5
+      object:
+        lockerArn: "arn:aws:locker:us-east-1:123456789012:locker/l{{n}}"
+        state: CLOSED
+        sealed: true
+        createdAt: "2026-01-10T08:00:00.25Z"
+        openedAt: "2026-01-11T08:00:00Z"
+        seenAt: "2026-01-12T08:00:00Z"
+        weight: 1.5
+        secret: aGVsbG8=
+        size: 2
+        inside: { text: books }
+        history: { moved: "2026-01-12T08:00:00Z" }
+        tags: { owner: example }
+    - parent: eu-west-1
+      object:
+        lockerArn: "arn:aws:locker:eu-west-1:123456789012:locker/far"
+        state: OPEN
+        createdAt: "2026-01-10T08:00:00Z"

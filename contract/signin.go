@@ -38,6 +38,8 @@ type Way struct {
 	Keys  []string // the headers that carry a key, and by InQuery the parameters
 	Token bool     // in Authorization
 	Basic bool
+	// Signed: the client signs the request with its secret, as those of AWS do.
+	Signed bool
 }
 
 // Has tells whether the scope lists a kind.
@@ -62,7 +64,7 @@ func (s SignIn) TakesApp() bool { return s.isPending() || s.Has(AuthGitHubApp) }
 // TakesActors tells whether a credential that may do less can sign in: its token stands in the place of a fixed token, of a key,
 // of a password or of a client's secret. An App and a client with a private key sign with a key that may do everything.
 func (s SignIn) TakesActors() bool {
-	return !s.None && (s.TakesFixedTokens() || s.Has(AuthAPIKey) || s.Has(AuthBasic) || s.Has(AuthOAuth2))
+	return !s.None && (s.TakesFixedTokens() || s.Has(AuthAPIKey) || s.Has(AuthBasic) || s.Has(AuthOAuth2) || s.Has(AuthSigV4))
 }
 
 // TakesParam tells whether a request to an operation can have a key in a parameter of the query. A server that wants no
@@ -99,6 +101,9 @@ func (s SignIn) with(ways []Way) []Way {
 	}
 	if s.Has(AuthBasic) && !has(func(w Way) bool { return w.Basic }) {
 		ways = append(ways, Way{Basic: true})
+	}
+	if s.Has(AuthSigV4) && !has(func(w Way) bool { return w.Signed }) {
+		ways = append(ways, Way{Signed: true})
 	}
 	keys := s.shared
 	if keys == nil {

@@ -1,0 +1,38 @@
+{
+  "apiVersion": "harness.ccf.dev/v1alpha1",
+  "kind": "EmulatorScope",
+  "plugin": "plugin-reference",
+  "manifest": {
+    "commit": "0000000000000000000000000000000000000000",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "operations": [
+    {
+      "id": "ListCertificates",
+      "spec": "acm",
+      "use": "read",
+      "docs": "https://docs.aws.amazon.com/acm/latest/APIReference/API_ListCertificates.html",
+      "pagination": "cursor-param",
+      "errors": [400, 500]
+    },
+    {
+      "id": "DescribeCertificate",
+      "spec": "acm",
+      "use": "read",
+      "docs": "https://docs.aws.amazon.com/acm/latest/APIReference/API_DescribeCertificate.html",
+      "pagination": "none",
+      "errors": [400, 500]
+    },
+    {
+      "id": "ListTagsForCertificate",
+      "spec": "acm",
+      "use": "read",
+      "docs": "https://docs.aws.amazon.com/acm/latest/APIReference/API_ListTagsForCertificate.html",
+      "pagination": "none",
+      "errors": [400, 500]
+    }
+  ],
+  "requests": {},
+  "auth": ["sigv4"],
+  "faults": ["rate-limit", "server-error"]
+}

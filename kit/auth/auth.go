@@ -58,6 +58,7 @@ type Issuer struct {
 	basic         *contract.CredsBasic // nil: the vendor has no such thing
 	keys          map[string]string    // by header
 	client        *contract.CredsOAuth2
+	aws           *contract.CredsAWS // nil: the vendor's clients do not sign so
 	key           *rsa.PrivateKey
 	signer        *signingClient   // for jwt-bearer
 	wall          func() time.Time // by which clients sign
@@ -97,6 +98,9 @@ func NewIssuer(signIn contract.SignIn) (*Issuer, error) {
 			return nil, err
 		}
 	}
+	if signIn.Has(contract.AuthSigV4) {
+		i.aws = mintAWS()
+	}
 	if signIn.Has(contract.AuthBasic) {
 		// Some vendors take only an address as the user.
 		if i.basic = (&contract.CredsBasic{User: mint() + "@example.com", Password: mint()}); signIn.Basic.KeyAs != "" {
@@ -134,7 +138,7 @@ func (i *Issuer) SetActors(actors []contract.ScenarioActor) {
 func (i *Issuer) Creds() contract.Creds {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	out := contract.Creds{Instance: i.instance, Token: i.token, Bearer: i.bearer, App: contract.CredsApp{ID: appID, InstallationID: installationID, KeyFile: keyFile}, Basic: i.basic, OAuth2: i.client, JWT: i.jwtClient(), Keys: map[string]string{}, Actors: map[string]string{}}
+	out := contract.Creds{Instance: i.instance, Token: i.token, Bearer: i.bearer, App: contract.CredsApp{ID: appID, InstallationID: installationID, KeyFile: keyFile}, Basic: i.basic, OAuth2: i.client, JWT: i.jwtClient(), AWS: i.aws, Keys: map[string]string{}, Actors: map[string]string{}}
 	for name, key := range i.keys {
 		if param, inQuery := contract.KeyParam(name); inQuery {
 			if out.Params == nil {
@@ -219,6 +223,9 @@ func (i *Issuer) Authenticate(h http.Header, op string, now time.Time) (Actor, e
 }
 
 func (i *Issuer) by(way contract.Way, h http.Header, now time.Time) (Actor, error) {
+	if way.Signed { // AuthenticateSigned wants the whole request
+		return Actor{}, ErrMissing
+	}
 	var who Actor
 	parts := []func() (Actor, error){}
 	if way.Keys != nil {

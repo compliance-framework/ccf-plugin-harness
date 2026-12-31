@@ -34,7 +34,7 @@ func TestInitEmulatorOfAWS(t *testing.T) {
 	}
 	dir := filepath.Join(root, "emulator")
 	config := contents(t, dir)["harness.yaml"]
-	for _, want := range []string{`{ spec: "ecr", hosts: ["api.ecr.us-east-1.amazonaws.com"], prefix: "/" }`, `{ name: "repository", schema: "com.amazonaws.ecr#Repository", key: ["repositoryArn"] }`} {
+	for _, want := range []string{`{ spec: "ecr", hosts: ["api.ecr.us-east-1.amazonaws.com"], prefix: "/" }`, `{ name: "repository", schema: "com.amazonaws.ecr#Repository", key: ["repositoryArn"], parent: "region" }`, `{ name: "region", key: ["name"] }`} {
 		if !strings.Contains(config, want) {
 			t.Errorf("%q is not in %s", want, config)
 		}
@@ -44,8 +44,8 @@ func TestInitEmulatorOfAWS(t *testing.T) {
 			t.Errorf("there is %q in %s", no, config)
 		}
 	}
-	if !strings.Contains(stderr.String(), "the harness does not have a codec for the format smithy yet") {
-		t.Errorf("nobody says that it cannot run yet: %s", stderr)
+	if strings.Contains(stderr.String(), "does not have a codec") {
+		t.Errorf("it can run: %s", stderr)
 	}
 	if err := run([]string{"spec", "verify", "--dir", dir, "--upstream"}, e); err != nil {
 		t.Error(err)
