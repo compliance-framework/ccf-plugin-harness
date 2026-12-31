@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -513,11 +512,9 @@ func TestARunThatCannotBeJudged(t *testing.T) {
 		"the agent did not run":             {"does-not-run", "docker is gone", nil},
 		"the clocks are too far apart":      {"clocks", "the clock of the API is behind that of the agent by more than 5s, so it refused evidence that is right. Nothing is judged: run it again", nil},
 		"the API is gone":                   {"", "the API answers", func(f *fake) { f.api.Config.Handler = failing{} }},
-		"the emulator goes away in a round": {"emulator-dies", "emulator-unreachable", nil},
+		"the emulator goes away in a round": {"emulator-dies", "emulator-disconnected", nil},
 		"the proxy crashed":                 {"proxy-dies", "the proxy left no reports", nil},
-		"the emulator is gone": {"", "the emulator does not answer", func(f *fake) { // it is not closed: another test could have its address then
-			f.emulator.Config.Handler = http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
-		}},
+		"the emulator is gone":              {"", "the emulator does not answer", func(f *fake) { f.died.Store(true) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
