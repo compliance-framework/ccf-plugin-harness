@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### Features
+
+* describe an answer that a specification leaves out or has wrong ([#22](https://github.com/compliance-framework/ccf-plugin-harness/issues/22)) ([6ba4de4](https://github.com/compliance-framework/ccf-plugin-harness/commit/6ba4de46aca7a963f75f0f6c9deb6d8c33dbb7cd))
+* let a specification of one's own be committed under AGPL-3.0 ([#18](https://github.com/compliance-framework/ccf-plugin-harness/issues/18)) ([37da78e](https://github.com/compliance-framework/ccf-plugin-harness/commit/37da78eff2f799e2eba1755bc2a1b413fb4d3e0f))
+* let an operation be called with and without a slash at its end ([#21](https://github.com/compliance-framework/ccf-plugin-harness/issues/21)) ([e783fa7](https://github.com/compliance-framework/ccf-plugin-harness/commit/e783fa739ff68529fbb44c6e3b0d9b8ddc4ffabd))
+* let subsets under more licences be committed ([#23](https://github.com/compliance-framework/ccf-plugin-harness/issues/23)) ([d1527ba](https://github.com/compliance-framework/ccf-plugin-harness/commit/d1527ba7144fb9d32b230f7f4245193e2cde3e2f))
+
+
+### Bug Fixes
+
+* take lists that do not say what is in them ([#19](https://github.com/compliance-framework/ccf-plugin-harness/issues/19)) ([a51b541](https://github.com/compliance-framework/ccf-plugin-harness/commit/a51b541520df899c9b82525cfbe0a453245f80a0))
+* tell several files of one address apart ([#20](https://github.com/compliance-framework/ccf-plugin-harness/issues/20)) ([9324ccf](https://github.com/compliance-framework/ccf-plugin-harness/commit/9324ccf2fd56e049583bcad9da9cd96d444c6886))
+
 ## [0.3.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.2.0...v0.3.0) (2026-12-31)
 
 
