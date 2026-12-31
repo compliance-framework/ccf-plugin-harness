@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,6 +49,7 @@ type fake struct {
 	fault    string
 	dir      string
 	emulator *httptest.Server
+	died     atomic.Bool // the emulator, which then cuts off every call. It is not closed: another test could have its address then
 	api      *httptest.Server
 	tools    map[string]string
 	admin    string // the admin API of the emulator, when something is in front of it
@@ -104,7 +106,13 @@ func newFake(t *testing.T, fault string) *fake {
 		t.Fatal(err)
 	}
 	register(s)
-	f.emulator = httptest.NewServer(s.HTTP().Handler)
+	emulator := s.HTTP().Handler
+	f.emulator = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.died.Load() {
+			panic(http.ErrAbortHandler)
+		}
+		emulator.ServeHTTP(w, r)
+	}))
 	t.Cleanup(f.emulator.Close)
 	f.api = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.api.Close)
@@ -245,7 +253,7 @@ func (f *fake) RunAgent(ctx context.Context, configFile string, log io.Writer) (
 		return 0, errors.New("docker is gone")
 	}
 	if f.fault == "emulator-dies" {
-		f.emulator.Close()
+		f.died.Store(true)
 	}
 	if f.fault == "past-the-proxy" { // what Go says in a network without a way out
 		_, _ = io.WriteString(log, `[ERROR] the evaluation failed: Get "https://api.github.com/orgs/example-org": dial tcp: lookup api.github.com on 192.168.128.1:53: read udp 192.168.128.7:4242->192.168.128.1:53: i/o timeout`+"\n")
