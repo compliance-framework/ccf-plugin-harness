@@ -11,9 +11,14 @@ import (
 
 // Register adds every handler.
 func Register(s *kit.Server) {
-	s.Handle("ListLockers", listLockers)
-	s.Handle("DescribeLocker", describeLocker)
-	s.Handle("ListTagsForLocker", listTags)
+	for op, h := range All() {
+		s.Handle(op, h)
+	}
+}
+
+// All are the handlers, by operation.
+func All() map[string]kit.Handler {
+	return map[string]kit.Handler{"ListLockers": listLockers, "DescribeLocker": describeLocker, "ListTagsForLocker": listTags}
 }
 
 func listLockers(r *kit.Request) (*kit.Response, error) {
@@ -43,15 +48,13 @@ func describeLocker(r *kit.Request) (*kit.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	delete(one, "tags")
 	return kit.JSON(http.StatusOK, kit.Object{"locker": one}), nil
 }
 
 func listTags(r *kit.Request) (*kit.Response, error) {
 	id, _ := r.Body["id"].(kit.Object)
-	one, err := locker(r, id["arn"])
-	if err != nil {
+	if _, err := locker(r, id["arn"]); err != nil {
 		return nil, err
 	}
-	return kit.JSON(http.StatusOK, kit.Object{"tags": one["tags"]}), nil
+	return kit.JSON(http.StatusOK, kit.Object{"tags": r.Store.List("tag", fmt.Sprint(r.Region, "/", id["arn"]))}), nil
 }

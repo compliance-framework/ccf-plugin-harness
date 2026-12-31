@@ -17,6 +17,7 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/internal/google"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/offline"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/refaws"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/refgrpc"
 	"github.com/compliance-framework/ccf-plugin-harness/kit"
 	"github.com/compliance-framework/ccf-plugin-harness/proxy"
@@ -387,5 +388,43 @@ func TestBothOutputsInOnePlace(t *testing.T) {
 	var out strings.Builder
 	if err := d.Stream(t.Context(), Streams{Out: &out, Err: &out}, "x"); err != nil || out.String() != "wrong\nright\n" {
 		t.Errorf("%q, %v", out.String(), err)
+	}
+}
+
+// A plugin finds a service of AWS by variables alone, so its container has them, with the key of the emulator that runs.
+func TestTheVariablesForAWS(t *testing.T) {
+	s := stackAt(t.TempDir(), Container{})
+	if err := s.readAWS(); err != nil || s.aws.AccessKeyID != "" {
+		t.Fatalf("an emulator that has written nothing has the key %q, %v", s.aws.AccessKeyID, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(s.CredsFile()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kit.New(refaws.Contract, kit.WithCredsFile(s.CredsFile())); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.readAWS(); err != nil {
+		t.Fatal(err)
+	}
+	all, err := readServices(s.values())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := all["agent"].Environment
+	if got["AWS_ENDPOINT_URL"] != AgentEndpoint || got["AWS_ACCESS_KEY_ID"] == "" || got["AWS_ACCESS_KEY_ID"] != s.aws.AccessKeyID || got["AWS_SECRET_ACCESS_KEY"] != s.aws.SecretAccessKey {
+		t.Error("the agent does not have the key of the emulator, or not the address of the proxy")
+	}
+	if text := s.redact("a " + s.aws.SecretAccessKey); text != "a [hidden]" {
+		t.Error("a log has the secret")
+	}
+	s.must(t, os.CopyFS(s.ContractDir(), refaws.Contract))
+	want, err := Variables(s.ContractDir(), s.CredsFile(), AgentEndpoint, proxy.ModeEndpoint, "agent", AgentCreds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range want { // as in harness run
+		if strings.HasPrefix(name, "AWS_") && got[name] != value {
+			t.Errorf("%s differs from harness run", name)
+		}
 	}
 }

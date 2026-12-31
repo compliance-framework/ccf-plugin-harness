@@ -47,6 +47,8 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 			if d.graphs[op.Spec] != nil {
 				typed, err = typedAnswer(outputs[i].Value, page.data)
 				compared = page.data
+			} else if d.aws[op.Spec] != nil {
+				typed, err = typedAnswer(outputs[i].Value, body)
 			} else if c := d.protos[op.Spec]; c != nil {
 				compared = received(c, op.ID, typed, page.data)
 			}
@@ -78,7 +80,9 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 			lacks, empty := known.pointers(read.lacks), read.empty
 			note(d.unmapped, op.ID, lacks)
 			if c := d.codecs[op.Spec]; c != nil {
-				undeclared := both.pointers(slices.DeleteFunc(empty, func(at string) bool { return c.DeclaresField(op.ID, page.status, at) }))
+				undeclared := both.pointers(slices.DeleteFunc(empty, func(at string) bool {
+					return c.DeclaresField(op.ID, page.status, at) || d.aws[op.Spec] != nil && c.DeclaresField(op.ID, page.status, known.inOtherLetters(at))
+				}))
 				note(d.undeclared, op.ID, undeclared)
 				o.wary = append(o.wary, misnamed(undeclared, lacks)...)
 			}
@@ -99,7 +103,7 @@ func (d *driver[C]) compare(op contract.ScopeOperation, expect *contract.CaseExp
 			o.notes = append(o.notes, note)
 		}
 		items = append(items, list...)
-		if next := d.pagingOf(op, expect).Next; d.protos[op.Spec] != nil && next != "" {
+		if next := d.pagingOf(op, expect).Next; (d.protos[op.Spec] != nil || d.aws[op.Spec] != nil) && next != "" {
 			take(others, strings.ReplaceAll(strings.Trim(next, "/"), "/", ".")) // the paginated case looks at it
 		}
 		if of := others.takeAll(expect.Fields); i == 0 {
@@ -184,6 +188,10 @@ func (d *driver[C]) placed(op contract.ScopeOperation, status int, expect *contr
 		return expect
 	}
 	found := *expect
+	if aws := d.aws[op.Spec]; aws != nil {
+		found.At = aws.PlaceOf(op.ID, status, r.Schema)
+		return &found
+	}
 	found.At = c.PlaceOf(op.ID, status, r.Schema)
 	return &found
 }
@@ -215,6 +223,19 @@ func (n names) pointer(at string) string {
 		steps[i] = n.step(step)
 	}
 	return "/" + strings.Join(steps, "/")
+}
+
+// inOtherLetters gives a place with the names of the specification: AWS's library has Status for status.
+func (n names) inOtherLetters(at string) string {
+	steps := strings.Split(at, "/")
+	for i, step := range steps {
+		for name := range n {
+			if !n[step] && strings.EqualFold(name, step) {
+				steps[i] = name
+			}
+		}
+	}
+	return strings.Join(steps, "/")
 }
 
 func (n names) pointers(list []string) []string {
@@ -466,6 +487,9 @@ func (d *driver[C]) shown(op contract.ScopeOperation, page exchange, object any,
 		if stored, ok := object.(map[string]any); ok {
 			return c.Stored(op.ID, expect.At, stored, page.request)
 		}
+	}
+	if aws, r := d.aws[op.Spec], d.resource(expect.Resource); aws != nil && r != nil && r.Schema != "" {
+		object = aws.Stored(r.Schema, object)
 	}
 	c, status := d.codecs[op.Spec], page.status
 	if c == nil {

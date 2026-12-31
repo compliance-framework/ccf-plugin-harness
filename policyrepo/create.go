@@ -11,14 +11,44 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compliance-framework/ccf-plugin-harness/codec/smithy"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
 	"github.com/compliance-framework/ccf-plugin-harness/internal/files"
 )
 
+// Refusals are the statuses by which a vendor says that somebody may not read something. Many say 404 for that too.
+func Refusals() []int { return []int{401, 403, 404} }
+
+// Statuses gives the statuses that each operation can fail with. A plan can have for a service of AWS what such a service sends,
+// which is 400 for a refusal too, so the refusals that its model knows are added.
+func Statuses(f *contract.Folder) (map[string][]int, error) {
+	out := map[string][]int{}
+	for _, op := range f.Scope.Operations {
+		out[op.ID] = op.Errors
+		if f.Specs[op.Spec].Format != contract.FormatSmithy {
+			continue
+		}
+		c, err := smithy.New(f, op.Spec)
+		if err != nil {
+			return nil, err
+		}
+		all := slices.Clone(op.Errors)
+		for _, status := range Refusals() {
+			if c.Declares(op.ID, status) {
+				all = append(all, status)
+			}
+		}
+		slices.Sort(all)
+		out[op.ID] = slices.Compact(all)
+	}
+	return out, nil
+}
+
 // Resource is what the baseline of an emulator has of one kind.
 type Resource struct {
-	Name string
-	Keys []string
+	Name    string
+	Keys    []string
+	OfModel bool // the vendor's API has such an object: its schema is one of the specification
 }
 
 // Vendor is what an author can choose from in a scenario.
@@ -43,11 +73,15 @@ func VendorOf(emulator fs.FS) (*Vendor, error) {
 	if err != nil {
 		return nil, err
 	}
+	statuses, err := Statuses(f)
+	if err != nil {
+		return nil, err
+	}
 	out := &Vendor{}
 	for _, op := range f.Scope.Operations {
 		if op.Use == contract.UseRead {
 			text := op.ID
-			if codes := fmt.Sprint(op.Errors); len(op.Errors) > 0 {
+			if codes := fmt.Sprint(statuses[op.ID]); len(statuses[op.ID]) > 0 {
 				text += " (" + strings.Join(strings.Fields(strings.Trim(codes, "[]")), ", ") + ")"
 			}
 			out.Operations = append(out.Operations, text)
@@ -76,7 +110,7 @@ func VendorOf(emulator fs.FS) (*Vendor, error) {
 	}
 	slices.Sort(out.Areas)
 	for _, r := range f.Config.Resources {
-		one := Resource{Name: r.Name}
+		one := Resource{Name: r.Name, OfModel: r.Schema != ""}
 		for _, e := range baseline.State[r.Name] {
 			if key := keyOf(r, e); key != "" {
 				one.Keys = append(one.Keys, key)
@@ -252,8 +286,9 @@ func text(name, id string, labels map[string]string, vendor *Vendor) string {
 		}
 		b.WriteString("# merge changes fields of one, remove: true takes one away, and object adds one.\nstate:\n")
 		resource, key := Marker, Marker
-		if len(vendor.Resources) > 0 {
-			resource, key = vendor.Resources[0].Name, vendor.Resources[0].Keys[0]
+		if len(vendor.Resources) > 0 { // a region of AWS has nothing to change
+			r := vendor.Resources[max(0, slices.IndexFunc(vendor.Resources, func(r Resource) bool { return r.OfModel }))]
+			resource, key = r.Name, r.Keys[0]
 		}
 		fmt.Fprintf(&b, "  %s:\n    - key: %s\n      merge:\n        %s: a field of the vendor's API, and a value on which the policy fails\n", resource, scalar(key), Marker)
 	case Unreadable:

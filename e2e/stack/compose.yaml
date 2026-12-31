@@ -140,6 +140,15 @@ services:
       GOOGLE_API_USE_CLIENT_CERTIFICATE: "false"
       GOOGLE_API_USE_MTLS_ENDPOINT: never
       GOOGLE_CLOUD_DISABLE_DIRECT_PATH: "true"
+      # What AWS's libraries read, also as there. Without a service of AWS the emulator has no such key.
+      AWS_ENDPOINT_URL: http://${HARNESS_E2E_PROXY_HOST:-proxy}:18080
+      AWS_ACCESS_KEY_ID: ${HARNESS_E2E_AWS_ACCESS_KEY_ID-}
+      AWS_SECRET_ACCESS_KEY: ${HARNESS_E2E_AWS_SECRET_ACCESS_KEY-}
+      AWS_REGION: &region us-east-1
+      AWS_DEFAULT_REGION: *region
+      AWS_CONFIG_FILE: /dev/null
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+      AWS_EC2_METADATA_DISABLED: "true"
     volumes:
       - { type: bind, source: "${HARNESS_E2E_AGENT_CONFIG:-/dev/null}", target: /app/config.yml, read_only: true }
       - { type: bind, source: "${HARNESS_E2E_DIR:?}/creds", target: /work/emu/creds, read_only: true }

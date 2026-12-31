@@ -101,7 +101,7 @@ func TestRegionsAndPages(t *testing.T) {
 		next, _ := json.Marshal(map[string]any{"maxResults": 2, "nextToken": a.body["nextToken"]})
 		body = string(next)
 	}
-	if !slices.Equal(all, []string{"l1", "l2", "l3", "l4", "l5"}) || body != `{"maxResults":2,"nextToken":null}` {
+	if !slices.Equal(all, []string{"l1", "l2", "l3", "l4", "l5", "open"}) || body != `{"maxResults":2,"nextToken":null}` {
 		t.Errorf("got %v and then %s", all, body)
 	}
 	const arn = "arn:aws:locker:us-east-1:123456789012:locker/l1"

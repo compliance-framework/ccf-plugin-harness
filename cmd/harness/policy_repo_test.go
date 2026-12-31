@@ -232,7 +232,7 @@ func TestPolicyTestWithTheAgent(t *testing.T) {
 
 // A refusal has several statuses, and unreadable.yaml has one of them.
 func TestOtherStatuses(t *testing.T) {
-	scope := &contract.Scope{Operations: []contract.ScopeOperation{{ID: "a", Errors: []int{401, 403, 404, 422}}, {ID: "b", Errors: []int{403}}, {ID: "q", Errors: []int{401}}}}
+	statuses := map[string][]int{"a": {401, 403, 404, 422}, "b": {403}, "q": {401}}
 	fault := func(op, kind string, status int) contract.Fault {
 		return contract.Fault{Op: op, Kind: kind, Status: status, Code: "own"} // which only its own status has
 	}
@@ -255,7 +255,7 @@ func TestOtherStatuses(t *testing.T) {
 	} {
 		before := fmt.Sprint(tc.list[len(tc.list)-1].scenario.Faults)
 		var got []string
-		for _, s := range withOtherStatuses(tc.list, scope) {
+		for _, s := range withOtherStatuses(tc.list, statuses) {
 			if s.status == 0 {
 				continue
 			}

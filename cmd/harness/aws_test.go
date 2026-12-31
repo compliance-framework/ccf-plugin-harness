@@ -38,7 +38,7 @@ func TestRunWithAWS(t *testing.T) {
 		stdout  string
 		stderr  string
 	}{
-		"the emulator's key":  {curl + `"aws:amz:$AWS_REGION:locker" ` + key, 0, "locker/l5", "1 exchanges,"},
+		"the emulator's key":  {curl + `"aws:amz:$AWS_REGION:locker" ` + key, 0, "locker/open", "1 exchanges,"},
 		"another region":      {curl + `aws:amz:eu-west-1:locker ` + key, 0, "locker/far", "1 exchanges,"},
 		"another secret":      {curl + `aws:amz:eu-west-1:locker --user "$AWS_ACCESS_KEY_ID:x"`, 1, "InvalidSignatureException", "credential: the last call of ListLockers was refused"},
 		"another service":     {curl + `aws:amz:eu-west-1:acm ` + key, 1, "InvalidSignatureException", "req.auth-shape at header/authorization: is signed for another service than locker"},

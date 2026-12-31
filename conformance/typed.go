@@ -117,7 +117,23 @@ func typed(v reflect.Value, answer any) (any, error) {
 	if v.Type().Implements(marshaler) || reflect.PointerTo(v.Type()).Implements(marshaler) {
 		return plain(v.Interface())
 	}
+	if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+		return plain(v.Interface()) // bytes, in base64
+	}
 	switch v.Kind() {
+	case reflect.Map:
+		if v.Type().Key().Kind() != reflect.String {
+			return plain(v.Interface())
+		}
+		object, _ := answer.(map[string]any)
+		out := map[string]any{}
+		for _, key := range v.MapKeys() {
+			var err error
+			if out[key.String()], err = typed(v.MapIndex(key), object[key.String()]); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	case reflect.Slice:
 		items, _ := answer.([]any)
 		out := make([]any, v.Len())
@@ -135,6 +151,11 @@ func typed(v reflect.Value, answer any) (any, error) {
 	case reflect.Struct:
 		object, _ := answer.(map[string]any)
 		out := map[string]any{}
+		if name, value, isUnion := memberOf(v, object); isUnion {
+			one, err := typed(value, object[name])
+			out[name] = one
+			return out, err
+		}
 		return out, fill(out, v, object)
 	default:
 		return plain(v.Interface())
@@ -145,7 +166,7 @@ func typed(v reflect.Value, answer any) (any, error) {
 func fill(out map[string]any, v reflect.Value, answer map[string]any) error {
 	for i := range v.NumField() {
 		f := v.Type().Field(i)
-		if !f.IsExported() && !f.Anonymous {
+		if !f.IsExported() && !f.Anonymous || f.Name == "ResultMetadata" && isOfAWS(v.Type()) { // which AWS's library adds
 			continue
 		}
 		name, fragment := nameIn(f, answer)
@@ -197,4 +218,25 @@ func nameIn(f reflect.StructField, answer map[string]any) (name string, fragment
 		}
 	}
 	return strings.ToLower(f.Name[:1]) + f.Name[1:], false
+}
+
+// isOfAWS tells whether a type is one of those that AWS's library has for a shape of a model.
+func isOfAWS(t reflect.Type) bool {
+	_, is := t.FieldByName("noSmithyDocumentSerde")
+	return is
+}
+
+// memberOf reads what AWS's library has for a union: a type for each member, such as InsideMemberText, with the field Value.
+func memberOf(v reflect.Value, answer map[string]any) (name string, value reflect.Value, ok bool) {
+	_, member, isMember := strings.Cut(v.Type().Name(), "Member")
+	value = v.FieldByName("Value")
+	if !isMember || !value.IsValid() || !isOfAWS(v.Type()) {
+		return "", value, false
+	}
+	for _, key := range sortedKeys(answer) {
+		if strings.EqualFold(key, member) {
+			return key, value, true
+		}
+	}
+	return member, value, true
 }

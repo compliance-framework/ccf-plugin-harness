@@ -33,6 +33,12 @@ import "github.com/compliance-framework/ccf-plugin-harness/kit"
 // kit.JSON(200, object). kit.List cuts a page, and counts the list with kit.WithTotal. kit.Stream answers a method that
 // streams.
 {{- end}}
+{{- if .AWS}}
+//
+// For a service of AWS r.Body has the members of the input, and r.Region is the region that the request is signed for. An
+// object belongs to a region: r.Store.List("NAME", r.Region) and r.Store.Get("NAME", r.Region+"/"+key). Times are RFC 3339
+// texts here and in scenarios, and kit.Coded(400, "CODE", "...") answers with an error of the model.
+{{- end}}
 {{- range .Exchanges}}
 //
 // The kit answers {{comment .}} itself, because it makes the tokens. A handler for it would panic.

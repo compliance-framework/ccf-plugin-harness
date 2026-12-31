@@ -19,6 +19,7 @@ It shows that an emulator answers as its specifications say. The suite is a Go t
 | `<op>/invalid/<param>` | A value that the specification forbids is refused. The status is judged only where the operation has a 400 or a 422 |
 | `<op>/paginated` | Every object is seen once, in an order that stays, and the last page ends the list. Where a page starts behind an id, that is the id of the last item before it. An address of the next page, in the `Link` header or in the body, is called once as it stands, and has to give the next page. A number beside the list with a usual name, such as `count` or `total_items`, does not stay that of the page while the emulator holds more; `ofPage: [meta.count]` under `paginate` says that the vendor counts the page there, and beside a right total nobody has to say it |
 | `<op>/error/<status>` | Every documented error has the vendor's form, and the library gives an error, but for a status that `answers` lists |
+| `<op>/effect/signedRegion` | For a service of AWS: a request that is signed for another region gets something else. See [An API of AWS](aws.md#conformance) |
 | `<op>/fault/<kind>` | The library gets over a rate limit or a failure of the server, or says so, within 30 seconds |
 | `<op>/error/not-found`, `<op>/error/errors` | For GraphQL: what is not there gives an error or a null, and an answer with `errors` and the status 200 gives an error of the library |
 | `<token op>/error/401`, `<op>/error/401/expired`, `<op>/error/401/unsigned` | For client credentials: a wrong secret gives no token, and a token that has run out, or none at all, gives no answer |
@@ -42,7 +43,7 @@ harness init conformance --dir emulator > proposal.yaml
 harness init conformance --from-emulator emulator --out DIR
 ```
 
-The first proposes an object for every operation from the vendor's own examples, for `scenarios/baseline.yaml`. What does not fit the schema is repaired, and each repair is named. A GraphQL schema has no examples, so for its operations there is none. A `.proto` file has none either: there every field whose absence a client could not see gets a value that is made up, and the proposal says so and names the others.
+The first proposes an object for every operation from the vendor's own examples, for `scenarios/baseline.yaml`. What does not fit the schema is repaired, and each repair is named. A GraphQL schema has no examples, so for its operations there is none. A `.proto` file has none either: there every field whose absence a client could not see gets a value that is made up, and the proposal says so and names the others. For a service of AWS the values are made up too.
 
 The second writes an empty suite that is a module of its own, for somebody who checks an emulator without a look at its suite. When the bindings use a client library, run `go get` for it and then `go mod tidy` in the module: without the second the suite does not build and says `missing go.sum entry`. `conformance run --suite DIR` runs it.
 
