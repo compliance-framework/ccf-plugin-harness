@@ -428,8 +428,8 @@ func (s *Server) tried(h Handler, r *Request) (*Response, error) {
 	case err == nil && resp == nil:
 		s.log(fmt.Sprintf("the handler of %s, at %s, gives no answer", r.Op, placeOf(h)))
 		return nil, errBroken("no-answer")
-	case err != nil && e.code != "" && r.message == nil && !r.server.world.hasCode(r.operation.Spec):
-		s.log(fmt.Sprintf("the handler of %s, at %s, gives an error with a code, and the errorEnvelope in %s has no {{.Code}}", r.Op, placeOf(h), contract.ConfigFile))
+	case err != nil && e.code != "" && r.message == nil && s.world.hides(r.operation, e.status, e.code) != "":
+		s.log(fmt.Sprintf("the handler of %s, at %s, gives an error with a code that no client would see: %s", r.Op, placeOf(h), s.world.hides(r.operation, e.status, e.code)))
 		return nil, errBroken("code")
 	case err != nil && isFinal(e.status):
 		if r.message == nil || len(e.details) == 0 {

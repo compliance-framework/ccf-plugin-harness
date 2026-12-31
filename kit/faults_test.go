@@ -217,6 +217,17 @@ func TestTheCodeOfAFault(t *testing.T) {
 		}
 	}
 
+	// orgs/list-members has a form of its own for 422, without a place for a code.
+	h = newServer(t, map[string]string{"harness.yaml": coded}).Handler()
+	if w := send(t, h, "PUT /_emu/faults", `{"faults": [{"kind": "status", "op": "orgs/list-members", "status": 422, "code": "quota_exceeded"}]}`); w.Code != 422 || decode(t, w)["at"] != "faults[0].code" {
+		t.Errorf("a code that no answer shows: %d %s", w.Code, w.Body)
+	}
+	s = newServer(t, map[string]string{"harness.yaml": coded})
+	s.Handle("orgs/list-members", func(*Request) (*Response, error) { return nil, Coded(422, "quota_exceeded", "no") })
+	if w := send(t, s.Handler(), "GET /orgs/example-org/members", ""); w.Code != 500 || !strings.HasPrefix(w.Header().Get(contract.ErrorHeader), "code at ") {
+		t.Errorf("a handler with a code that no answer shows: %d %v", w.Code, w.Header())
+	}
+
 	s = newServer(t, nil) // without a place for it
 	s.Handle("orgs/get", func(*Request) (*Response, error) { return nil, Coded(403, "quota_exceeded", "no") })
 	if w := send(t, s.Handler(), "GET /orgs/example-org", ""); w.Code != 500 || !strings.HasPrefix(w.Header().Get(contract.ErrorHeader), "code at ") {

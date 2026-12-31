@@ -3,6 +3,7 @@ package kit
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -185,17 +186,49 @@ func (w *world) checkCode(at string, f contract.Fault, operations []contract.Sco
 			if code, ok := grpcwire.CodeNamed(f.Code); !ok || code == grpcwire.OK || code.HTTP() != f.Status {
 				return &InvalidObjectError{At: at + ".code", Rule: fmt.Sprintf("is no code of gRPC with the status %d", f.Status)}
 			}
-		case !w.hasCode(op.Spec):
-			return &InvalidObjectError{At: at + ".code", Rule: "the errorEnvelope of " + op.Spec + " in " + contract.ConfigFile + " has no {{.Code}}"}
+		default:
+			if why := w.hides(op, f.Status, f.Code); why != "" {
+				return &InvalidObjectError{At: at + ".code", Rule: why}
+			}
 		}
 	}
 	return nil
 }
 
-// hasCode tells whether the errors of a specification have a place for a code.
-func (w *world) hasCode(spec string) bool {
-	envelope, ok := w.folder.Config.Envelope(spec)
-	return ok && contract.HasCode(envelope.Template)
+// hides tells why an error of an operation would not show its code; empty when it does. The template has to have a place for
+// it, and so has the schema that the operation can have for the status.
+func (w *world) hides(op contract.ScopeOperation, status int, code string) string {
+	envelope, ok := w.folder.Config.Envelope(op.Spec)
+	if !ok || !contract.HasCode(envelope.Template) {
+		return "the errorEnvelope of " + op.Spec + " in " + contract.ConfigFile + " has no {{.Code}}"
+	}
+	data, err := envelope.Body(status, code, "-", "")
+	var body any
+	if err != nil || json.Unmarshal(data, &body) != nil {
+		return "" // vendorError has the same template, and says so
+	}
+	for _, r := range w.routes {
+		if c, ok := r.Codec.(specification); ok && r.Spec == op.Spec {
+			if _, body = c.ErrorForm(op.ID, status, body, nil); !holds(body, code) {
+				return fmt.Sprintf("has no place in the form that %s has for the status %d", op.ID, status)
+			}
+			break
+		}
+	}
+	return ""
+}
+
+// holds tells whether a text is in a value of JSON, also as a number.
+func holds(v any, text string) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		return slices.ContainsFunc(slices.Collect(maps.Values(v)), func(one any) bool { return holds(one, text) })
+	case []any:
+		return slices.ContainsFunc(v, func(one any) bool { return holds(one, text) })
+	case nil:
+		return false
+	}
+	return strings.Contains(fmt.Sprint(v), text)
 }
 
 // checkWhere refuses a parameter that an operation of the fault does not have: such a fault would never hit it, and
