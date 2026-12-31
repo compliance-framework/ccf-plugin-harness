@@ -27,7 +27,7 @@
       "type": "operation",
       "input": { "target": "com.example.locker#DescribeLockerRequest" },
       "output": { "target": "com.example.locker#DescribeLockerResponse" },
-      "errors": [{ "target": "com.example.locker#InvalidParameterException" }, { "target": "com.example.locker#LockerNotFoundException" }, { "target": "com.example.locker#ServerException" }]
+      "errors": [{ "target": "com.example.locker#InvalidParameterException" }, { "target": "com.example.locker#LockerNotFoundException" }, { "target": "com.example.locker#LockerSealedException" }, { "target": "com.example.locker#ServerException" }]
     },
     "com.example.locker#ListTagsForLocker": {
       "type": "operation",
@@ -119,6 +119,7 @@
     "com.example.locker#MaxResults": { "type": "integer", "traits": { "smithy.api#range": { "min": 1, "max": 100 } } },
     "com.example.locker#InvalidParameterException": { "type": "structure", "members": { "message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client" } },
     "com.example.locker#LockerNotFoundException": { "type": "structure", "members": { "Message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client", "smithy.api#httpError": 404 } },
+    "com.example.locker#LockerSealedException": { "type": "structure", "members": { "lockerArn": { "target": "com.example.locker#Arn", "traits": { "smithy.api#required": {} } }, "until": { "target": "smithy.api#Timestamp", "traits": { "smithy.api#required": {} } }, "seal": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client" } },
     "com.example.locker#TagsNotFoundException": { "type": "structure", "members": { "message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "client" } },
     "com.example.locker#ServerException": { "type": "structure", "members": { "message": { "target": "smithy.api#String" } }, "traits": { "smithy.api#error": "server" } }
   }

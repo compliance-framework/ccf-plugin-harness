@@ -228,6 +228,12 @@ func TestTheCodeOfAFault(t *testing.T) {
 		t.Errorf("a handler with a code that no answer shows: %d %v", w.Code, w.Header())
 	}
 
+	s = newServer(t, map[string]string{"harness.yaml": coded}) // whose errors have no members of their own
+	s.Handle("orgs/get", func(*Request) (*Response, error) { return nil, Coded(403, "quota_exceeded", "no", Object{"left": 1}) })
+	if w := send(t, s.Handler(), "GET /orgs/example-org", ""); w.Code != 500 || !strings.HasPrefix(w.Header().Get(contract.ErrorHeader), "members at ") {
+		t.Errorf("members in an error that is none of AWS: %d %v", w.Code, w.Header())
+	}
+
 	s = newServer(t, nil) // without a place for it
 	s.Handle("orgs/get", func(*Request) (*Response, error) { return nil, Coded(403, "quota_exceeded", "no") })
 	if w := send(t, s.Handler(), "GET /orgs/example-org", ""); w.Code != 500 || !strings.HasPrefix(w.Header().Get(contract.ErrorHeader), "code at ") {

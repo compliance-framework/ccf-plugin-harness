@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -148,6 +149,57 @@ func TestFaults(t *testing.T) {
 	for name, want := range map[string]int{"l1": 200, "l2": 400} {
 		if a := c.call(t, "ListTagsForLocker", `{"id": {"arn": "arn:aws:locker:us-east-1:123456789012:locker/`+name+`"}}`); a.status != want {
 			t.Errorf("%s: got %+v", name, a)
+		}
+	}
+}
+
+// An error can have members beside its message, or none for a message, in a fault and from a handler.
+func TestErrorsWithMembers(t *testing.T) {
+	var given kit.Object
+	e := kittest.Start(t, refaws.Contract, func(s *kit.Server) {
+		s.Handle("DescribeLocker", func(*kit.Request) (*kit.Response, error) {
+			return nil, kit.Coded(400, "LockerSealedException", "lost", given)
+		})
+	})
+	c := of(e, "us-east-1")
+	const arn, asked = "arn:aws:locker:us-east-1:123456789012:locker/l1", `{"lockerArn": "arn:aws:locker:us-east-1:123456789012:locker/l1"}`
+	for _, tc := range []struct {
+		given kit.Object
+		fault bool
+		want  string
+	}{
+		{kit.Object{"lockerArn": arn, "until": "2026-01-10T08:00:00Z", "seal": "red"}, false, `400 {"__type":"LockerSealedException","lockerArn":"` + arn + `","seal":"red","until":1768032000}`},
+		{nil, false, `400 {"__type":"LockerSealedException","lockerArn":"arn:aws:example:us-east-1:123456789012:example/a","until":1768032000}`},
+		{nil, true, `400 {"__type":"LockerSealedException","lockerArn":"arn:aws:example:us-east-1:123456789012:example/a","until":1768032000}`},
+	} {
+		if given = tc.given; tc.fault {
+			e.Faults(contract.Fault{Kind: "status", Op: "DescribeLocker", Status: 400, Code: "LockerSealedException", Times: 1})
+		}
+		a := c.call(t, "DescribeLocker", asked)
+		body, _ := json.Marshal(a.body)
+		if got := fmt.Sprint(a.status, " ", string(body)); got != tc.want {
+			t.Errorf("%v: got %s", tc.given, got)
+		}
+		records := e.Transcript()
+		if last := records[len(records)-1]; last.Verdict != contract.OK {
+			t.Errorf("%v: the transcript has %+v", tc.given, last)
+		}
+	}
+
+	server, err := kit.New(refaws.Contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Handle("DescribeLocker", func(*kit.Request) (*kit.Response, error) {
+		return nil, kit.Coded(400, "LockerSealedException", "lost", given)
+	})
+	web := httptest.NewServer(server.Handler())
+	defer web.Close()
+	key := server.Creds().AWS
+	c = client{url: web.URL, id: key.AccessKeyID, secret: key.SecretAccessKey, region: "us-east-1", service: "locker", at: time.Now()}
+	for _, given = range []kit.Object{{"colour": "red"}, {"lockerArn": "x"}, {"until": "soon"}} { // which the model does not have so
+		if a := c.call(t, "DescribeLocker", asked); a.status != 500 || a.code() != "InternalFailure" {
+			t.Errorf("%v: got %+v", given, a)
 		}
 	}
 }

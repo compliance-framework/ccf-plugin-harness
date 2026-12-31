@@ -168,10 +168,11 @@ func (w *world) checkFaults(list []contract.Fault) error {
 			status := status
 			if aws := w.aws(op); aws != nil {
 				e := faultOfAWS(&f)
-				var err error
-				if _, status, err = aws.Error(op.ID, e.status, e.code); err != nil {
+				sent, err := aws.Seal(op.ID, nil, e.status, nil, map[string]any{"message": e.message, "code": e.code})
+				if err != nil {
 					return &InvalidObjectError{At: at + map[bool]string{true: ".status", false: ".code"}[f.Code == ""], Rule: err.Error()}
 				}
+				status = sent.Status
 			} else if isMessages(op) {
 				status = faultOf(&f).status
 			}

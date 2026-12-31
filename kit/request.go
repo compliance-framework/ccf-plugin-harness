@@ -2,6 +2,7 @@ package kit
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 
@@ -78,6 +79,7 @@ type statusError struct {
 	field, why string   // with wrong
 	code       string   // the vendor's own, or that of gRPC; empty: the usual one of the status
 	details    []Object // of gRPC
+	members    Object   // of an error of AWS
 }
 
 func (e *statusError) Error() string { return e.message }
@@ -87,9 +89,17 @@ func Status(status int, message string) error { return &statusError{status: stat
 
 // Coded is an error by the vendor's own code, such as access_denied, for a status that several codes have. The template of
 // errorEnvelope has {{.Code}} for it, and AWS has a code for every error, such as RepositoryNotFoundException. Its status is
-// the one that HTTP has for the error, such as 404, or the one that AWS sends.
-func Coded(status int, code, message string) error {
-	return &statusError{status: status, code: code, message: message}
+// the one that HTTP has for the error, such as 404, or the one that AWS sends. members are for AWS only: what the model has in
+// the error beside its message, such as Object{"ResourceType": "SERVER"}. One that has to be there and is not given is made up.
+func Coded(status int, code, message string, members ...Object) error {
+	e := &statusError{status: status, code: code, message: message}
+	for _, one := range members {
+		if e.members == nil {
+			e.members = Object{}
+		}
+		maps.Copy(e.members, one)
+	}
+	return e
 }
 
 // NotFound says that there is no such thing.

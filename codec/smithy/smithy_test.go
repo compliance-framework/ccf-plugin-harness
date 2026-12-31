@@ -206,6 +206,7 @@ func TestErrors(t *testing.T) {
 		{"ListLockers", 404, "", "no error of ListLockers for something that is not there"},
 		{"DescribeLocker", 500, "", "500 InternalFailure 500"},
 		{"DescribeLocker", 500, "ServerException", "500 ServerException 500"},
+		{"DescribeLocker", 400, "LockerSealedException", "400 LockerSealedException 400"}, // without a message, and with members that have to be there
 		{"DescribeLocker", 504, "", "503 ServiceUnavailable 503"},
 		{"DescribeLocker", 413, "", "413 RequestEntityTooLargeException 413"},
 		{"DescribeLocker", 409, "", "nothing says which code of AWS has the status 409"},

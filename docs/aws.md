@@ -59,6 +59,8 @@ A client of AWS decides by the code of an error, and most have the status 400. H
 
 `kit.Coded(404, "RepositoryNotFoundException", message)` and `code` in a fault name another one. It has to be an error of the operation in the model, or one that every service has. Where an operation has several errors for something that is not there, the code has to be named.
 
+Some errors have members beside the message, or none for a message, which is then left out. A handler gives them last: `kit.Coded(400, "InvalidResource", message, kit.Object{"ResourceType": "SERVER"})`. A member that has to be there and that nobody gave, as in a fault, is made up from the model.
+
 The reports have HTTP's status too, so a refusal is a 403 there as with any other vendor, and `errors` of the plan has those numbers.
 
 A pattern of the model that Go cannot check, such as one with `(?!`, is not checked. `spec.lock` lists it under `uncheckedPatterns`.

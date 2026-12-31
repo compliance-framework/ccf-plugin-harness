@@ -236,8 +236,8 @@ func (c *Codec) Unseal(op string, req *codec.Request) []byte {
 	return body
 }
 
-// Seal implements codec.Sealer. more has the message of an error, and its code when somebody named one. It writes an error
-// also for a call of which nobody knows the operation.
+// Seal implements codec.Sealer. more has the message of an error, its code when somebody named one, and under members what
+// else it has. It writes an error also for a call of which nobody knows the operation.
 func (c *Codec) Seal(op string, _ *codec.Request, status int, messages []any, more map[string]any) (*codec.Response, error) {
 	resp := &codec.Response{Status: status, Header: http.Header{"Content-Type": {c.mediaType}}}
 	if status >= http.StatusBadRequest {
@@ -247,14 +247,10 @@ func (c *Codec) Seal(op string, _ *codec.Request, status int, messages []any, mo
 		if err != nil {
 			return nil, err
 		}
-		name := "message"
-		if members := c.model.Shape(c.named(op, code)).Members; members != nil {
-			if _, upper := members["Message"]; upper {
-				name = "Message"
-			}
-		}
-		resp.Status, resp.Body = sent, errorBody(code, name, message)
-		return resp, nil
+		members, _ := more["members"].(map[string]any)
+		resp.Status = sent
+		resp.Body, err = c.errorOf(c.named(op, code), code, message, members)
+		return resp, err
 	}
 	shape := c.model.Operations[op]
 	if shape == nil || len(messages) != 1 {
@@ -270,6 +266,53 @@ func (c *Codec) Seal(op string, _ *codec.Request, status int, messages []any, mo
 	}
 	resp.Body = body
 	return resp, nil
+}
+
+// errorOf writes an error with the members that the model has for it; id is empty for one that every service has. A member that
+// has to be there and that nobody gave is made up.
+func (c *Codec) errorOf(id, code, message string, members object) ([]byte, error) {
+	if id == "" {
+		if len(members) > 0 {
+			return nil, fmt.Errorf("%s has a message and no other members", code)
+		}
+		return errorBody(code, "message", message), nil
+	}
+	fields := object{}
+	for name, ref := range c.model.Shape(id).Members {
+		switch value, given := members[name]; {
+		case given:
+			fields[name] = value
+		case name == "message", name == "Message":
+			fields[name] = message
+		case isRequired(ref):
+			var left []string
+			if fields[name], _ = c.makeUp(ref, "/"+name, []string{id}, &left); len(left) > 0 {
+				return nil, fmt.Errorf("%s has to have %s, and nothing is known that fits, so it has to be given", code, name)
+			}
+		}
+	}
+	for name := range members {
+		if _, known := fields[name]; !known {
+			return nil, fmt.Errorf("the model has no member %s in %s", name, code)
+		}
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("the members of %s are no JSON", code)
+	}
+	whole, _ := codec.Decode(data) // it was just written
+	plain, _ := whole.(object)
+	if wrong := c.CheckObject(id, plain, nil); len(wrong) > 0 {
+		return nil, fmt.Errorf("%s: %s %s", code, wrong[0].At, wrong[0].Rule)
+	}
+	body, wrong := c.written(awsmodel.Ref{Target: id}, data)
+	if wrong != nil {
+		return nil, fmt.Errorf("%s: %s %s", code, wrong.at, wrong.rule)
+	}
+	sent, _ := codec.Decode(body)
+	out, _ := sent.(object)
+	out[codeField] = code
+	return json.Marshal(out)
 }
 
 func errorBody(code, name, message string) []byte {

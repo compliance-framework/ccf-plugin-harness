@@ -39,9 +39,9 @@ func (s *Server) authenticateSigned(c *call, aws *smithy.Codec) (err error) {
 // sealAWS writes an error of a service of AWS.
 func (c *call) sealAWS(aws *smithy.Codec, e *statusError) (*Response, error) {
 	if e.details != nil {
-		return nil, misfit("details", "an error of AWS has a code and a message, and no details")
+		return nil, misfit("details", "an error of AWS has no details as gRPC has them: give its members to kit.Coded")
 	}
-	out, err := aws.Seal(c.Op, c.raw, e.status, nil, map[string]any{"message": e.message, "code": e.code})
+	out, err := aws.Seal(c.Op, c.raw, e.status, nil, map[string]any{"message": e.message, "code": e.code, "members": e.members})
 	if err != nil {
 		return nil, misfit("code", err.Error())
 	}

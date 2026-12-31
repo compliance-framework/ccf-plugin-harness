@@ -19,6 +19,9 @@
           "target": "com.example.locker#LockerNotFoundException"
         },
         {
+          "target": "com.example.locker#LockerSealedException"
+        },
+        {
           "target": "com.example.locker#ServerException"
         }
       ],
@@ -247,6 +250,29 @@
       "traits": {
         "smithy.api#error": "client",
         "smithy.api#httpError": 404
+      },
+      "type": "structure"
+    },
+    "com.example.locker#LockerSealedException": {
+      "members": {
+        "lockerArn": {
+          "target": "com.example.locker#Arn",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        },
+        "seal": {
+          "target": "smithy.api#String"
+        },
+        "until": {
+          "target": "smithy.api#Timestamp",
+          "traits": {
+            "smithy.api#required": {}
+          }
+        }
+      },
+      "traits": {
+        "smithy.api#error": "client"
       },
       "type": "structure"
     },
