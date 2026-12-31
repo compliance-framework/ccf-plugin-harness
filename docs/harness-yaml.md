@@ -16,6 +16,26 @@ A slash at the end of a path makes another path: a call that has one where the s
 
 The form of an error is there under `errorEnvelope`: a schema of the specification, and a `template` for the errors that the kit writes and for what every error has to have. The template is any JSON, such as `{ errors: ["{{.Message}}"] }` or `{ error: { code: "{{.Status}}", message: "{{.Message}}" } }`. In its texts `{{.Message}}`, `{{.DocsURL}}` and `{{.Status}}` are filled in, and a text that is `{{.Status}}` alone becomes a number where the schema wants one. `errorEnvelopes` has one for each specification that differs, or `none: true`. `harness init emulator` proposes a template that fits the schema, and says what to check.
 
+## Answers that the specification leaves out or has wrong: answers
+
+Some specifications have a good answer with its status and say nothing of its body. An answer with a body is then wrong, because nobody could tell a field with a wrong name from a right one. When the vendor documents the body elsewhere, describe it:
+
+```yaml
+answers:
+  - op: files/get
+    status: 200
+    name: File
+    docs: "https://vendor.example.com/docs/files"
+    schema:
+      type: object
+      required: [file_name, content]
+      properties:
+        file_name: { type: string }
+        content: { type: string }
+```
+
+From there on the answer is judged like any other, and a field that the schema does not have is wrong. Write all that the vendor documents, and not only what the plugin reads. The schema is one of OpenAPI, can refer to those that the subset has, and is `#/components/schemas/File` for `resources`. Where the specification has a body and it is wrong, such as one object where the vendor sends a list, `instead: "has one rule, and the vendor sends a list"` says so, and the schema stands in its place. Without it the emulator does not start. `scope check --manifest` names the operations of a plan whose specification says nothing of the body. One that is wrong it cannot know.
+
 ## Pages: pages
 
 What leads to the next page of a list is in `harness.yaml` under `pages`, by operation, where the specification does not tell. A number called `since` can be an offset or an id, and a list that is cut in the wrong way ends early without a word. So an emulator with such an operation does not start, and says which it is.

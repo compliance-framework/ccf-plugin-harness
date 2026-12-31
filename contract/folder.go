@@ -137,6 +137,18 @@ func (r Route) LeadsTo(path string) bool {
 	return path == prefix || strings.HasPrefix(path, prefix+"/")
 }
 
+// checkAnswers wants the operation of every answer that harness.yaml describes in a specification that can lack one.
+func (f *Folder) checkAnswers(add func(format string, args ...any)) {
+	for i, a := range f.Config.Answers {
+		if !slices.ContainsFunc(slices.Collect(maps.Values(f.Specs)), func(s *Spec) bool {
+			_, ok := s.Index.Operation(a.Op)
+			return ok && s.Format == FormatOpenAPI
+		}) {
+			add("%s: answers[%d]: no OpenAPI specification has %s", ConfigFile, i, a.Op)
+		}
+	}
+}
+
 // MismatchError is a folder whose files are each valid and do not agree with each other.
 type MismatchError struct{ Problems []string }
 
@@ -172,6 +184,7 @@ func (f *Folder) check() error {
 			add("%s: errorEnvelopes.%s: %v", ConfigFile, id, err)
 		}
 	}
+	f.checkAnswers(add)
 	for i, op := range f.Scope.Operations {
 		at := ScopeFile + ": " + indexed("operations", i)
 		spec := f.Specs[op.Spec]

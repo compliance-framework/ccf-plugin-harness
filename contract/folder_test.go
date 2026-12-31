@@ -150,3 +150,13 @@ func TestOpenRefuses(t *testing.T) {
 		t.Errorf("a changed subset gives %T", err)
 	}
 }
+
+func TestDescribedAnswersOfNobody(t *testing.T) {
+	for op, want := range map[string]string{"orgs/get": "", "orgs/gte": "harness.yaml: answers[0]: no OpenAPI specification has orgs/gte"} {
+		m := folder()
+		m["harness.yaml"].Data = []byte(strings.Replace(string(m["harness.yaml"].Data), "undeclaredParams: []", `undeclaredParams: [], answers: [{op: `+op+`, status: 200, name: X, schema: {type: object}, docs: "https://example.com"}]`, 1))
+		if _, err := Open(m); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", op, err, want)
+		}
+	}
+}
