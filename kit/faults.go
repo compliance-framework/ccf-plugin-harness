@@ -15,6 +15,7 @@ import (
 
 	"github.com/compliance-framework/ccf-plugin-harness/codec"
 	"github.com/compliance-framework/ccf-plugin-harness/contract"
+	"github.com/compliance-framework/ccf-plugin-harness/internal/grpcwire"
 	"github.com/compliance-framework/ccf-plugin-harness/kit/ratelimit"
 )
 
@@ -135,6 +136,9 @@ func (w *world) checkFaults(list []contract.Fault) error {
 		if err := w.checkWhere(at, f, operations); err != nil {
 			return err
 		}
+		if err := w.checkCode(at, f, operations); err != nil {
+			return err
+		}
 		status, listed := f.Status, slices.Contains(w.folder.Scope.Faults, strings.TrimPrefix(f.Kind, "secondary-"))
 		switch f.Kind {
 		case "latency":
@@ -170,6 +174,28 @@ func (w *world) checkFaults(list []contract.Fault) error {
 		}
 	}
 	return nil
+}
+
+// checkCode refuses a code that no answer would have.
+func (w *world) checkCode(at string, f contract.Fault, operations []contract.ScopeOperation) error {
+	for _, op := range operations {
+		switch {
+		case f.Code == "":
+		case w.isMessages(op):
+			if code, ok := grpcwire.CodeNamed(f.Code); !ok || code == grpcwire.OK || code.HTTP() != f.Status {
+				return &InvalidObjectError{At: at + ".code", Rule: fmt.Sprintf("is no code of gRPC with the status %d", f.Status)}
+			}
+		case !w.hasCode(op.Spec):
+			return &InvalidObjectError{At: at + ".code", Rule: "the errorEnvelope of " + op.Spec + " in " + contract.ConfigFile + " has no {{.Code}}"}
+		}
+	}
+	return nil
+}
+
+// hasCode tells whether the errors of a specification have a place for a code.
+func (w *world) hasCode(spec string) bool {
+	envelope, ok := w.folder.Config.Envelope(spec)
+	return ok && contract.HasCode(envelope.Template)
 }
 
 // checkWhere refuses a parameter that an operation of the fault does not have: such a fault would never hit it, and
@@ -233,7 +259,7 @@ func (s *Server) early(ctx context.Context, c *call) *Response {
 	if c.messages != nil {
 		return s.played(c, f.Kind, faultOf(f))
 	}
-	return s.played(c, f.Kind, Status(f.Status, http.StatusText(f.Status)))
+	return s.played(c, f.Kind, Coded(f.Status, f.Code, http.StatusText(f.Status)))
 }
 
 // late plays the faults that a vendor answers a known credential with.
@@ -262,7 +288,7 @@ func (s *Server) late(c *call) *Response {
 		resp.Header.Set(contract.FaultHeader, f.Kind)
 		return resp
 	}
-	return s.played(c, f.Kind, Status(f.Status, http.StatusText(f.Status)))
+	return s.played(c, f.Kind, Coded(f.Status, f.Code, http.StatusText(f.Status)))
 }
 
 // played writes the answer of a fault, and says that it is one.

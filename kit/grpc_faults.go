@@ -16,6 +16,9 @@ func (w *world) isMessages(op contract.ScopeOperation) bool {
 
 // faultOf is the error that gRPC has for a fault.
 func faultOf(f *contract.Fault) *statusError {
+	if f.Code != "" {
+		return &statusError{status: f.Status, code: f.Code, message: http.StatusText(f.Status)}
+	}
 	switch f.Kind {
 	case contract.FaultRateLimit:
 		wait := strconv.FormatFloat(duration(f.ResetIn).Seconds(), 'f', -1, 64) + "s"

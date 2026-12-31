@@ -40,7 +40,7 @@ hosts: ["https://uploads.github.com"]
 -- a value the template does not have
 status: "{{.Status}}"
 =>
-status: "{{.Code}}"
+status: "{{.Other}}"
 ? errorEnvelope.template.status: may hold {{.Message}}
 -- a template that does something
 message: "{{.Message}}"

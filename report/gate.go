@@ -273,6 +273,9 @@ func neverHit(c *contract.CoverageReport) (out []string) {
 		if f.Status != 0 {
 			text += " " + strconv.Itoa(f.Status)
 		}
+		if f.Code != "" {
+			text += " " + f.Code
+		}
 		text += " for " + f.Op
 		var where []string
 		for _, name := range slices.Sorted(maps.Keys(f.Where)) {

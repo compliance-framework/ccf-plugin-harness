@@ -23,7 +23,18 @@ optionalSlashes:
 
 ## Errors: errorEnvelope
 
-The form of an error is there under `errorEnvelope`: a schema of the specification, and a `template` for the errors that the kit writes and for what every error has to have. The template is any JSON, such as `{ errors: ["{{.Message}}"] }` or `{ error: { code: "{{.Status}}", message: "{{.Message}}" } }`. In its texts `{{.Message}}`, `{{.DocsURL}}` and `{{.Status}}` are filled in, and a text that is `{{.Status}}` alone becomes a number where the schema wants one. `errorEnvelopes` has one for each specification that differs, or `none: true`. `harness init emulator` proposes a template that fits the schema, and says what to check.
+The form of an error is there under `errorEnvelope`: a schema of the specification, and a `template` for the errors that the kit writes and for what every error has to have. The template is any JSON, such as `{ errors: ["{{.Message}}"] }` or `{ error: { code: "{{.Status}}", message: "{{.Message}}" } }`. In its texts `{{.Message}}`, `{{.Code}}`, `{{.DocsURL}}` and `{{.Status}}` are filled in, and a text that is `{{.Status}}` or `{{.Code}}` alone becomes a number where the schema wants one. `errorEnvelopes` has one for each specification that differs, or `none: true`. `harness init emulator` proposes a template that fits the schema, and says what to check.
+
+Many vendors have a code of their own beside the status, and their clients decide by it: a 403 with `quota_exceeded` is no refusal. `{{.Code}}` in the template is its place, and `codes` has the usual one of each status:
+
+```yaml
+errorEnvelope:
+  schema: "#/components/schemas/error"
+  template: { code: "{{.Code}}", message: "{{.Message}}" }
+  codes: { 401: not_authenticated, 403: access_denied, 404: not_found }
+```
+
+A handler gives another one with `kit.Coded(403, "quota_exceeded", "The quota is used up")`, and a scenario with [`code` in a fault](scenarios.md#faults). A status that `codes` does not have gets its usual name without spaces, such as `NotFound`.
 
 ## Answers that the specification leaves out or has wrong: answers
 

@@ -234,7 +234,7 @@ func TestPolicyTestWithTheAgent(t *testing.T) {
 func TestOtherStatuses(t *testing.T) {
 	scope := &contract.Scope{Operations: []contract.ScopeOperation{{ID: "a", Errors: []int{401, 403, 404, 422}}, {ID: "b", Errors: []int{403}}, {ID: "q", Errors: []int{401}}}}
 	fault := func(op, kind string, status int) contract.Fault {
-		return contract.Fault{Op: op, Kind: kind, Status: status}
+		return contract.Fault{Op: op, Kind: kind, Status: status, Code: "own"} // which only its own status has
 	}
 	one := func(file string, faults ...contract.Fault) checkScenario {
 		return checkScenario{file: "scenarios/x/" + file, check: contract.PolicyOfRepo{ID: "x"}, scenario: &contract.Scenario{Faults: faults}}
@@ -260,8 +260,11 @@ func TestOtherStatuses(t *testing.T) {
 				continue
 			}
 			var all []int
-			for _, f := range s.scenario.Faults {
+			for i, f := range s.scenario.Faults {
 				all = append(all, f.Status)
+				if changed := f.Status == s.status; changed != (f.Code == "") && f.Status != tc.list[len(tc.list)-1].scenario.Faults[i].Status {
+					t.Errorf("%s: the status %d has the code %q", name, f.Status, f.Code)
+				}
 			}
 			got = append(got, fmt.Sprint(all))
 		}

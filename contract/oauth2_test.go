@@ -138,7 +138,7 @@ func TestTokenURLs(t *testing.T) {
 
 func TestTokenErrorCode(t *testing.T) {
 	for status, want := range map[int]string{400: "invalid_request", 401: "invalid_client", 413: "invalid_request", 429: "server_error", 500: "server_error"} {
-		body, err := new(Config).ErrorBody(TokenSpec, status, "no", "")
+		body, err := new(Config).ErrorBody(TokenSpec, status, "", "no", "")
 		if err != nil || !strings.Contains(string(body), `"error": "`+want+`"`) && !strings.Contains(string(body), `"error":"`+want+`"`) {
 			t.Errorf("%d: got %s, %v, want %s", status, body, err, want)
 		}

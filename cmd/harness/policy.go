@@ -265,7 +265,7 @@ func withOtherStatuses(list []checkScenario, scope *contract.Scope) (out []check
 			for i, f := range faults {
 				knows := slices.ContainsFunc(scope.Operations, func(o contract.ScopeOperation) bool { return o.ID == f.Op && slices.Contains(o.Errors, status) })
 				if fails(f) && knows && !own(f) {
-					faults[i].Kind, faults[i].Status, changed = "status", status, true
+					faults[i].Kind, faults[i].Status, faults[i].Code, changed = "status", status, "", true // the code is that of the other status
 				}
 			}
 			if !changed {

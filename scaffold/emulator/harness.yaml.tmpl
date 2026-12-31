@@ -10,7 +10,7 @@ routes:{{if not .Routes}} []{{end}}
 {{- end}}
 {{- if or .Envelope .Envelopes}}
 
-# The form of an error: a schema of the specification, and a body for it. Its texts can hold {{"{{.Message}}"}}, {{"{{.DocsURL}}"}}
+# The form of an error: a schema of the specification, and a body for it. Its texts can hold {{"{{.Message}}"}}, {{"{{.Code}}"}}, {{"{{.DocsURL}}"}}
 # and {{"{{.Status}}"}}, in lists and objects too.
 {{- with .Envelope}}
 errorEnvelope:

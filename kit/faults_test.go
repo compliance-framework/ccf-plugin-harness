@@ -175,6 +175,8 @@ func TestFaultsThatAreRefused(t *testing.T) {
 		{nil, `{"kind": "latency", "op": "teams/list", "where": {"organization": "app"}, "delay": "1s"}`, "faults[0].where.organization: is no parameter of teams/list"},
 		{nil, `{"kind": "status", "op": "*", "where": {"org": "app"}, "status": 401}`, "faults[0].where.org: is no parameter of repos/get-content, which has owner, path, ref, repo. With op: \"*\" every operation needs it"},
 		{nil, `{"kind": "query-error", "op": "Query.organization", "where": {"login": "app"}}`, ""},
+		{nil, `{"kind": "status", "op": "orgs/get", "status": 403, "code": "access_denied"}`, "faults[0].code: the errorEnvelope of rest in harness.yaml has no {{.Code}}"},
+		{nil, `{"kind": "latency", "op": "orgs/get", "delay": "1s", "code": "access_denied"}`, "faults[0].code: does not belong to latency"},
 		{nil, `{"kind": "status", "op": "orgs/get", "where": {}, "status": 403}`, "faults[0].where: names no parameter"},
 		{nil, `{"kind": "status", "op": "orgs/get", "where": {"org": ["app"]}, "status": 403}`, "faults[0].where.org: must be a text, a number, or true or false"},
 		{nil, `{"kind": "status", "op": "orgs/get", "where": {"org": null}, "status": 403}`, "faults[0].where.org: must not be null"},
@@ -192,6 +194,33 @@ func TestFaultsThatAreRefused(t *testing.T) {
 		if got, _ := body["error"].(string); w.Code != 422 || !strings.HasPrefix(at+": "+got, tc.want) {
 			t.Errorf("%s: %d %s, want %q", tc.fault, w.Code, w.Body, tc.want)
 		}
+	}
+}
+
+// The code of the vendor comes from the fault, from the handler, or from harness.yaml.
+func TestTheCodeOfAFault(t *testing.T) {
+	coded := strings.Replace(read(t, "harness.yaml"), `status: "{{.Status}}" }`, `status: "{{.Code}}" }`+"\n    codes: { 403: access_denied }", 1)
+	s := newServer(t, map[string]string{"harness.yaml": coded})
+	s.Handle("orgs/get", func(*Request) (*Response, error) { return nil, Coded(403, "quota_exceeded", "no") })
+	h := s.Handler()
+	for _, tc := range []struct{ fault, want string }{
+		{`{"kind": "status", "op": "orgs/get", "status": 403}`, "access_denied"},
+		{`{"kind": "status", "op": "orgs/get", "status": 403, "code": "org_locked"}`, "org_locked"},
+		{`{"kind": "server-error", "op": "orgs/get", "status": 503, "code": "slow_down"}`, "slow_down"},
+		{"", "quota_exceeded"},
+	} {
+		if w := send(t, h, "PUT /_emu/faults", `{"faults": [`+tc.fault+`]}`); w.Code != 204 {
+			t.Fatalf("%s: %d %s", tc.fault, w.Code, w.Body)
+		}
+		if got := decode(t, send(t, h, "GET /orgs/example-org", ""))["status"]; got != tc.want {
+			t.Errorf("%s: the code is %v, want %s", tc.fault, got, tc.want)
+		}
+	}
+
+	s = newServer(t, nil) // without a place for it
+	s.Handle("orgs/get", func(*Request) (*Response, error) { return nil, Coded(403, "quota_exceeded", "no") })
+	if w := send(t, s.Handler(), "GET /orgs/example-org", ""); w.Code != 500 || !strings.HasPrefix(w.Header().Get(contract.ErrorHeader), "code at ") {
+		t.Errorf("%d %v", w.Code, w.Header())
 	}
 }
 

@@ -19,10 +19,12 @@ What the specifications leave out, emulator/harness.yaml. The schema is [contrac
 | `routes[].endpointPrefix` | text |  | What the proxy's address has before the path, when two hosts share one |
 | `errorEnvelope` | object |  | The form of the errors, for each specification that errorEnvelopes does not name |
 | `errorEnvelope.schema` | text | yes | A schema of the specification, as #/components/schemas/&lt;name> |
-| `errorEnvelope.template` | any | yes | The body of every error, such as { errors: ["{{.Message}}"] }. {{.Message}}, {{.DocsURL}} and {{.Status}} are filled in, in every text of it; it is no Go template. A text that is {{.Status}} alone becomes a number where the schema wants one |
+| `errorEnvelope.template` | any | yes | The body of every error, such as { errors: ["{{.Message}}"] }. {{.Message}}, {{.Code}}, {{.DocsURL}} and {{.Status}} are filled in, in every text of it; it is no Go template. A text that is {{.Status}} or {{.Code}} alone becomes a number where the schema wants one |
+| `errorEnvelope.codes` | by name: text |  | By status, what the vendor writes for {{.Code}} when a handler or a fault names no code, such as { 403: access_denied }. A status that is not here has its usual name without spaces, such as NotFound |
 | `errorEnvelopes` | by name: object |  | By specification, for a vendor whose products have errors of different forms |
 | `errorEnvelopes.<name>.schema` | text |  | As for errorEnvelope. A GraphQL specification has none: there the body has to be as the template has it |
 | `errorEnvelopes.<name>.template` | any |  | As for errorEnvelope |
+| `errorEnvelopes.<name>.codes` | by name: text |  | As for errorEnvelope |
 | `errorEnvelopes.<name>.none` | boolean |  | The vendor gives its errors no form, so nothing judges their bodies beside the operation's own schema |
 | `rateLimit` | object |  | Needed when the scope lists the fault rate-limit |
 | `rateLimit.headers` | object | yes | The names of the headers with the budget of a client. The kit writes them |
