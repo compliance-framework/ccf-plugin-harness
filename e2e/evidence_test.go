@@ -318,7 +318,7 @@ func TestTheTagOfARun(t *testing.T) {
 		}
 		seen[tag] = true
 		pushed, err := os.ReadFile(filepath.Join(f.dir, "pushed"))
-		if want := "localhost:50000/plugin-reference:" + tag + "\nlocalhost:50000/plugin-reference-policies:" + tag + "\n"; err != nil || string(pushed) != want {
+		if want := "localhost:18050/plugin-reference:" + tag + "\nlocalhost:18050/plugin-reference-policies:" + tag + "\n"; err != nil || string(pushed) != want {
 			t.Errorf("pushed %s, want %s, %v", pushed, want, err)
 		}
 	}

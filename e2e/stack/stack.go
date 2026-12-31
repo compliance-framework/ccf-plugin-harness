@@ -40,7 +40,7 @@ const Project = "ccf-harness-e2e"
 // The addresses for programs on this machine.
 const (
 	API           = "http://127.0.0.1:18000"      // the CCF API, whose paths begin with /api
-	Registry      = "localhost:50000"             // where images are pushed to, over plain HTTP
+	Registry      = "localhost:18050"             // where images are pushed to, over plain HTTP
 	Endpoint      = "http://127.0.0.1:18080"      // the proxy, in the place of the vendor
 	Forward       = "http://127.0.0.1:18081"      // the trap
 	EmulatorAdmin = "http://127.0.0.1:18090/_emu" // the admin API of the emulator: + "/reset", "/seed", "/faults"
