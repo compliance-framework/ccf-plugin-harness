@@ -696,7 +696,7 @@ func TestPolicyCheckWithTheAgent(t *testing.T) {
 			t.Fatal(stderr)
 		}
 		wantCode, want, _, _ := check(t, nil, list...)
-		if wantCode != 3 || len(want.Scenarios) != 8 {
+		if wantCode != 1 || len(want.Scenarios) != 8 {
 			t.Fatalf("exit code %d with %+v", wantCode, want)
 		}
 		for _, file := range []string{projected, policyExample + "/scenarios/checks.json"} {
@@ -758,9 +758,9 @@ func TestPolicyCheckWithTheAgent(t *testing.T) {
 		one(t, []string{"--policies", both}, archived, 1, "no-evidence skipped")
 		one(t, nil, archived, 1, "no-evidence skipped-or-never-for-subject")
 		const state = "\nstate: { organization: [{ key: example-org, merge: { archived_at: \"2026-01-12T09:00:00Z\" } }] }"
-		for flag, want := range map[string][2]string{both: {"as-expected skipped", "no-evidence skipped"}, policyExample + "/policies": {"not-judged skipped-or-never-for-subject", "not-judged skipped-or-never-for-subject"}} {
+		for flag, want := range map[string][2]string{both: {"as-expected skipped", "no-evidence skipped"}, policyExample + "/policies": {"as-expected skipped", "no-evidence skipped"}} {
 			for i, outcome := range []string{"skip", "not-sent"} {
-				code := map[string]int{"as-expected": 0, "no-evidence": 1, "not-judged": 3}[strings.Fields(want[i])[0]]
+				code := map[string]int{"as-expected": 0, "no-evidence": 1}[strings.Fields(want[i])[0]]
 				one(t, []string{"--policies", flag}, orgScenario(t, outcome, subject+" }"+state), code, want[i])
 			}
 		}

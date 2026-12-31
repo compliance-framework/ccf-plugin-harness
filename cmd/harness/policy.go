@@ -36,6 +36,7 @@ type policyCheck struct {
 	flags         proxyFlags
 	agent, plugin string                   // the programs, absolute
 	policies      []string                 // the bundles, absolute
+	witnessed     []string                 // copies of them for the scenarios in which a policy may skip, see policy.WithWitness
 	packages      []string                 // in the bundles
 	read          map[string]policy.Bundle // the bundles, as the evaluator reads them
 	names         map[string]bool          // the texts in the source of the policies
@@ -66,6 +67,11 @@ func (s checkScenario) name() string {
 		return fmt.Sprintf("%s with the status %d", s.file, s.status)
 	}
 	return s.file
+}
+
+// maySkip tells whether the scenario is about data that a policy skips or never gets. Which of the two it was is then what counts.
+func (s checkScenario) maySkip() bool {
+	return s.scenario.Check.Outcome == contract.OutcomeSkip || s.scenario.Check.Outcome == contract.OutcomeNotSent
 }
 
 func runPolicyCheck(e env, args []string) error {
@@ -297,6 +303,15 @@ func (c *policyCheck) findPrograms(ctx context.Context, unpacked string) error {
 			return usagef("policy check: --policies: %w", err)
 		}
 	}
+	if slices.ContainsFunc(c.scenarios, checkScenario.maySkip) {
+		for i, dir := range c.policies {
+			to, err := policy.WithWitness(dir, filepath.Join(unpacked, "witnessed", strconv.Itoa(i)))
+			if err != nil {
+				return usagef("policy check: --policies: %w", err)
+			}
+			c.witnessed = append(c.witnessed, to)
+		}
+	}
 	resp, err := c.evaluator.evaluate(ctx, req)
 	if err != nil {
 		return &exitError{code: exitInfra, err: fmt.Errorf("%s: %w", policy.Program, err)}
@@ -450,7 +465,11 @@ func (c *policyCheck) one(ctx context.Context, s checkScenario, dir string) (res
 	if err != nil {
 		return giveUp(&exitError{code: exitInfra, err: err})
 	}
-	ended, err := c.runAgent(ctx, session, receiver.URL(), dir)
+	policies := c.policies
+	if s.maySkip() {
+		policies = c.witnessed
+	}
+	ended, err := c.runAgent(ctx, session, receiver.URL(), dir, policies)
 	closing, cancel := context.WithTimeout(context.Background(), closingTime)
 	defer cancel()
 	capture, closeErr := receiver.Close(closing)
@@ -737,7 +756,7 @@ type agentEnd struct {
 
 // runAgent runs the agent once. Its configuration has the emulator's credentials, so it is in a folder that nobody else can
 // read, and that goes away.
-func (c *policyCheck) runAgent(ctx context.Context, s *session, api, dir string) (*agentEnd, error) {
+func (c *policyCheck) runAgent(ctx context.Context, s *session, api, dir string, policies []string) (*agentEnd, error) {
 	environ, err := s.environ(c.environ, c.keep)
 	if err != nil {
 		return nil, err
@@ -762,7 +781,7 @@ func (c *policyCheck) runAgent(ctx context.Context, s *session, api, dir string)
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(private) }()
-	plugin := map[string]any{"protocol_version": 2, "source": c.plugin, "policies": c.policies, "config": config}
+	plugin := map[string]any{"protocol_version": 2, "source": c.plugin, "policies": policies, "config": config}
 	if c.run.PolicyData != nil {
 		plugin["policy_data"] = c.run.PolicyData
 	}
