@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* accept shared operation ids and fields that a plugin nests ([#28](https://github.com/compliance-framework/ccf-plugin-harness/issues/28)) ([7dd3f81](https://github.com/compliance-framework/ccf-plugin-harness/commit/7dd3f817b85c78b070e22e30b50ab19f0feb2d54))
+* correct a single field that a specification has wrong ([#29](https://github.com/compliance-framework/ccf-plugin-harness/issues/29)) ([f142261](https://github.com/compliance-framework/ccf-plugin-harness/commit/f142261cce1e5ae6936fcbf4ab5a91b46f7c4ca5))
+* let a policy repo bring what its policies need in the plugin's configuration ([#26](https://github.com/compliance-framework/ccf-plugin-harness/issues/26)) ([abf0bdc](https://github.com/compliance-framework/ccf-plugin-harness/commit/abf0bdc00822602df480e122f5213e325211361f))
+
+
+### Bug Fixes
+
+* judge a scenario in which every policy skips ([#27](https://github.com/compliance-framework/ccf-plugin-harness/issues/27)) ([6b9bf45](https://github.com/compliance-framework/ccf-plugin-harness/commit/6b9bf459d9a5e9883b7fc20e66a9069748aeb658))
+* take the page size 0 for none that was asked for ([#30](https://github.com/compliance-framework/ccf-plugin-harness/issues/30)) ([e83a920](https://github.com/compliance-framework/ccf-plugin-harness/commit/e83a9200b55db2407f36222638bc8a3b3c17da88))
+
 ## [0.4.0](https://github.com/compliance-framework/ccf-plugin-harness/compare/v0.3.0...v0.4.0) (2026-12-31)
 
 
